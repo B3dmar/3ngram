@@ -530,6 +530,7 @@ its row here even when its name and kind are unchanged.
 | `InvalidEmailVerificationTokenError` | class | `3c8518bc598f` |
 | `InvalidResetTokenError` | class | `2b4b2a092d1d` |
 | `IssuedApiKey` | interface | `3630cbe21abf` |
+| `IssuedOAuthGrant` | interface | `5dc9c3b167b9` |
 | `MEMORY_READ_SCOPE` | const | `913fe923c5f3` |
 | `MEMORY_WRITE_SCOPE` | const | `04b43c418c36` |
 | `MemoryScope` | type | `cfc9b2dc365b` |
@@ -563,7 +564,7 @@ its row here even when its name and kind are unchanged.
 | `buildAuthorizationResponseUrl` | function | `79b5c5075e5c` |
 | `changePassword` | function | `e49da8433a5d` |
 | `changePasswordAndRevokeOthers` | function | `65a34e77818d` |
-| `createOAuthServerProvider` | function | `872bad55fb68` |
+| `createOAuthServerProvider` | function | `4007f28ffd00` |
 | `createUnverifiedUser` | function | `5fab292071f6` |
 | `createUser` | function | `41cb089db439` |
 | `derivePublicJwks` | function | `685e8c98c00d` |
@@ -707,6 +708,7 @@ its row here even when its name and kind are unchanged.
 | `ImportedFactWrite` | type | `926ded5b48b2` |
 | `ImportedMemoryWrite` | interface | `7cb30c1000a5` |
 | `InvalidEmbeddingError` | class | `e7642376886d` |
+| `IssuedOauthGrant` | interface | `83cf09328b0c` |
 | `JudgmentPolicyRow` | interface | `942c9595809a` |
 | `KeyedProposal` | interface | `ebfe0df84d30` |
 | `ListSessionEventsOptions` | interface | `180b2adf3aa9` |
@@ -737,8 +739,8 @@ its row here even when its name and kind are unchanged.
 | `MovedMemory` | interface | `3f7e9bd6301a` |
 | `NewEmailVerificationToken` | interface | `1b4b292f2832` |
 | `NewOAuthClient` | type | `f315a73482b4` |
-| `NewOauthCode` | interface | `f411382529fd` |
-| `NewOauthToken` | interface | `c13a8cddebee` |
+| `NewOauthCode` | interface | `5d60bf0c6165` |
+| `NewOauthToken` | interface | `3a3e001a15de` |
 | `NewPasswordResetToken` | interface | `2ba6c8796e81` |
 | `NewerNeighbour` | interface | `90c8231632f3` |
 | `NewerNeighboursOptions` | interface | `aa8b5d1da21e` |
@@ -887,7 +889,7 @@ its row here even when its name and kind are unchanged.
 | `insertLlmUsage` | function | `343a613f2a45` |
 | `insertMemoryWithEvent` | function | `3f4a50bb32bc` |
 | `insertOauthCode` | function | `63b6527c8df1` |
-| `insertOauthTokenPair` | function | `754dfc0ccf35` |
+| `insertOauthTokenPair` | function | `05a35e6c83cb` |
 | `insertPasswordResetToken` | function | `97640b502405` |
 | `insertProposals` | function | `d9da67f8e0da` |
 | `insertResolutionProposals` | function | `a6e1fa5ab1c1` |
@@ -921,7 +923,6 @@ its row here even when its name and kind are unchanged.
 | `moveMemory` | function | `4a4ea0fdfcc4` |
 | `newerNeighbours` | function | `304c82c3bb72` |
 | `oauthClients` | const | `afb1565e898e` |
-| `oauthCodeActor` | function | `6f4beb91d4e3` |
 | `oauthCodes` | const | `92aa9f128ea9` |
 | `oauthTokens` | const | `46581e12bcf4` |
 | `openCommitments` | function | `975f07cab2e4` |
@@ -963,7 +964,7 @@ its row here even when its name and kind are unchanged.
 | `reviseMemory` | function | `de0e1f8d434c` |
 | `revokeApiKey` | function | `44d18e5177c8` |
 | `revokeClientForUser` | function | `0bfff611c5c1` |
-| `rotateOauthRefreshToken` | function | `4b536a12980b` |
+| `rotateOauthRefreshToken` | function | `3be9be25cfac` |
 | `rotatePasswordAndRevokeOthers` | function | `4bb29e0952cd` |
 | `scopes` | const | `971e64c37e1a` |
 | `searchFts` | function | `df9180821f9c` |

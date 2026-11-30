@@ -21,6 +21,9 @@ const TOKENS = {
 }
 
 let exchangeShouldThrow = false
+const TENANT = '11111111-1111-4111-8111-111111111111'
+const ACTOR = '22222222-2222-4222-8222-222222222222'
+const insertAuditLog = vi.fn(async (_entry: Record<string, unknown>) => undefined)
 
 // authenticateClientCredentials returns a non-undefined client so the request
 // passes auth and reaches the provider; createOAuthServerProvider yields a stub
@@ -51,14 +54,17 @@ vi.mock('@3ngram/core/auth', async (importOriginal) => {
       redirect_uris: ['https://client.example/cb'],
       grant_types: ['authorization_code', 'refresh_token'],
     })),
-    createOAuthServerProvider: () =>
+    createOAuthServerProvider: (
+      ...[, , onIssued]: Parameters<typeof actual.createOAuthServerProvider>
+    ) =>
       ({
         async exchangeAuthorizationCode() {
           if (exchangeShouldThrow) throw new Error('boom: an unexpected internal fault')
+          onIssued?.({ userId: TENANT, actorUserId: ACTOR })
           return TOKENS
         },
       }) as unknown as OAuthServerProviderShape,
-    insertAuditLog: vi.fn(async () => undefined),
+    insertAuditLog,
   }
 })
 
@@ -137,6 +143,18 @@ describe('POST /oauth/token — success(200) outcome line (#242)', () => {
     expect(serialized).not.toContain('super-secret-client-credential')
     expect(serialized).not.toContain('a-secret-authorization-code')
     expect(serialized).not.toContain('cl_logtest_client')
+  })
+
+  it("names the token's tenant and the acting login in the audit row (#506)", async () => {
+    insertAuditLog.mockClear()
+    expect(await tokenRequest(VALID_CODE_BODY)).toBe(200)
+    expect(insertAuditLog).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        action: 'token.issue',
+        userId: TENANT,
+        metadata: { actorUserId: ACTOR },
+      }),
+    )
   })
 })
 

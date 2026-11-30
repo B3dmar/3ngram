@@ -63,11 +63,11 @@ export {
   consumeOauthCode,
   insertOauthCode,
   type NewOauthCode,
-  oauthCodeActor,
 } from './auth-oauth-codes.js'
 // --- auth (OAuth resource server) — appended block;
 // issuance + one-time refresh rotation over the same table ---
 export {
+  type IssuedOauthGrant,
   insertOauthTokenPair,
   type NewOauthToken,
   type ResolvedOauthToken,

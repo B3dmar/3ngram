@@ -13,7 +13,6 @@ import type { OAuthJwk, OAuthVerifyConfig } from '../src/auth/oauth.js'
 
 const consumeOauthCode = vi.fn()
 const insertOauthCode = vi.fn()
-const oauthCodeActor = vi.fn()
 const insertOauthTokenPair = vi.fn()
 const rotateOauthRefreshToken = vi.fn()
 const resolveOauthToken = vi.fn()
@@ -21,7 +20,6 @@ const getClientByClientId = vi.fn()
 const registerClient = vi.fn()
 vi.mock('@3ngram/db', () => ({
   consumeOauthCode,
-  oauthCodeActor,
   insertOauthCode,
   insertOauthTokenPair,
   rotateOauthRefreshToken,
@@ -74,15 +72,16 @@ beforeAll(async () => {
 
 beforeEach(() => {
   vi.clearAllMocks()
-  // Default: issuance succeeds (user is live). The account-lifecycle guard
-  // (insertOauthTokenPair -> boolean) is exercised explicitly where it matters.
-  insertOauthTokenPair.mockResolvedValue(true)
-  // Default: the consumed code still exists and the login authorized itself.
-  oauthCodeActor.mockResolvedValue(null)
+  // Default: issuance succeeds (user is live, the login authorized itself). The
+  // account-lifecycle guard (undefined = refused) is exercised where it matters.
+  insertOauthTokenPair.mockResolvedValue({ actorUserId: null })
 })
 
-function provider(resolveLimits?: Parameters<typeof createOAuthServerProvider>[1]) {
-  return createOAuthServerProvider(config, resolveLimits)
+function provider(
+  resolveLimits?: Parameters<typeof createOAuthServerProvider>[1],
+  onIssued?: Parameters<typeof createOAuthServerProvider>[2],
+) {
+  return createOAuthServerProvider(config, resolveLimits, onIssued)
 }
 
 describe('authorize', () => {
@@ -184,7 +183,7 @@ describe('exchangeAuthorizationCode (consume-then-verify)', () => {
 
   it('returns a bearer pair and stores BOTH tokens hashed', async () => {
     consumeOauthCode.mockResolvedValue(consumed)
-    insertOauthTokenPair.mockResolvedValue(true)
+    insertOauthTokenPair.mockResolvedValue({ actorUserId: null })
     const tokens = await provider().exchangeAuthorizationCode(
       CLIENT,
       'the-code',
@@ -226,7 +225,7 @@ describe('exchangeAuthorizationCode (consume-then-verify)', () => {
   // the response said so. Issuance now matches what the AS will honour.
   it('issues NO refresh token to a client that never advertised the grant', async () => {
     consumeOauthCode.mockResolvedValue(consumed)
-    insertOauthTokenPair.mockResolvedValue(true)
+    insertOauthTokenPair.mockResolvedValue({ actorUserId: null })
     const codeOnlyClient = { ...CLIENT, grant_types: ['authorization_code'] }
 
     const tokens = await provider().exchangeAuthorizationCode(
@@ -251,34 +250,35 @@ describe('exchangeAuthorizationCode (consume-then-verify)', () => {
     expect(refresh).toBeUndefined()
   })
 
-  it("stamps the code's actor on both tokens of the pair (issue #506)", async () => {
+  it('issues for the burned code and reports its tenant and actor (issue #506)', async () => {
     consumeOauthCode.mockResolvedValue(consumed)
     const ACTOR = '22222222-2222-2222-2222-222222222222'
-    oauthCodeActor.mockResolvedValue(ACTOR)
+    insertOauthTokenPair.mockResolvedValue({ actorUserId: ACTOR })
+    const onIssued = vi.fn()
 
-    await provider().exchangeAuthorizationCode(CLIENT, 'the-code', VERIFIER)
+    await provider(undefined, onIssued).exchangeAuthorizationCode(CLIENT, 'the-code', VERIFIER)
 
-    // Read for the burned code, under the code's own tenant.
-    expect(oauthCodeActor).toHaveBeenCalledExactlyOnceWith(USER_ID, sha256('the-code'))
-    const [userId, access, refresh] = insertOauthTokenPair.mock.calls[0] as [
-      string,
-      Record<string, unknown>,
-      Record<string, unknown> | undefined,
-    ]
+    // The db layer reads the actor from this code inside the issuance tx (#531).
+    const [userId, , , , codeHash] = insertOauthTokenPair.mock.calls[0] as unknown[]
     expect(userId).toBe(USER_ID)
-    expect(access.actorUserId).toBe(ACTOR)
-    expect(refresh?.actorUserId).toBe(ACTOR)
+    expect(codeHash).toBe(sha256('the-code'))
+    expect(onIssued).toHaveBeenCalledExactlyOnceWith({ userId: USER_ID, actorUserId: ACTOR })
   })
 
-  it('refuses the exchange when the consumed code is gone before its actor is read', async () => {
-    // Hard-deleting the acting login cascades to the codes it minted.
-    consumeOauthCode.mockResolvedValue(consumed)
-    oauthCodeActor.mockResolvedValue(undefined)
+  it('reports the rotated grant and its carried actor on refresh', async () => {
+    resolveOauthToken.mockResolvedValue({
+      userId: USER_ID,
+      clientId: CLIENT.client_id,
+      kind: 'refresh',
+      scope: 'memory:read',
+      expiresAt: new Date(Date.now() + 86_400_000),
+    })
+    rotateOauthRefreshToken.mockResolvedValue({ actorUserId: null })
+    const onIssued = vi.fn()
 
-    await expect(
-      provider().exchangeAuthorizationCode(CLIENT, 'the-code', VERIFIER),
-    ).rejects.toMatchObject({ code: 'invalid_grant' })
-    expect(insertOauthTokenPair).not.toHaveBeenCalled()
+    await provider(undefined, onIssued).exchangeRefreshToken(CLIENT, 'refresh-1')
+
+    expect(onIssued).toHaveBeenCalledExactlyOnceWith({ userId: USER_ID, actorUserId: null })
   })
 
   it('validates and forwards the active-client cap on authorization-code issuance', async () => {
@@ -384,7 +384,7 @@ describe('exchangeAuthorizationCode (consume-then-verify)', () => {
     // the uniform invalid_grant — no live credential is resurrected, and the
     // already-burned code cannot be retried.
     consumeOauthCode.mockResolvedValue(consumed)
-    insertOauthTokenPair.mockResolvedValue(false)
+    insertOauthTokenPair.mockResolvedValue(undefined)
     await expect(
       provider().exchangeAuthorizationCode(
         CLIENT,
@@ -422,7 +422,7 @@ describe('exchangeRefreshToken (one-time rotation)', () => {
 
   it('rotates: revokes the predecessor by hash and carries the scope unchanged', async () => {
     resolveOauthToken.mockResolvedValue(liveRefresh)
-    rotateOauthRefreshToken.mockResolvedValue(true)
+    rotateOauthRefreshToken.mockResolvedValue({ actorUserId: null })
     const tokens = await provider().exchangeRefreshToken(CLIENT, 'refresh-1')
     expect(tokens.scope).toBe('memory:read')
     const [userId, predecessorHash, access, refresh] = rotateOauthRefreshToken.mock.calls[0] as [
@@ -441,7 +441,7 @@ describe('exchangeRefreshToken (one-time rotation)', () => {
 
   it('forwards the active-client cap to refresh rotation', async () => {
     resolveOauthToken.mockResolvedValue(liveRefresh)
-    rotateOauthRefreshToken.mockResolvedValue(true)
+    rotateOauthRefreshToken.mockResolvedValue({ actorUserId: null })
     const limits = vi.fn().mockResolvedValue({ maxActiveMcpClients: 1 })
 
     await provider(limits).exchangeRefreshToken(CLIENT, 'refresh-1')
@@ -484,7 +484,7 @@ describe('exchangeRefreshToken (one-time rotation)', () => {
 
   it('fails closed when a concurrent rotation already revoked the predecessor', async () => {
     resolveOauthToken.mockResolvedValue(liveRefresh)
-    rotateOauthRefreshToken.mockResolvedValue(false)
+    rotateOauthRefreshToken.mockResolvedValue(undefined)
     await expect(provider().exchangeRefreshToken(CLIENT, 'raced')).rejects.toThrow('invalid_grant')
   })
 
@@ -493,7 +493,7 @@ describe('exchangeRefreshToken (one-time rotation)', () => {
       ...liveRefresh,
       scope: 'memory:read memory:write',
     })
-    rotateOauthRefreshToken.mockResolvedValue(true)
+    rotateOauthRefreshToken.mockResolvedValue({ actorUserId: null })
     const tokens = await provider().exchangeRefreshToken(CLIENT, 'refresh-1', ['memory:read'])
     expect(tokens.scope).toBe('memory:read')
     const [, , access] = rotateOauthRefreshToken.mock.calls[0] as [
@@ -518,7 +518,7 @@ describe('exchangeRefreshToken (one-time rotation)', () => {
       ...liveRefresh,
       scope: 'memory:read memory:write',
     })
-    rotateOauthRefreshToken.mockResolvedValue(true)
+    rotateOauthRefreshToken.mockResolvedValue({ actorUserId: null })
     const tokens = await provider().exchangeRefreshToken(CLIENT, 'refresh-1')
     expect(tokens.scope).toBe('memory:read memory:write')
   })
