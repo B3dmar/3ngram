@@ -593,6 +593,70 @@ jobs:
             gh issue close "$existing" --comment "Advisory eval green again. Run: ${RUN_URL}"
           fi
 
+  # --- PostgreSQL 19 compatibility (advisory) ---------------------------------
+  # The full integration suite against pgvector on PostgreSQL 19, set up the
+  # way ci.yml's integration job sets up PostgreSQL 18. ADVISORY, NEVER
+  # BLOCKING: it runs with the nightly lanes only, so it gates no PR, and a
+  # failure shows as a red job in the nightly run. CI, local development,
+  # self-host and production stay on PostgreSQL 18; this lane only reports
+  # whether the engine would still pass on 19.
+  pg19-compat:
+    if: ${{ !contains(fromJSON('["submit","collect","cleanup"]'), inputs.qa_action) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TURBO_TELEMETRY_DISABLED: '1'
+      # Owner/migration connection to the throwaway Postgres service (below).
+      # Fixed, non-secret credentials against a disposable CI DB.
+      DATABASE_URL_UNPOOLED: postgres://postgres:postgres@localhost:5432/threengram_test
+      I_AM_AN_EPHEMERAL_DB: '1'
+    services:
+      postgres:
+        # pgvector/pgvector:pg19 (PostgreSQL 19.0, pgvector 0.8.7)
+        image: pgvector/pgvector:pg19@sha256:89879f41d564f67b0c1462a491d16fcbc6de39ac10db17e7a4bba2138a5e0ba5
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: threengram_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d threengram_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Install (frozen)
+        run: pnpm install --frozen-lockfile
+      - name: Migrate (drizzle, owner connection)
+        run: pnpm --filter @3ngram/db exec drizzle-kit migrate
+      - name: Provision roles + smoke (owner)
+        env:
+          PGURL: postgres://postgres:postgres@localhost:5432/threengram_test
+          APP_USER_PASSWORD: app_user
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f scripts/provision-roles.sql
+          # :'var' interpolation only applies to stdin/-f input, never -c strings
+          echo "ALTER ROLE app_user PASSWORD :'pw';" | psql "$PGURL" -v ON_ERROR_STOP=1 -v pw="$APP_USER_PASSWORD"
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f scripts/ci-smoke-owner.sql
+      - name: Smoke (runtime role)
+        run: |
+          app_url="postgres://app_user:app_user@localhost:5432/threengram_test"
+          psql "$app_url" -v ON_ERROR_STOP=1 -f scripts/ci-smoke-app.sql
+          echo "DATABASE_URL=$app_url" >> "$GITHUB_ENV"
+      - name: Integration suite on PostgreSQL 19
+        run: |
+          psql "$DATABASE_URL_UNPOOLED" -Atc 'show server_version' >> "$GITHUB_STEP_SUMMARY"
+          pnpm test:integration
+
   # --- LongMemEval QA accuracy through OpenAI Batch (#535) --------------------
   # MANUAL ONLY, ADVISORY, NEVER ON THE SCHEDULE (it is paid). Dispatch with
   # qa_action: `submit` starts the reader batch under the qa_max_usd cap,
