@@ -22,9 +22,9 @@ ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebf
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
-# Install the exact pnpm the repo pins (packageManager: pnpm@11.9.0). Node >= 25
+# Install the exact pnpm the repo pins (packageManager: pnpm@11.29.0). Node >= 25
 # no longer ships corepack, so npm installs it, as in the platform cloud image.
-RUN npm install -g --ignore-scripts pnpm@11.9.0
+RUN npm install -g --ignore-scripts pnpm@11.29.0
 WORKDIR /repo
 
 # ---- builder: full install, build the worker + its workspace deps ---------------

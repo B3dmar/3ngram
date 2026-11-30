@@ -17,7 +17,7 @@ participating, you agree to uphold it. Report unacceptable behavior through
 
 ## Development setup
 
-Prerequisites: **Node.js >= 22** and **pnpm 11.9.0** (the repo pins its package
+Prerequisites: **Node.js >= 22** and **pnpm 11.29.0** (the repo pins its package
 manager via the `packageManager` field — use Corepack or install the matching
 pnpm). This is a pnpm + Turborepo monorepo.
 
