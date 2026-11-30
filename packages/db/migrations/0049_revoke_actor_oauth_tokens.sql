@@ -45,4 +45,8 @@ BEGIN
   RETURN v_count;
 END;
 $$;--> statement-breakpoint
-REVOKE ALL ON FUNCTION auth_revoke_actor_oauth_tokens(uuid) FROM PUBLIC;
+REVOKE ALL ON FUNCTION auth_revoke_actor_oauth_tokens(uuid) FROM PUBLIC;--> statement-breakpoint
+-- The revoke finds an erased login's grants on other accounts by actor, not by
+-- tenant: a partial index over the rows that have one (NULL on every grant a
+-- login made for itself, so it stays small).
+CREATE INDEX "oauth_tokens_actor_user_id_idx" ON "oauth_tokens" USING btree ("actor_user_id") WHERE actor_user_id IS NOT NULL;

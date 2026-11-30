@@ -35,7 +35,7 @@ import type {
   OAuthClientRegistrationMethod,
   TokenEndpointAuthMethod,
 } from '@3ngram/schema'
-import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
 import { oauthClients, oauthCodes, oauthTokens } from './schema/identity.js'
 
@@ -212,16 +212,23 @@ export async function listClientsAuthorizedByUser(userId: string): Promise<Autho
  */
 export async function revokeClientForUser(userId: string, clientId: string): Promise<number> {
   return withTenant(userId, async (tx) => {
+    const live = and(
+      eq(oauthTokens.userId, userId),
+      eq(oauthTokens.clientId, clientId),
+      isNull(oauthTokens.revokedAt),
+    )
+    // Lock in id order first: the order account erasure takes token rows
+    // (account-delete.ts, migration 0049), so the two cannot deadlock.
+    await tx
+      .select({ id: oauthTokens.id })
+      .from(oauthTokens)
+      .where(live)
+      .orderBy(asc(oauthTokens.id))
+      .for('update')
     const revoked = await tx
       .update(oauthTokens)
       .set({ revokedAt: sql`now()` })
-      .where(
-        and(
-          eq(oauthTokens.userId, userId),
-          eq(oauthTokens.clientId, clientId),
-          isNull(oauthTokens.revokedAt),
-        ),
-      )
+      .where(live)
       .returning({ id: oauthTokens.id })
     // Burn the caller's LIVE (unused, unexpired) codes for this client so a
     // pending authorization code cannot be exchanged post-revoke.

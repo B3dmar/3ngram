@@ -348,10 +348,6 @@ export async function eraseAccountData(
     .set({ revokedAt: now })
     .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
     .returning({ id: apiKeys.id })
-  const deletedCodes = await tx
-    .delete(oauthCodes)
-    .where(eq(oauthCodes.userId, userId))
-    .returning({ id: oauthCodes.id })
   const deletedResetTokens = await tx
     .delete(passwordResetTokens)
     .where(eq(passwordResetTokens.userId, userId))
@@ -378,10 +374,16 @@ export async function eraseAccountData(
   // that revokes only an erased actor's grants. It runs AFTER the tombstone:
   // an exchange or refresh holding the actor's users row FOR SHARE commits
   // before the UPDATE above, so its pair is visible here and revoked.
-  // The function also locks this account's own live tokens first, in one
-  // id-ordered acquisition with the rest, so they are revoked only here,
-  // after it: concurrent erasures of two logins with reciprocal grants cannot
-  // deadlock (migration 0049).
+  //
+  // LOCK ORDER: token rows in id order, then codes. The function locks this
+  // account's own live tokens with the rest in one id-ordered acquisition, so
+  // they are revoked only here, after it, and the codes are deleted last.
+  // Concurrent erasures of logins with reciprocal grants, and a disconnect
+  // (revokeClientForUser: tokens in id order, then codes) racing this erasure,
+  // therefore cannot deadlock. A password reset (auth_reset_password, 0020)
+  // still revokes in scan order: a reset racing the erasure of a login with
+  // two or more live grants on that account can deadlock, and Postgres then
+  // aborts one of the two atomically (accepted residual, issue #506).
   const revokedActorTokens = await tx.execute<{ n: number }>(
     sql`SELECT auth_revoke_actor_oauth_tokens(${userId}) AS n`,
   )
@@ -390,6 +392,10 @@ export async function eraseAccountData(
     .set({ revokedAt: now })
     .where(and(eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt)))
     .returning({ id: oauthTokens.id })
+  const deletedCodes = await tx
+    .delete(oauthCodes)
+    .where(eq(oauthCodes.userId, userId))
+    .returning({ id: oauthCodes.id })
 
   return {
     alreadyErased: false,

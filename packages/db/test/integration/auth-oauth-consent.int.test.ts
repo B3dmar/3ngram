@@ -388,6 +388,27 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect(await familyActors(y, client, true)).toEqual([])
   })
 
+  it('erases an account while it disconnects a client, without a deadlock', async () => {
+    const owner = await seedUser(`oauth-owner-${randomUUID()}@test.local`)
+    const client = await seedClient('disconnect-client')
+    extraClientIds.push(client)
+    await grant(owner, client)
+    await seedCode(owner, client) // a live, unused code the disconnect burns
+    // Park the erasure at its tombstone UPDATE: every statement before it has run.
+    const holder = holdOpen(owner, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${owner} FOR SHARE`),
+    )
+    await holder.ready
+    const erasing = track(withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    // Disconnect locks tokens, then codes. The parked erasure must hold neither
+    // yet, or it would deadlock with this once it resumes.
+    expect(await revokeClientForUser(owner, client)).toBe(2)
+    await holder.commit()
+    expect((await erasing)?.alreadyErased).toBe(false)
+    expect(await familyActors(owner, client, true)).toEqual([])
+  })
+
   it('the revocation function refuses a live actor and another tenant', async () => {
     // Its own refusal, not a missing EXECUTE grant (same SQLSTATE).
     const refused = (e: Error) =>
