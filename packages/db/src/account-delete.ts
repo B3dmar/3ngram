@@ -348,11 +348,6 @@ export async function eraseAccountData(
     .set({ revokedAt: now })
     .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)))
     .returning({ id: apiKeys.id })
-  const revokedTokens = await tx
-    .update(oauthTokens)
-    .set({ revokedAt: now })
-    .where(and(eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt)))
-    .returning({ id: oauthTokens.id })
   const deletedCodes = await tx
     .delete(oauthCodes)
     .where(eq(oauthCodes.userId, userId))
@@ -383,9 +378,18 @@ export async function eraseAccountData(
   // that revokes only an erased actor's grants. It runs AFTER the tombstone:
   // an exchange or refresh holding the actor's users row FOR SHARE commits
   // before the UPDATE above, so its pair is visible here and revoked.
+  // The function also locks this account's own live tokens first, in one
+  // id-ordered acquisition with the rest, so they are revoked only here,
+  // after it: concurrent erasures of two logins with reciprocal grants cannot
+  // deadlock (migration 0049).
   const revokedActorTokens = await tx.execute<{ n: number }>(
     sql`SELECT auth_revoke_actor_oauth_tokens(${userId}) AS n`,
   )
+  const revokedTokens = await tx
+    .update(oauthTokens)
+    .set({ revokedAt: now })
+    .where(and(eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt)))
+    .returning({ id: oauthTokens.id })
 
   return {
     alreadyErased: false,

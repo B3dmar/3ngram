@@ -8,6 +8,12 @@
 --    caller is the owner-connection erasure that #494 tests;
 --  - a soft revoke of still-live rows naming this actor on another account;
 --    returns a count, never a row.
+-- Deadlock-free under concurrent erasures: before revoking, it locks EVERY
+-- live token row the erasure touches (the actor's own and those it authorized
+-- elsewhere) in one id-ordered acquisition, and eraseAccountData revokes its
+-- own tokens only after this call. Two logins with reciprocal grants therefore
+-- take their overlapping rows in the same order instead of each holding its
+-- own rows while waiting for the other's.
 -- SECURITY DEFINER with a pinned search_path like the auth resolvers (0003,
 -- 0020); oauth_tokens is ENABLE-not-FORCE RLS (0028), so the owner bypasses
 -- it here. EXECUTE is revoked from PUBLIC; the app_user grant lives in
@@ -29,6 +35,10 @@ BEGIN
     RAISE EXCEPTION 'auth_revoke_actor_oauth_tokens: caller is not the erased actor'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  PERFORM 1 FROM oauth_tokens t
+  WHERE (t.user_id = p_actor OR t.actor_user_id = p_actor) AND t.revoked_at IS NULL
+  ORDER BY t.id
+  FOR UPDATE;
   UPDATE oauth_tokens t SET revoked_at = now()
   WHERE t.actor_user_id = p_actor AND t.user_id <> p_actor AND t.revoked_at IS NULL;
   GET DIAGNOSTICS v_count = ROW_COUNT;

@@ -357,6 +357,37 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect(await familyActors(userB, client, true)).toEqual([null, null])
   })
 
+  it('erases two logins with reciprocal grants concurrently, without a deadlock', async () => {
+    const x = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const y = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const client = await seedClient('reciprocal-client')
+    extraClientIds.push(client)
+    for (const [tenant, actor] of [
+      [x, y],
+      [y, x],
+    ] as const) {
+      const code = await seedCode(tenant, client, actor)
+      await consumeOauthCode(code)
+      const pair = [token('access', client), token('refresh', client)] as const
+      expect(await insertOauthTokenPair(tenant, ...pair, undefined, code)).toBeDefined()
+    }
+    // Park y's erasure at its tombstone UPDATE behind a FOR SHARE holder, so
+    // every statement before it has run and holds its row locks.
+    const holder = holdOpen(y, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${y} FOR SHARE`),
+    )
+    await holder.ready
+    const erasingY = track(withTenant(y, (tx) => eraseAccountData(tx, y, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    // x's erasure must not wait on y's: it would deadlock once y resumes.
+    const erasedX = await withTenant(x, (tx) => eraseAccountData(tx, x, new Date()))
+    expect(erasedX?.oauthTokensRevoked).toBe(4)
+    await holder.commit()
+    expect((await erasingY)?.alreadyErased).toBe(false)
+    expect(await familyActors(x, client, true)).toEqual([])
+    expect(await familyActors(y, client, true)).toEqual([])
+  })
+
   it('the revocation function refuses a live actor and another tenant', async () => {
     // Its own refusal, not a missing EXECUTE grant (same SQLSTATE).
     const refused = (e: Error) =>
