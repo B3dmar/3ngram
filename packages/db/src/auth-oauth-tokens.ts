@@ -114,7 +114,8 @@ export interface IssuedOauthGrant {
  * hard DELETE, so either finishes first and is seen here, or waits for this
  * transaction to commit: a DELETE then cascades to what it wrote, and an
  * erasure that revokes after its tombstone UPDATE will see it. FOR KEY SHARE
- * would cover only the DELETE.
+ * would also conflict today, but only because the tombstone rewrites the
+ * uniquely indexed email; FOR SHARE does not depend on which column marks it.
  */
 async function liveActor(
   tx: TenantTx,
@@ -256,6 +257,7 @@ export async function rotateOauthRefreshToken(
     if (!(await userIsLiveForIssuance(tx, userId))) return undefined
     await assertClientCanRotate(tx, userId, access.clientId, maxActiveMcpClients)
     const isPredecessor = and(
+      eq(oauthTokens.userId, userId),
       eq(oauthTokens.tokenHash, predecessorHash),
       eq(oauthTokens.kind, 'refresh'),
       isNull(oauthTokens.revokedAt),
