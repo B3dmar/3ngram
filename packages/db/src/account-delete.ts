@@ -378,12 +378,9 @@ export async function eraseAccountData(
   // LOCK ORDER: token rows in id order, then codes. The function locks this
   // account's own live tokens with the rest in one id-ordered acquisition, so
   // they are revoked only here, after it, and the codes are deleted last.
-  // Concurrent erasures of logins with reciprocal grants, and a disconnect
-  // (revokeClientForUser: tokens in id order, then codes) racing this erasure,
-  // therefore cannot deadlock. A password reset (auth_reset_password, 0020)
-  // still revokes in scan order: a reset racing the erasure of a login with
-  // two or more live grants on that account can deadlock, and Postgres then
-  // aborts one of the two atomically (accepted residual, issue #506).
+  // Concurrent erasures of logins with reciprocal grants, a disconnect
+  // (revokeClientForUser: tokens in id order, then codes), and a password reset
+  // (auth_reset_password, 0050: tokens in id order) therefore cannot deadlock.
   const revokedActorTokens = await tx.execute<{ n: number }>(
     sql`SELECT auth_revoke_actor_oauth_tokens(${userId}) AS n`,
   )

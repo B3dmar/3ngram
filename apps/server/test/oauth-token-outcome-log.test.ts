@@ -145,7 +145,7 @@ describe('POST /oauth/token — success(200) outcome line (#242)', () => {
     expect(serialized).not.toContain('cl_logtest_client')
   })
 
-  it("names the token's tenant and the acting login in the audit row (#506)", async () => {
+  it("names the token's tenant and the acting login in the audit row (#506) without retaining ip (#549)", async () => {
     insertAuditLog.mockClear()
     expect(await tokenRequest(VALID_CODE_BODY)).toBe(200)
     expect(insertAuditLog).toHaveBeenCalledExactlyOnceWith(
@@ -155,6 +155,7 @@ describe('POST /oauth/token — success(200) outcome line (#242)', () => {
         metadata: { actorUserId: ACTOR },
       }),
     )
+    expect(insertAuditLog.mock.calls[0]?.[0]).not.toHaveProperty('ip')
   })
 })
 
