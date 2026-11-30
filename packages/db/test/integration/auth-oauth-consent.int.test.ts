@@ -8,15 +8,24 @@
 // listClientsAuthorizedByUser must therefore surface a client ONLY because the
 // caller holds a live token for it.
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { eraseAccountData } from '../../src/account-delete.js'
 import {
   listClientsAuthorizedByUser,
   registerClient,
   revokeClientForUser,
 } from '../../src/auth-oauth-clients.js'
-import { consumeOauthCode, insertOauthCode, oauthCodeActor } from '../../src/auth-oauth-codes.js'
+import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
 import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
 import { closeDb } from '../../src/client.js'
+import {
+  assertPending,
+  holdOpen,
+  ROW_LOCK,
+  releaseHeld,
+  track,
+  waitForLockWait,
+} from './concurrency.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
 
 let userA: string
@@ -210,13 +219,13 @@ describe('auth-oauth consent (runtime role, real withTenant + RLS)', () => {
 })
 
 describe('the acting login travels with the grant (issue #506)', () => {
-  const token = (kind: 'access' | 'refresh', clientId: string, actorUserId?: string | null) => ({
+  afterEach(releaseHeld)
+  const token = (kind: 'access' | 'refresh', clientId: string) => ({
     tokenHash: `${kind}-${randomUUID()}`,
     kind,
     clientId,
     scope: 'memory:read',
     expiresAt: hour(),
-    ...(actorUserId === undefined ? {} : { actorUserId }),
   })
   const familyActors = async (tenant: string, clientId: string) =>
     (
@@ -225,29 +234,36 @@ describe('the acting login travels with the grant (issue #506)', () => {
         [tenant, clientId],
       )
     ).rows.map((r) => r.actor_user_id)
+  /** Login `actor` authorized a code for account B; returns its consumed hash. */
+  const actedCode = async (name: string, actor: string) => {
+    const client = await seedClient(name)
+    extraClientIds.push(client)
+    const code = await seedCode(userB, client, actor)
+    expect((await consumeOauthCode(code))?.userId).toBe(userB)
+    return { client, code }
+  }
+  const exchange = (client: string, code: string) =>
+    insertOauthTokenPair(userB, token('access', client), token('refresh', client), undefined, code)
 
   it('copies the actor from the code to the pair and through refresh rotation', async () => {
-    const client = await seedClient('actor-client')
-    extraClientIds.push(client)
-    // Login A authorized the code for account B.
-    const code = await seedCode(userB, client, userA)
-    expect((await consumeOauthCode(code))?.userId).toBe(userB)
-    const actor = await oauthCodeActor(userB, code)
-    expect(actor).toBe(userA)
-    // Another tenant cannot see B's code at all: no row, so no actor either.
-    expect(await oauthCodeActor(userA, code)).toBeUndefined()
-
-    const refresh = token('refresh', client, actor)
-    expect(await insertOauthTokenPair(userB, token('access', client, actor), refresh)).toBe(true)
-    // The successor pair inherits the actor even when the caller passes none.
+    const { client, code } = await actedCode('actor-client', userA)
+    // Another tenant cannot see B's code at all, so it cannot exchange it.
+    expect(
+      await insertOauthTokenPair(userA, token('access', client), undefined, undefined, code),
+    ).toBeUndefined()
+    const refresh = token('refresh', client)
+    expect(
+      await insertOauthTokenPair(userB, token('access', client), refresh, undefined, code),
+    ).toEqual({ actorUserId: userA })
+    // The successor pair inherits the actor.
     expect(
       await rotateOauthRefreshToken(
         userB,
         refresh.tokenHash,
-        token('access', client, null),
-        token('refresh', client, null),
+        token('access', client),
+        token('refresh', client),
       ),
-    ).toBe(true)
+    ).toEqual({ actorUserId: userA })
 
     const actors = await familyActors(userB, client)
     expect(actors).toHaveLength(4)
@@ -259,8 +275,9 @@ describe('the acting login travels with the grant (issue #506)', () => {
     extraClientIds.push(client)
     const code = await seedCode(userA, client)
     await consumeOauthCode(code)
-    expect(await oauthCodeActor(userA, code)).toBeNull()
-    await grant(userA, client)
+    expect(
+      await insertOauthTokenPair(userA, token('access', client), undefined, undefined, code),
+    ).toEqual({ actorUserId: null })
     expect(new Set(await familyActors(userA, client))).toEqual(new Set([null]))
   })
 
@@ -272,16 +289,60 @@ describe('the acting login travels with the grant (issue #506)', () => {
     )
   })
 
-  it('reports a consumed code that vanished with its actor as missing, not actorless', async () => {
-    const client = await seedClient('vanishing-actor-client')
-    extraClientIds.push(client)
+  it('refuses the pair when the actor is hard-deleted mid-exchange (#531)', async () => {
     const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
-    const code = await seedCode(userB, client, actor)
-    expect((await consumeOauthCode(code))?.userId).toBe(userB)
-    // Hard-deleting the acting login cascades to the codes it minted.
-    await ownerPool.query('DELETE FROM users WHERE id = $1', [actor])
-    // Undefined (no code), never null (a code with no actor): the exchange
-    // refuses rather than issue an unattributed pair.
-    expect(await oauthCodeActor(userB, code)).toBeUndefined()
+    const { client, code } = await actedCode('vanishing-actor-client', actor)
+    const deleter = await ownerPool.connect()
+    try {
+      await deleter.query('BEGIN')
+      await deleter.query('DELETE FROM users WHERE id = $1', [actor])
+      const pid = (await deleter.query('SELECT pg_backend_pid() AS pid')).rows[0].pid
+      const issued = track(exchange(client, code))
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: pid })
+      await assertPending(issued, 'exchange behind the delete')
+      await deleter.query('COMMIT')
+      // invalid_grant, not a foreign-key error, and no token rows.
+      expect(await issued).toBeUndefined()
+    } finally {
+      await deleter.query('ROLLBACK').catch(() => undefined)
+      deleter.release()
+    }
+    expect(await familyActors(userB, client)).toEqual([])
+  })
+
+  it('refuses the pair when the actor is erased mid-exchange', async () => {
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('erased-actor-client', actor)
+    const erasure = holdOpen(actor, (tx) => eraseAccountData(tx, actor, new Date()))
+    await erasure.ready
+    const issued = track(exchange(client, code))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: erasure.pid })
+    await assertPending(issued, 'exchange behind the erasure')
+    await erasure.commit()
+    expect(await issued).toBeUndefined()
+    expect(await familyActors(userB, client)).toEqual([])
+  })
+
+  it('refuses a refresh when the actor is erased mid-rotation', async () => {
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('erased-refresh-client', actor)
+    const refresh = token('refresh', client)
+    await insertOauthTokenPair(userB, token('access', client), refresh, undefined, code)
+    const erasure = holdOpen(actor, (tx) => eraseAccountData(tx, actor, new Date()))
+    await erasure.ready
+    const rotated = track(
+      rotateOauthRefreshToken(
+        userB,
+        refresh.tokenHash,
+        token('access', client),
+        token('refresh', client),
+      ),
+    )
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: erasure.pid })
+    await assertPending(rotated, 'refresh behind the erasure')
+    await erasure.commit()
+    expect(await rotated).toBeUndefined()
+    // No successor pair: only the exchanged access and refresh rows exist.
+    expect(await familyActors(userB, client)).toEqual([actor, actor])
   })
 })

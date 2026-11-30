@@ -77,6 +77,7 @@ export {
   type AuthorizeCodeGrant,
   buildAuthorizationResponseUrl,
   createOAuthServerProvider,
+  type IssuedOAuthGrant,
   OAuthGrantError,
   type OAuthGrantFailure,
   type OAuthServerProviderShape,

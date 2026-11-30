@@ -65,7 +65,7 @@ function tokenPair(clientId: string, label: string): [NewOauthToken, NewOauthTok
 
 async function issue(clientId: string, label: string, max?: number): Promise<boolean> {
   const [access, refresh] = tokenPair(clientId, label)
-  return insertOauthTokenPair(userId, access, refresh, max)
+  return (await insertOauthTokenPair(userId, access, refresh, max)) !== undefined
 }
 
 async function cleanOwnedRows(): Promise<void> {
@@ -216,7 +216,7 @@ describe('active MCP client limit', () => {
     const [nextAccessA, nextRefreshA] = tokenPair(CLIENT_A, 'next-a')
     await expect(
       rotateOauthRefreshToken(userId, refreshA.tokenHash, nextAccessA, nextRefreshA, 1),
-    ).resolves.toBe(true)
+    ).resolves.toEqual({ actorUserId: null })
 
     const losingRefresh = await ownerPool.query(
       'SELECT revoked_at FROM oauth_tokens WHERE token_hash = $1',
