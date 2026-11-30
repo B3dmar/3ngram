@@ -7,7 +7,7 @@
 // (A3 acceptance criterion). Clients are GLOBAL (no user_id);
 // listClientsAuthorizedByUser must therefore surface a client ONLY because the
 // caller holds a live token for it.
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { eraseAccountData } from '../../src/account-delete.js'
@@ -18,6 +18,7 @@ import {
 } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
 import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
+import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
 import { closeDb, withTenant } from '../../src/client.js'
 import {
   assertPending,
@@ -425,5 +426,86 @@ describe('the acting login travels with the grant (issue #506)', () => {
         tx.execute(sql`SELECT auth_revoke_actor_oauth_tokens(${actor}) AS n`),
       ),
     ).toMatchObject({ rows: [{ n: 0 }] })
+  })
+
+  it('queues concurrent erasures inside the id-ordered token acquisition without deadlocking (#551)', async () => {
+    const x = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const y = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const client = await seedClient('ordered-erasure-client')
+    extraClientIds.push(client)
+    for (const [tenant, actor] of [
+      [x, y],
+      [y, x],
+    ] as const) {
+      const code = await seedCode(tenant, client, actor)
+      await consumeOauthCode(code)
+      const pair = [token('access', client), token('refresh', client)] as const
+      expect(await insertOauthTokenPair(tenant, ...pair, undefined, code)).toBeDefined()
+    }
+    const highest = (
+      await ownerPool.query<{ id: string; user_id: string }>(
+        'SELECT id, user_id FROM oauth_tokens WHERE user_id = ANY($1) ORDER BY id DESC LIMIT 1',
+        [[x, y]],
+      )
+    ).rows[0]
+    expect(highest).toBeDefined()
+    if (!highest) throw new Error('expected seeded oauth_tokens rows')
+    // Hold the highest id so y locks the lower ids inside ORDER BY id FOR UPDATE
+    // and parks before reaching the highest id.
+    const holder = holdOpen(highest.user_id, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_tokens WHERE id = ${highest.id} FOR UPDATE`),
+    )
+    await holder.ready
+    const erasingY = track(withTenant(y, (tx) => eraseAccountData(tx, y, new Date())))
+    const [yPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    expect(yPid).toBeDefined()
+    // x must lock the lowest shared id first and queue behind y instead of
+    // locking the highest id or jumping ahead.
+    const erasingX = track(withTenant(x, (tx) => eraseAccountData(tx, x, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: yPid })
+    await assertPending(erasingY, 'y waiting on highest token id')
+    await assertPending(erasingX, 'x queued behind y on lower token id')
+    await holder.commit()
+    expect((await erasingY)?.alreadyErased).toBe(false)
+    expect((await erasingX)?.alreadyErased).toBe(false)
+    expect(await familyActors(x, client, true)).toEqual([])
+    expect(await familyActors(y, client, true)).toEqual([])
+  })
+
+  it('queues password reset and client disconnect in id order without deadlocking (#551)', async () => {
+    const owner = await seedUser(`oauth-reset-${randomUUID()}@test.local`)
+    const client = await seedClient('reset-order-client')
+    extraClientIds.push(client)
+    await grant(owner, client)
+    await grant(owner, client) // 4 live rows on this account
+    const resetPlain = randomUUID()
+    const resetHash = createHash('sha256').update(resetPlain).digest('hex')
+    await insertPasswordResetToken(owner, { tokenHash: resetHash, expiresAt: hour() })
+    const highest = (
+      await ownerPool.query<{ id: string }>(
+        'SELECT id FROM oauth_tokens WHERE user_id = $1 ORDER BY id DESC LIMIT 1',
+        [owner],
+      )
+    ).rows[0]
+    expect(highest).toBeDefined()
+    if (!highest) throw new Error('expected seeded oauth_tokens rows')
+    const holder = holdOpen(owner, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_tokens WHERE id = ${highest.id} FOR UPDATE`),
+    )
+    await holder.ready
+    // Reset locks lower token ids in id order and parks on the highest id.
+    const resetting = track(resetPasswordAtomic(resetHash, 'new-hash'))
+    const [resetPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    expect(resetPid).toBeDefined()
+    // Disconnect locks tokens in id order too, so it queues behind reset on the
+    // lower ids instead of deadlocking.
+    const disconnecting = track(revokeClientForUser(owner, client))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: resetPid })
+    await assertPending(resetting, 'reset waiting on highest token id')
+    await assertPending(disconnecting, 'disconnect queued behind reset on lower token id')
+    await holder.commit()
+    expect(await resetting).toBe(owner)
+    expect(await disconnecting).toBe(0)
+    expect(await familyActors(owner, client, true)).toEqual([])
   })
 })
