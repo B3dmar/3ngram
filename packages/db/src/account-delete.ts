@@ -82,6 +82,7 @@ export interface AccountErasureResult {
   agentSessions: number
   sessionsDeleted: number
   apiKeysRevoked: number
+  /** Its own live tokens plus those it authorized for other accounts (#506). */
   oauthTokensRevoked: number
   oauthCodesDeleted: number
   passwordResetTokensDeleted: number
@@ -376,6 +377,15 @@ export async function eraseAccountData(
       updatedAt: now,
     })
     .where(eq(users.id, userId))
+  // The live tokens this login authorized for OTHER accounts (issue #506).
+  // RLS confines this transaction to its own tenant, so the one cross-tenant
+  // write goes through a narrow SECURITY DEFINER function (migration 0049)
+  // that revokes only an erased actor's grants. It runs AFTER the tombstone:
+  // an exchange or refresh holding the actor's users row FOR SHARE commits
+  // before the UPDATE above, so its pair is visible here and revoked.
+  const revokedActorTokens = await tx.execute<{ n: number }>(
+    sql`SELECT auth_revoke_actor_oauth_tokens(${userId}) AS n`,
+  )
 
   return {
     alreadyErased: false,
@@ -387,7 +397,7 @@ export async function eraseAccountData(
     agentSessions: erasedAgentSessions.length,
     sessionsDeleted: deletedSessions.length,
     apiKeysRevoked: revokedKeys.length,
-    oauthTokensRevoked: revokedTokens.length,
+    oauthTokensRevoked: revokedTokens.length + Number(revokedActorTokens.rows[0]?.n ?? 0),
     oauthCodesDeleted: deletedCodes.length,
     passwordResetTokensDeleted: deletedResetTokens.length,
     emailVerificationTokensDeleted: deletedVerificationTokens.length,

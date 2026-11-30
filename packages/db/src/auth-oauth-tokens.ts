@@ -112,9 +112,8 @@ export interface IssuedOauthGrant {
  * Must run BEFORE any token row is locked (issue #531). FOR SHARE on the
  * actor's users row conflicts with both the erasure's tombstone UPDATE and a
  * hard DELETE, so either finishes first and is seen here, or waits for this
- * transaction to commit: a DELETE then cascades to what it wrote, and an
- * erasure that revokes after its tombstone UPDATE will see it. FOR KEY SHARE
- * would cover only the DELETE.
+ * transaction: erasure then revokes what it wrote (it revokes after the
+ * tombstone), and a DELETE cascades to it. FOR KEY SHARE covers only the DELETE.
  */
 async function liveActor(
   tx: TenantTx,

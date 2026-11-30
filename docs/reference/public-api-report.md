@@ -204,7 +204,7 @@ its row here even when its name and kind are unchanged.
 | `AccessGate` | interface | `68f4e3b0905f` |
 | `AccountDeletedError` | class | `f886d02839f5` |
 | `AccountDeletionResult` | interface | `8e3595b94fe4` |
-| `AccountErasureResult` | interface | `93d351d3d44b` |
+| `AccountErasureResult` | interface | `26238d348393` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
 | `AgentSessionRecord` | interface | `1994b0eb0a13` |
@@ -613,7 +613,7 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `AccountDeletedError` | class | `f886d02839f5` |
-| `AccountErasureResult` | interface | `93d351d3d44b` |
+| `AccountErasureResult` | interface | `26238d348393` |
 | `ActiveMemoryNotFoundError` | class | `6ee34ec19971` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |

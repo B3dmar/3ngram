@@ -70,6 +70,9 @@ GRANT EXECUTE ON FUNCTION auth_retry_unverified_signup(uuid, text, text, text, t
 -- Resend serializes with the above via the auth_verify_email advisory
 -- lock and re-checks live + verified state under it (0021).
 GRANT EXECUTE ON FUNCTION auth_resend_email_verification(uuid, text, text, timestamp with time zone) TO app_user;
+-- Account erasure revokes the OAuth tokens the erased login authorized for other
+-- accounts (issue #506, 0049); RLS would confine it to its own tenant.
+GRANT EXECUTE ON FUNCTION auth_revoke_actor_oauth_tokens(uuid) TO app_user;
 
 -- Memory domain (RLS-enforced; append-and-supersede => NO DELETE on memory data)
 GRANT SELECT, INSERT, UPDATE ON memories, memory_edges, commitments, facts, consolidation_proposals, fact_proposals, scopes, agent_sessions TO app_user;
