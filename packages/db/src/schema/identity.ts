@@ -237,6 +237,9 @@ export const oauthTokens = pgTable(
   (t) => [
     index('oauth_tokens_user_client_idx').on(t.userId, t.clientId),
     uniqueIndex('oauth_tokens_rotation_idx').on(t.rotatedFrom).where(sql`rotated_from IS NOT NULL`),
+    // Erasure's cross-account revoke (auth_revoke_actor_oauth_tokens, 0049)
+    // finds an erased login's grants on other accounts by actor, not tenant.
+    index('oauth_tokens_actor_user_id_idx').on(t.actorUserId).where(sql`actor_user_id IS NOT NULL`),
     tenantPolicy(),
   ],
 )

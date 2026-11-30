@@ -516,14 +516,16 @@ async function handleTokenRequest(
   // Fire-and-forget: audit the successful token issuance. NEVER include the raw
   // token, code, client_secret, refresh_token, or raw URL client_id. The row
   // carries the token's tenant, and the login that authorized the grant for it
-  // when that is another account (issue #506), by id only.
+  // when that is another account (issue #506), by id only. When userId is set
+  // (every issued token), omit `ip` so append-only audit rows do not retain a
+  // personal request IP alongside an account id across tombstone erasure (#549).
   insertAuditLog({
     actorKind: 'system',
     action: 'token.issue',
     resource: `client:sha8:${contentDigest(input.client_id)}`,
     ...(issued !== undefined ? { userId: issued.userId } : {}),
     ...(issued?.actorUserId ? { metadata: { actorUserId: issued.actorUserId } } : {}),
-    ...(req.ip !== undefined ? { ip: req.ip } : {}),
+    ...(issued === undefined && req.ip !== undefined ? { ip: req.ip } : {}),
   }).catch((err: unknown) => {
     log().warn({ err: err instanceof Error ? err.name : 'unknown' }, 'audit: token.issue failed')
   })

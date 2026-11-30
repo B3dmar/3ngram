@@ -170,9 +170,9 @@ describe('migration round-trip structure', () => {
     // (0015) + auth_reset_password & auth_peek_reset_token (0016) +
     // auth_verify_email & auth_peek_email_verification_token (0017) +
     // auth_create_unverified_signup & auth_retry_unverified_signup (0018) +
-    // auth_resend_email_verification (0021): all
-    // SECURITY DEFINER, PUBLIC-revoked, app_user-granted.
-    expect(r.rows).toHaveLength(13)
+    // auth_resend_email_verification (0021) + auth_revoke_actor_oauth_tokens
+    // (0049): all SECURITY DEFINER, PUBLIC-revoked, app_user-granted.
+    expect(r.rows).toHaveLength(14)
     for (const row of r.rows) {
       expect(row.prosecdef, `${row.proname} SECURITY DEFINER`).toBe(true)
       expect(row.public_exec, `${row.proname} must not be PUBLIC-executable`).toBe(false)

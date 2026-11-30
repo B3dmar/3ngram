@@ -18,7 +18,7 @@
 # ---- base: pin Node + pnpm once, reuse in every stage --------------------------
 # Pin the multi-platform OCI index (linux/amd64 + linux/arm64) so builds cannot
 # silently pick up a newly-published base image. Renovate updates this digest.
-ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
@@ -55,6 +55,20 @@ ENV NODE_ENV=production
 # npm's own transitive tooling cannot expand the production attack surface.
 RUN rm -rf /usr/local/lib/node_modules/npm \
   && rm -f /usr/local/bin/npm /usr/local/bin/npx
+# CVE-2025-6020 (pam), CVE-2026-124851 (zstd) and CVE-2026-85091 (zlib) are
+# fixed in Debian 12 security updates, while upstream node:26.13.1-bookworm-slim
+# has not been rebuilt with them yet. Upgrade only those packages, pinned to
+# their fixed versions so the build fails loudly if a candidate moves. Drop this
+# step once NODE_IMAGE ships those versions or newer.
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends --only-upgrade \
+    libpam-modules=1.5.2-6+deb12u3 \
+    libpam-modules-bin=1.5.2-6+deb12u3 \
+    libpam-runtime=1.5.2-6+deb12u3 \
+    libpam0g=1.5.2-6+deb12u3 \
+    libzstd1=1.5.4+dfsg2-5+deb12u1 \
+    zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+  && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 LABEL org.opencontainers.image.title="3ngram worker" \
   org.opencontainers.image.description="Background jobs for 3ngram: consolidation proposals, surfacing, and the session closer" \
