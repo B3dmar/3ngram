@@ -8,6 +8,7 @@
 // listClientsAuthorizedByUser must therefore surface a client ONLY because the
 // caller holds a live token for it.
 import { randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { eraseAccountData } from '../../src/account-delete.js'
 import {
@@ -17,7 +18,7 @@ import {
 } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
 import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
-import { closeDb } from '../../src/client.js'
+import { closeDb, withTenant } from '../../src/client.js'
 import {
   assertPending,
   holdOpen,
@@ -227,11 +228,12 @@ describe('the acting login travels with the grant (issue #506)', () => {
     scope: 'memory:read',
     expiresAt: hour(),
   })
-  const familyActors = async (tenant: string, clientId: string) =>
+  const familyActors = async (tenant: string, clientId: string, live = false) =>
     (
       await ownerPool.query(
-        'SELECT actor_user_id FROM oauth_tokens WHERE user_id = $1 AND client_id = $2',
-        [tenant, clientId],
+        `SELECT actor_user_id FROM oauth_tokens WHERE user_id = $1 AND client_id = $2
+           AND (NOT $3 OR revoked_at IS NULL)`,
+        [tenant, clientId, live],
       )
     ).rows.map((r) => r.actor_user_id)
   /** Login `actor` authorized a code for account B; returns its consumed hash. */
@@ -342,7 +344,86 @@ describe('the acting login travels with the grant (issue #506)', () => {
     await assertPending(rotated, 'refresh behind the erasure')
     await erasure.commit()
     expect(await rotated).toBeUndefined()
-    // No successor pair: only the exchanged access and refresh rows exist.
-    expect(await familyActors(userB, client)).toEqual([actor, actor])
+    expect(await familyActors(userB, client, true)).toEqual([])
+  })
+
+  it('erasing the actor revokes its grants on other accounts, and only those', async () => {
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('revoked-actor-client', actor)
+    expect(await exchange(client, code)).toEqual({ actorUserId: actor })
+    await grant(userB, client) // B's own grant on the same client
+    const erased = await withTenant(actor, (tx) => eraseAccountData(tx, actor, new Date()))
+    expect(erased?.oauthTokensRevoked).toBe(2)
+    expect(await familyActors(userB, client, true)).toEqual([null, null])
+  })
+
+  it('erases two logins with reciprocal grants concurrently, without a deadlock', async () => {
+    const x = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const y = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const client = await seedClient('reciprocal-client')
+    extraClientIds.push(client)
+    for (const [tenant, actor] of [
+      [x, y],
+      [y, x],
+    ] as const) {
+      const code = await seedCode(tenant, client, actor)
+      await consumeOauthCode(code)
+      const pair = [token('access', client), token('refresh', client)] as const
+      expect(await insertOauthTokenPair(tenant, ...pair, undefined, code)).toBeDefined()
+    }
+    // Park y's erasure at its tombstone UPDATE behind a FOR SHARE holder, so
+    // every statement before it has run and holds its row locks.
+    const holder = holdOpen(y, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${y} FOR SHARE`),
+    )
+    await holder.ready
+    const erasingY = track(withTenant(y, (tx) => eraseAccountData(tx, y, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    // x's erasure must not wait on y's: it would deadlock once y resumes.
+    const erasedX = await withTenant(x, (tx) => eraseAccountData(tx, x, new Date()))
+    expect(erasedX?.oauthTokensRevoked).toBe(4)
+    await holder.commit()
+    expect((await erasingY)?.alreadyErased).toBe(false)
+    expect(await familyActors(x, client, true)).toEqual([])
+    expect(await familyActors(y, client, true)).toEqual([])
+  })
+
+  it('erases an account while it disconnects a client, without a deadlock', async () => {
+    const owner = await seedUser(`oauth-owner-${randomUUID()}@test.local`)
+    const client = await seedClient('disconnect-client')
+    extraClientIds.push(client)
+    await grant(owner, client)
+    await seedCode(owner, client) // a live, unused code the disconnect burns
+    // Park the erasure at its tombstone UPDATE: every statement before it has run.
+    const holder = holdOpen(owner, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${owner} FOR SHARE`),
+    )
+    await holder.ready
+    const erasing = track(withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    // Disconnect locks tokens, then codes. The parked erasure must hold neither
+    // yet, or it would deadlock with this once it resumes.
+    expect(await revokeClientForUser(owner, client)).toBe(2)
+    await holder.commit()
+    expect((await erasing)?.alreadyErased).toBe(false)
+    expect(await familyActors(owner, client, true)).toEqual([])
+  })
+
+  it('the revocation function refuses a live actor and another tenant', async () => {
+    // Its own refusal, not a missing EXECUTE grant (same SQLSTATE).
+    const refused = (e: Error) =>
+      /not the erased actor/.test(String((e as { cause?: Error }).cause?.message))
+    const revoke = (tenant: string, actor: string) =>
+      withTenant(tenant, (tx) => tx.execute(sql`SELECT auth_revoke_actor_oauth_tokens(${actor})`))
+    // userA is live; a tombstoned actor is only revocable from its own tenant.
+    await expect(revoke(userA, userA)).rejects.toSatisfy(refused)
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    await withTenant(actor, (tx) => eraseAccountData(tx, actor, new Date()))
+    await expect(revoke(userB, actor)).rejects.toSatisfy(refused)
+    expect(
+      await withTenant(actor, (tx) =>
+        tx.execute(sql`SELECT auth_revoke_actor_oauth_tokens(${actor}) AS n`),
+      ),
+    ).toMatchObject({ rows: [{ n: 0 }] })
   })
 })
