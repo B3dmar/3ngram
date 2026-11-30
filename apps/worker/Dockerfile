@@ -18,7 +18,7 @@
 # ---- base: pin Node + pnpm once, reuse in every stage --------------------------
 # Pin the multi-platform OCI index (linux/amd64 + linux/arm64) so builds cannot
 # silently pick up a newly-published base image. Renovate updates this digest.
-ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:5df79989ed685e09f0a98019db4cebfb22fb9df1a53c0161664a011f7ff6b0f1
+ARG NODE_IMAGE=node:26.13.1-bookworm-slim@sha256:0042e17d232a87a2cd485be1da7900fca4d10a4ad11b29e9285da1d2e54798c9
 FROM ${NODE_IMAGE} AS base
 ENV PNPM_HOME=/pnpm
 ENV PATH=$PNPM_HOME:$PATH
