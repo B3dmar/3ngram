@@ -1,5 +1,36 @@
 # @3ngram/core
 
+## 0.20.0
+
+### Minor Changes
+
+- a202ac8: Close the issuance-side gaps that must be shut before an OAuth grant can name an acting login (issue #506, step 2a; issue #531). Nothing sets an actor yet, so token behaviour for every grant today is unchanged.
+
+  `@3ngram/db`: `insertOauthTokenPair` takes the consumed code's hash as a fifth argument and reads the code's actor inside its own transaction, holding the actor's `users` row `FOR SHARE`. An actor that is hard-deleted or erased mid-exchange now gives `undefined` (mapped to `invalid_grant`) and writes no token rows, where a hard delete used to surface as a foreign-key error (HTTP 500). `rotateOauthRefreshToken` applies the same check to the predecessor's actor. Both now return `IssuedOauthGrant | undefined` (`{ actorUserId }`) instead of a boolean. `NewOauthToken.actorUserId` and `oauthCodeActor` (unreleased) are removed.
+
+  `@3ngram/core`: `createOAuthServerProvider` takes an optional `onIssued` callback that receives each successful exchange's `IssuedOAuthGrant` (`{ userId, actorUserId }`).
+
+  `@3ngram/server`: the `token.issue` audit row carries the token's account as `userId` and, for a grant made by a different login, that login as `metadata.actorUserId`.
+
+### Patch Changes
+
+- 0ffe48f: Bump `jose` 6.2.17 -> 6.2.18 in `@3ngram/core` (Renovate update).
+- 6858b8e: Record the login that authorized an OAuth grant for a different account (issue #506). A nullable `actor_user_id` on `oauth_codes` and `oauth_tokens` (migration 0048, foreign key to `users` with cascade) is copied from the code to the token pair it is exchanged for, and from each rotated refresh token to its successor, so a whole token family names its actor and a refresh can neither drop nor change it. Nothing sets it yet: a login authorizing itself, which is every grant today, leaves it NULL, and token behaviour is unchanged.
+
+  `@3ngram/db`: `NewOauthCode` and `NewOauthToken` gain an optional `actorUserId`, and `oauthCodeActor(userId, codeHash)` reads a consumed code's actor (tenant-scoped, with an explicit `user_id` predicate): `null` for a code with no actor, `undefined` when the code is gone, in which case the exchange fails with `invalid_grant` instead of issuing an unattributed pair. `rotateOauthRefreshToken` ignores any `actorUserId` the caller passes and carries the predecessor's. The SECURITY DEFINER resolvers are unchanged.
+- 50f1268: Add caller-bound `user_id` predicates to the edge-consolidation proposal reads (list, reject and the per-status count) as a second tenant-isolation layer alongside RLS (defense in depth, issue #147), matching `proposals-apply` and the fact-proposal modules. Result sets are unchanged while RLS functions.
+
+  Breaking for direct `@3ngram/db` consumers: `listProposals`, `rejectProposal` and `countProposalsByStatus` now take the caller's `userId` after `tx` (`listProposals(tx, userId, query)`, `rejectProposal(tx, userId, proposalId)`, `countProposalsByStatus(tx, userId)`). Pass the same id the transaction's `withTenant()` was opened with. The `@3ngram/core` functions are unchanged.
+- Updated dependencies [b836f95]
+- Updated dependencies [6858b8e]
+- Updated dependencies [40d8a97]
+- Updated dependencies [a202ac8]
+- Updated dependencies [50f1268]
+- Updated dependencies [d88d365]
+- Updated dependencies [b641d7c]
+  - @3ngram/llm@0.5.1
+  - @3ngram/db@0.19.0
+
 ## 0.19.1
 
 ### Patch Changes
