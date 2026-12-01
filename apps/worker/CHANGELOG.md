@@ -1,5 +1,19 @@
 # @3ngram/worker
 
+## 1.14.3
+
+### Patch Changes
+
+- 6c4da5d: Refresh the `node:26.13.1-bookworm-slim` base image digest and apply pinned Debian 12 security upgrades (`libpam-modules`, `libpam-modules-bin`, `libpam-runtime`, `libpam0g`, `libzstd1`, `zlib1g`) in the server and worker runner images.
+- eda76f2: Bump `bullmq` to 5.81.6 (Renovate update).
+- Updated dependencies [b836f95]
+- Updated dependencies [0ffe48f]
+- Updated dependencies [6858b8e]
+- Updated dependencies [a202ac8]
+- Updated dependencies [50f1268]
+  - @3ngram/llm@0.5.1
+  - @3ngram/core@0.20.0
+
 ## 1.14.2
 
 ### Patch Changes

@@ -1,5 +1,27 @@
 # @3ngram/server
 
+## 1.14.3
+
+### Patch Changes
+
+- 6c4da5d: Refresh the `node:26.13.1-bookworm-slim` base image digest and apply pinned Debian 12 security upgrades (`libpam-modules`, `libpam-modules-bin`, `libpam-runtime`, `libpam0g`, `libzstd1`, `zlib1g`) in the server and worker runner images.
+- 3ff7385: Bump `hono` to 4.13.21 (Renovate update).
+- a202ac8: Close the issuance-side gaps that must be shut before an OAuth grant can name an acting login (issue #506, step 2a; issue #531). Nothing sets an actor yet, so token behaviour for every grant today is unchanged.
+
+  `@3ngram/db`: `insertOauthTokenPair` takes the consumed code's hash as a fifth argument and reads the code's actor inside its own transaction, holding the actor's `users` row `FOR SHARE`. An actor that is hard-deleted or erased mid-exchange now gives `undefined` (mapped to `invalid_grant`) and writes no token rows, where a hard delete used to surface as a foreign-key error (HTTP 500). `rotateOauthRefreshToken` applies the same check to the predecessor's actor. Both now return `IssuedOauthGrant | undefined` (`{ actorUserId }`) instead of a boolean. `NewOauthToken.actorUserId` and `oauthCodeActor` (unreleased) are removed.
+
+  `@3ngram/core`: `createOAuthServerProvider` takes an optional `onIssued` callback that receives each successful exchange's `IssuedOAuthGrant` (`{ userId, actorUserId }`).
+
+  `@3ngram/server`: the `token.issue` audit row carries the token's account as `userId` and, for a grant made by a different login, that login as `metadata.actorUserId`.
+- d88d365: Lock `oauth_tokens` in `id` order inside `auth_reset_password` (migration 0050, #551) so password resets serialize in the same token lock order as erasure and disconnect, and omit `ip` on account-linked `token.issue` audit rows (#549).
+- Updated dependencies [b836f95]
+- Updated dependencies [0ffe48f]
+- Updated dependencies [6858b8e]
+- Updated dependencies [a202ac8]
+- Updated dependencies [50f1268]
+  - @3ngram/llm@0.5.1
+  - @3ngram/core@0.20.0
+
 ## 1.14.2
 
 ### Patch Changes
