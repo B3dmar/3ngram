@@ -1,5 +1,29 @@
 # @3ngram/db
 
+## 0.19.0
+
+### Minor Changes
+
+- 6858b8e: Record the login that authorized an OAuth grant for a different account (issue #506). A nullable `actor_user_id` on `oauth_codes` and `oauth_tokens` (migration 0048, foreign key to `users` with cascade) is copied from the code to the token pair it is exchanged for, and from each rotated refresh token to its successor, so a whole token family names its actor and a refresh can neither drop nor change it. Nothing sets it yet: a login authorizing itself, which is every grant today, leaves it NULL, and token behaviour is unchanged.
+
+  `@3ngram/db`: `NewOauthCode` and `NewOauthToken` gain an optional `actorUserId`, and `oauthCodeActor(userId, codeHash)` reads a consumed code's actor (tenant-scoped, with an explicit `user_id` predicate): `null` for a code with no actor, `undefined` when the code is gone, in which case the exchange fails with `invalid_grant` instead of issuing an unattributed pair. `rotateOauthRefreshToken` ignores any `actorUserId` the caller passes and carries the predecessor's. The SECURITY DEFINER resolvers are unchanged.
+- 40d8a97: Account erasure now revokes the live OAuth tokens the erased login authorized for other accounts (issue #506, step 2a). This is the one cross-tenant write in an erasure, so it goes through a narrow `SECURITY DEFINER` function, `auth_revoke_actor_oauth_tokens` (migration 0049). The function acts only on a login already erased in the calling transaction and refuses a caller bound to another account. It soft-revokes rows and returns a count, never rows. `provision-roles.sql` grants EXECUTE on it to the runtime role, so re-run it after migrating; without the grant, account deletion fails. The count is included in `AccountErasureResult.oauthTokensRevoked`. Migration 0049 also adds the partial index `oauth_tokens_actor_user_id_idx` (`actor_user_id IS NOT NULL`) that this revoke scans. Erasure now takes token rows in id order, then codes, and `revokeClientForUser` locks its token rows in id order first. Concurrent erasures of logins with reciprocal grants, and a disconnect racing the erasure of the same account, therefore no longer deadlock. Nothing sets an actor yet, so erasure removes nothing more today.
+- a202ac8: Close the issuance-side gaps that must be shut before an OAuth grant can name an acting login (issue #506, step 2a; issue #531). Nothing sets an actor yet, so token behaviour for every grant today is unchanged.
+
+  `@3ngram/db`: `insertOauthTokenPair` takes the consumed code's hash as a fifth argument and reads the code's actor inside its own transaction, holding the actor's `users` row `FOR SHARE`. An actor that is hard-deleted or erased mid-exchange now gives `undefined` (mapped to `invalid_grant`) and writes no token rows, where a hard delete used to surface as a foreign-key error (HTTP 500). `rotateOauthRefreshToken` applies the same check to the predecessor's actor. Both now return `IssuedOauthGrant | undefined` (`{ actorUserId }`) instead of a boolean. `NewOauthToken.actorUserId` and `oauthCodeActor` (unreleased) are removed.
+
+  `@3ngram/core`: `createOAuthServerProvider` takes an optional `onIssued` callback that receives each successful exchange's `IssuedOAuthGrant` (`{ userId, actorUserId }`).
+
+  `@3ngram/server`: the `token.issue` audit row carries the token's account as `userId` and, for a grant made by a different login, that login as `metadata.actorUserId`.
+- 50f1268: Add caller-bound `user_id` predicates to the edge-consolidation proposal reads (list, reject and the per-status count) as a second tenant-isolation layer alongside RLS (defense in depth, issue #147), matching `proposals-apply` and the fact-proposal modules. Result sets are unchanged while RLS functions.
+
+  Breaking for direct `@3ngram/db` consumers: `listProposals`, `rejectProposal` and `countProposalsByStatus` now take the caller's `userId` after `tx` (`listProposals(tx, userId, query)`, `rejectProposal(tx, userId, proposalId)`, `countProposalsByStatus(tx, userId)`). Pass the same id the transaction's `withTenant()` was opened with. The `@3ngram/core` functions are unchanged.
+
+### Patch Changes
+
+- d88d365: Lock `oauth_tokens` in `id` order inside `auth_reset_password` (migration 0050, #551) so password resets serialize in the same token lock order as erasure and disconnect, and omit `ip` on account-linked `token.issue` audit rows (#549).
+- b641d7c: A Stop debrief nudge that was armed but never shown no longer starts the re-arm cooldown. When the hook releases an attempt with a defensive `triage/complete` (the debrief fetch failed or came back blank, the envelope could not be built, or a finalize-only Stop armed), the complete now clears `triage_armed_at`. Before, the run declined `cooldown` for `SESSION_TRIAGE_REARM_COOLDOWN_MINUTES` (default 30) after a nudge the user never saw. The attempt still appears in the nudge history with its `armedAt`, and an ordinary complete is unchanged. REST and export readers see `triageArmedAt: null` after a defensive complete, as before the run's first arm.
+
 ## 0.18.1
 
 ### Patch Changes

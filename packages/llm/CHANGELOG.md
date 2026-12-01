@@ -1,5 +1,11 @@
 # @3ngram/llm
 
+## 0.5.1
+
+### Patch Changes
+
+- b836f95: `GatewayRequestError` now carries `retryAfterMs`, the provider's `Retry-After` header in milliseconds (delta-seconds or an HTTP date), so a caller can wait out a 429 instead of guessing. The message and `status` are unchanged; the header is the only new thing read, never the response body.
+
 ## 0.5.0
 
 ### Minor Changes
