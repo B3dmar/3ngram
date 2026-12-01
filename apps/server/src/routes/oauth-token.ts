@@ -29,6 +29,7 @@ import {
   authenticateClientCredentials,
   type ClientMetadataResolver,
   createOAuthServerProvider,
+  type IssuedOAuthGrant,
   insertAuditLog,
   OAuthGrantError,
   ResourceLimitExceededError,
@@ -478,7 +479,10 @@ async function handleTokenRequest(
     await recordExchangeFailure(input.client_id)
     throw new OAuthError(OAuthErrorCode.InvalidClient, 'Client authentication failed')
   }
-  const provider = createOAuthServerProvider(loadOAuthConfig(), limits)
+  let issued: IssuedOAuthGrant | undefined
+  const provider = createOAuthServerProvider(loadOAuthConfig(), limits, (grant) => {
+    issued = grant
+  })
   const resource = input.resource === undefined ? undefined : new URL(input.resource)
   let tokens: Awaited<ReturnType<typeof provider.exchangeAuthorizationCode>>
   try {
@@ -510,12 +514,18 @@ async function handleTokenRequest(
     log().warn({ err: err instanceof Error ? err.name : 'unknown' }, 'oauth: client touch failed')
   })
   // Fire-and-forget: audit the successful token issuance. NEVER include the raw
-  // token, code, client_secret, refresh_token, or raw URL client_id.
+  // token, code, client_secret, refresh_token, or raw URL client_id. The row
+  // carries the token's tenant, and the login that authorized the grant for it
+  // when that is another account (issue #506), by id only. When userId is set
+  // (every issued token), omit `ip` so append-only audit rows do not retain a
+  // personal request IP alongside an account id across tombstone erasure (#549).
   insertAuditLog({
     actorKind: 'system',
     action: 'token.issue',
     resource: `client:sha8:${contentDigest(input.client_id)}`,
-    ...(req.ip !== undefined ? { ip: req.ip } : {}),
+    ...(issued !== undefined ? { userId: issued.userId } : {}),
+    ...(issued?.actorUserId ? { metadata: { actorUserId: issued.actorUserId } } : {}),
+    ...(issued === undefined && req.ip !== undefined ? { ip: req.ip } : {}),
   }).catch((err: unknown) => {
     log().warn({ err: err instanceof Error ? err.name : 'unknown' }, 'audit: token.issue failed')
   })

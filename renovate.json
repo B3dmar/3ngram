@@ -60,6 +60,18 @@
       "addLabels": ["renovate-automerge"]
     }
   ],
+  "customManagers": [
+    {
+      "description": "The server and worker images install pnpm with npm install -g (no corepack) at the packageManager version, and Renovate's Dockerfile manager only reads FROM lines. Same depName as the packageManager field, so both land on one renovate/pnpm-<major>.x branch and cannot drift.",
+      "customType": "regex",
+      "managerFilePatterns": ["/(^|/)Dockerfile$/"],
+      "matchStrings": [
+        "npm (?:install|i)\\b[^\\n]*?[ \\t]pnpm@(?<currentValue>\\d+\\.\\d+\\.\\d+)"
+      ],
+      "depNameTemplate": "pnpm",
+      "datasourceTemplate": "npm"
+    }
+  ],
   "prConcurrentLimit": 3,
   "prHourlyLimit": 2,
   "branchConcurrentLimit": 5,

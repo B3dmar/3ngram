@@ -613,7 +613,7 @@ describe('OAuth issuance vs deletion — credential-resurrection race', () => {
     )
     const [access, refresh] = tokenPair(clientId, uniq)
     const issued = await insertOauthTokenPair(userA, access, refresh)
-    expect(issued).toBe(true)
+    expect(issued).toEqual({ actorUserId: null })
     // One issuance = a live access + refresh pair (two rows).
     expect(await countLiveTokens(userA)).toBe(2)
 
@@ -634,7 +634,7 @@ describe('OAuth issuance vs deletion — credential-resurrection race', () => {
     await withTenant(userA, (tx) => eraseAccountData(tx, userA, NOW))
     const [access, refresh] = tokenPair(clientId, uniq)
     const issued = await insertOauthTokenPair(userA, access, refresh)
-    expect(issued).toBe(false)
+    expect(issued).toBeUndefined()
     expect(await countLiveTokens(userA)).toBe(0)
 
     await ownerPool.query('DELETE FROM oauth_clients WHERE client_id = $1', [clientId])
@@ -648,7 +648,7 @@ describe('OAuth issuance vs deletion — credential-resurrection race', () => {
       [clientId],
     )
     const [access, refresh] = tokenPair(clientId, uniq)
-    expect(await insertOauthTokenPair(userA, access, refresh)).toBe(true)
+    expect(await insertOauthTokenPair(userA, access, refresh)).toBeDefined()
     // Deletion (winning the lock after issuance committed) revokes every live token.
     await withTenant(userA, (tx) => eraseAccountData(tx, userA, NOW))
     expect(await countLiveTokens(userA)).toBe(0)

@@ -34,6 +34,12 @@
 # fixture is present — reports agreement between the model's picks and the
 # deterministic proxy's picks. Advisory-only, live only when the gateway
 # secret is configured, skipped (green) otherwise (docs/concepts/mcp-surface.mdx).
+# Slice 7 (#449): the REAL retriever on a pinned, stratified 50-question
+# LongMemEval-S sample, with embeddings from a content-addressed cache kept in
+# actions/cache, so a warm night makes no embedding calls and its retrieval
+# metrics are deterministic. Same gate on the gateway secret as slice 3.
+# Slice 8 (#517): the same, on every question LongMemEval's own protocol scores
+# (419 of 500), with its own cache and per-question gold ranks.
 #
 # Each lane writes a per-run JSON metrics file (ids/counts/scores ONLY — never
 # haystack/memory content, hard rule 6) into eval-metrics/, uploaded as a build
@@ -44,14 +50,65 @@ name: eval-nightly
 on:
   schedule:
     - cron: '17 6 * * *' # 06:17 UTC daily — off the top of the hour to dodge runner contention
-  workflow_dispatch: {}
+  workflow_dispatch:
+    # qa_action `nightly` runs the nightly lanes. submit, collect or cleanup
+    # runs only the paid, manual LongMemEval QA job below (#535); the other
+    # inputs feed that job.
+    inputs:
+      qa_action:
+        description: 'nightly runs the nightly lanes; submit, collect or cleanup runs LongMemEval QA (#535) only'
+        type: choice
+        options: [nightly, submit, collect, cleanup]
+        default: nightly
+      qa_run:
+        description: 'QA run name (a-z, 0-9, -); its state travels between dispatches'
+        type: string
+        default: ''
+      qa_reader:
+        description: 'Reader model (submit)'
+        type: string
+        default: gpt-4o-2024-08-06
+      qa_judge:
+        description: 'Judge model (submit)'
+        type: string
+        default: gpt-4o-2024-08-06
+      qa_reading:
+        description: 'Reader prompt (submit): direct, or step by step (the paper''s Chain-of-Note)'
+        type: choice
+        options: [direct, cot]
+        default: direct
+      qa_dataset:
+        description: 'Dataset (submit): oracle (evidence sessions only) or s'
+        type: choice
+        options: [oracle, s]
+        default: oracle
+      qa_limit:
+        description: 'Questions to score (submit); empty for all 500'
+        type: string
+        default: ''
+      qa_usd_in:
+        description: 'Input price, USD per 1M tokens at Batch rates (submit; reader and judge)'
+        type: string
+        default: '1.25'
+      qa_usd_out:
+        description: 'Output price, USD per 1M tokens at Batch rates (submit; reader and judge)'
+        type: string
+        default: '5'
+      qa_max_usd:
+        description: 'Cost cap in USD for the whole run (submit)'
+        type: string
+        default: '10'
 
 permissions:
   contents: read
   issues: write # open/update the advisory regression issue
 
+# The nightly lanes share one group. A LongMemEval QA dispatch gets a group per
+# QA run instead, so one collector works on a run at a time (#538) and QA never
+# waits behind the nightly. A newer pending dispatch in a group replaces an
+# older pending one; a running one is never cancelled.
 concurrency:
-  group: eval-nightly
+  group: ${{ contains(fromJSON('["submit","collect","cleanup"]'), inputs.qa_action) && format('eval-qa-{0}', inputs.qa_run) || 'eval-nightly' }}
   cancel-in-progress: false
 
 env:
@@ -59,6 +116,8 @@ env:
 
 jobs:
   longmemeval-advisory:
+    # The nightly lanes: the schedule, or a dispatch with qa_action nightly.
+    if: ${{ !contains(fromJSON('["submit","collect","cleanup"]'), inputs.qa_action) }}
     runs-on: ubuntu-latest
     env:
       # Owner/migration connection to the throwaway Postgres service (below).
@@ -83,7 +142,7 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 26
@@ -318,6 +377,147 @@ jobs:
             } >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # --- Real-retriever 50q sample, cached embeddings (#449, slice 7) ---------
+      # ADVISORY, NEVER BLOCKING (continue-on-error on every step). Scores the
+      # REAL retriever on eval/fixtures/longmemeval-s-sample-50.json over the
+      # dataset the download lane above cached, with the lexical stand-in on the
+      # same 50 in the same artifact. Embeddings come from eval/src/embedding-
+      # cache.mjs: restored here, prefilled in batches on a miss (~5M tokens,
+      # about $0.67, once per sample), and saved only when this run changed the
+      # file. The key carries the run id and attempt with a prefix fallback,
+      # because a cache key cannot be overwritten: a fixed key (or one shared by
+      # a rerun) would restore a stale file as a hit and never save the refill.
+      # The 5q real lane above stays uncached as
+      # the embedding-API canary. The service DB is discarded with the runner.
+      - name: Restore LongMemEval sample embedding cache
+        id: lme_cache
+        if: steps.real_pre.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: eval/.cache/embeddings
+          key: lme-emb-v1-${{ hashFiles('eval/fixtures/longmemeval-s-sample-50.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lme-emb-v1-${{ hashFiles('eval/fixtures/longmemeval-s-sample-50.json') }}-
+
+      # The save below compares against this hash rather than an output of the
+      # sample step: a step killed by its timeout writes no outputs, but the
+      # prefill has already saved what it paid for (#517).
+      - name: Hash LongMemEval sample embedding cache
+        id: lme_cache_before
+        if: steps.real_pre.outputs.enabled == 'true'
+        env:
+          BEFORE: ${{ hashFiles('eval/.cache/embeddings/longmemeval-s-sample-50.jsonl') }}
+        run: echo "hash=$BEFORE" >> "$GITHUB_OUTPUT"
+
+      - name: Real-retriever 50q sample (cached embeddings, advisory)
+        id: real_sample
+        if: steps.real_pre.outputs.enabled == 'true'
+        continue-on-error: true
+        timeout-minutes: 30
+        env:
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+          LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
+          LONGMEMEVAL_S_URL: ${{ vars.LONGMEMEVAL_S_URL }}
+          LONGMEMEVAL_S_SHA256: ${{ vars.LONGMEMEVAL_S_SHA256 }}
+          LONGMEMEVAL_S_BYTES: ${{ vars.LONGMEMEVAL_S_BYTES }}
+          EVAL_EMBED_CACHE: eval/.cache/embeddings/longmemeval-s-sample-50.jsonl
+        run: |
+          app_url="postgres://app_user:app_user@localhost:5432/threengram_test"
+          mkdir -p eval-metrics
+          status=0
+          sample=$(DATABASE_URL="$app_url" node eval/src/longmemeval.mjs --download --sample longmemeval-s-sample-50 --retriever real --json) || status=$?
+          if [ "$status" -eq 0 ]; then
+            printf '%s\n' "$sample" > eval-metrics/real-retriever-sample.json
+            {
+              echo
+              echo '### real-retriever 50q sample (cached embeddings, #449)'
+              echo
+              echo '```json'
+              printf '%s\n' "$sample"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit "$status"
+
+      # Saved whenever the file changed, even after a failed or timed-out run:
+      # whatever the prefill fetched is paid for.
+      - name: Save LongMemEval sample embedding cache
+        if: >-
+          steps.real_pre.outputs.enabled == 'true' &&
+          hashFiles('eval/.cache/embeddings/longmemeval-s-sample-50.jsonl') != '' &&
+          hashFiles('eval/.cache/embeddings/longmemeval-s-sample-50.jsonl') != steps.lme_cache_before.outputs.hash
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: eval/.cache/embeddings
+          key: lme-emb-v1-${{ hashFiles('eval/fixtures/longmemeval-s-sample-50.json') }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      # --- Real-retriever full set, cached embeddings (#517, slice 8) ----------
+      # ADVISORY, NEVER BLOCKING (continue-on-error on every step). Scores the
+      # REAL retriever on every question LongMemEval's own protocol scores (419
+      # of the pinned 500, --protocol upstream, #516), the lexical stand-in
+      # beside it, and writes each question's gold ranks (ids and numbers only).
+      # Its own cache file and key, in its own folder so the sample's directory
+      # cache never carries it. Measured on staging (#517): the cold fill took
+      # 53m55s (34.5M tokens, about $4.49, 699 calls of which 345 rate-limit
+      # retries; run 45968146768) and a warm night 19m01s with no embedding calls
+      # (run 45976293865). NIGHTLY on purpose: GitHub evicts a cache entry not
+      # read for 7 days, and this restore is the read that keeps it. The step
+      # timeout is about 1.7x the cold fill, room for heavier rate limiting.
+      - name: Restore LongMemEval full-set embedding cache
+        id: lme_full_cache
+        if: steps.real_pre.outputs.enabled == 'true'
+        continue-on-error: true
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: eval/.cache/embeddings-full
+          key: lme-emb-full-v1-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: lme-emb-full-v1-
+
+      - name: Hash LongMemEval full-set embedding cache
+        id: lme_full_before
+        if: steps.real_pre.outputs.enabled == 'true'
+        env:
+          BEFORE: ${{ hashFiles('eval/.cache/embeddings-full/longmemeval-s-full.jsonl') }}
+        run: echo "hash=$BEFORE" >> "$GITHUB_OUTPUT"
+
+      - name: Real-retriever full set (cached embeddings, advisory)
+        id: real_full
+        if: steps.real_pre.outputs.enabled == 'true'
+        continue-on-error: true
+        timeout-minutes: 90
+        env:
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+          LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
+          LONGMEMEVAL_S_URL: ${{ vars.LONGMEMEVAL_S_URL }}
+          LONGMEMEVAL_S_SHA256: ${{ vars.LONGMEMEVAL_S_SHA256 }}
+          LONGMEMEVAL_S_BYTES: ${{ vars.LONGMEMEVAL_S_BYTES }}
+          EVAL_EMBED_CACHE: eval/.cache/embeddings-full/longmemeval-s-full.jsonl
+        run: |
+          app_url="postgres://app_user:app_user@localhost:5432/threengram_test"
+          mkdir -p eval-metrics
+          full=$(DATABASE_URL="$app_url" node eval/src/longmemeval.mjs --download --protocol upstream --retriever real --ranks-out eval-metrics/real-retriever-full-ranks.jsonl --json)
+          printf '%s\n' "$full" > eval-metrics/real-retriever-full.json
+          {
+            echo
+            echo '### real-retriever full set (upstream protocol, cached embeddings, #517)'
+            echo
+            echo '```json'
+            printf '%s\n' "$full"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Save LongMemEval full-set embedding cache
+        if: >-
+          steps.real_pre.outputs.enabled == 'true' &&
+          hashFiles('eval/.cache/embeddings-full/longmemeval-s-full.jsonl') != '' &&
+          hashFiles('eval/.cache/embeddings-full/longmemeval-s-full.jsonl') != steps.lme_full_before.outputs.hash
+        continue-on-error: true
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: eval/.cache/embeddings-full
+          key: lme-emb-full-v1-${{ github.run_id }}-${{ github.run_attempt }}
+
       # --- MemoryAgentBench advisory slice (#294, slice 5) ----------------------
       # ADVISORY, NEVER BLOCKING (continue-on-error). The advisory MAB subsets
       # (Conflict Resolution + Test-Time Learning) scored by a deterministic,
@@ -352,7 +552,7 @@ jobs:
       # all-skipped run green.
       - name: Upload per-run metrics artifact
         if: always()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: eval-nightly-metrics-${{ github.run_id }}
           path: eval-metrics/
@@ -392,3 +592,180 @@ jobs:
           if [ -n "$existing" ]; then
             gh issue close "$existing" --comment "Advisory eval green again. Run: ${RUN_URL}"
           fi
+
+  # --- PostgreSQL 19 compatibility (advisory) ---------------------------------
+  # The full integration suite against pgvector on PostgreSQL 19, set up the
+  # way ci.yml's integration job sets up PostgreSQL 18. ADVISORY, NEVER
+  # BLOCKING: it runs with the nightly lanes only, so it gates no PR, and a
+  # failure shows as a red job in the nightly run. CI, local development,
+  # self-host and production stay on PostgreSQL 18; this lane only reports
+  # whether the engine would still pass on 19.
+  pg19-compat:
+    if: ${{ !contains(fromJSON('["submit","collect","cleanup"]'), inputs.qa_action) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      TURBO_TELEMETRY_DISABLED: '1'
+      # Owner/migration connection to the throwaway Postgres service (below).
+      # Fixed, non-secret credentials against a disposable CI DB.
+      DATABASE_URL_UNPOOLED: postgres://postgres:postgres@localhost:5432/threengram_test
+      I_AM_AN_EPHEMERAL_DB: '1'
+    services:
+      postgres:
+        # pgvector/pgvector:pg19 (PostgreSQL 19.0, pgvector 0.8.7)
+        image: pgvector/pgvector:pg19@sha256:89879f41d564f67b0c1462a491d16fcbc6de39ac10db17e7a4bba2138a5e0ba5
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: threengram_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d threengram_test"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+      - name: Install (frozen)
+        run: pnpm install --frozen-lockfile
+      - name: Migrate (drizzle, owner connection)
+        run: pnpm --filter @3ngram/db exec drizzle-kit migrate
+      - name: Provision roles + smoke (owner)
+        env:
+          PGURL: postgres://postgres:postgres@localhost:5432/threengram_test
+          APP_USER_PASSWORD: app_user
+        run: |
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f scripts/provision-roles.sql
+          # :'var' interpolation only applies to stdin/-f input, never -c strings
+          echo "ALTER ROLE app_user PASSWORD :'pw';" | psql "$PGURL" -v ON_ERROR_STOP=1 -v pw="$APP_USER_PASSWORD"
+          psql "$PGURL" -v ON_ERROR_STOP=1 -f scripts/ci-smoke-owner.sql
+      - name: Smoke (runtime role)
+        run: |
+          app_url="postgres://app_user:app_user@localhost:5432/threengram_test"
+          psql "$app_url" -v ON_ERROR_STOP=1 -f scripts/ci-smoke-app.sql
+          echo "DATABASE_URL=$app_url" >> "$GITHUB_ENV"
+      - name: Integration suite on PostgreSQL 19
+        run: |
+          psql "$DATABASE_URL_UNPOOLED" -Atc 'show server_version' >> "$GITHUB_STEP_SUMMARY"
+          pnpm test:integration
+
+  # --- LongMemEval QA accuracy through OpenAI Batch (#535) --------------------
+  # MANUAL ONLY, ADVISORY, NEVER ON THE SCHEDULE (it is paid). Dispatch with
+  # qa_action: `submit` starts the reader batch under the qa_max_usd cap,
+  # `collect` advances the run (repeat until it reports "done"), `cleanup`
+  # cancels and deletes everything of the run. The state file holds ids,
+  # models, prices and counts only, and travels between dispatches in
+  # actions/cache (one entry per dispatch, restored by the qa_run prefix). The
+  # workflow-level concurrency group is per QA run, so one collector works on
+  # a run at a time (#538). Batch files hold dataset text and model answers
+  # and never leave OpenAI (hard rule 6): only the content-free metrics JSON
+  # is uploaded. Dispatch every step of a run from the same branch: a cache is
+  # visible only to its own branch and the default branch.
+  longmemeval-qa:
+    if: ${{ contains(fromJSON('["submit","collect","cleanup"]'), inputs.qa_action) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v4.4.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: pnpm
+
+      - name: Install (frozen)
+        run: pnpm install --frozen-lockfile
+
+      - name: Check the QA run name
+        env:
+          RUN: ${{ inputs.qa_run }}
+        run: |
+          if [[ ! "$RUN" =~ ^[a-z0-9-]{1,40}$ ]]; then
+            echo "qa_run must be 1-40 characters of a-z, 0-9 and -"
+            exit 1
+          fi
+
+      - name: Restore the QA run state
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: eval/.cache/qa-state
+          key: lme-qa-state-${{ inputs.qa_run }}.${{ github.run_id }}-${{ github.run_attempt }}
+          # A run name has no '.', so this prefix never matches a longer name's state.
+          restore-keys: lme-qa-state-${{ inputs.qa_run }}.
+
+      - name: LongMemEval QA ${{ inputs.qa_action }}
+        env:
+          LLM_GATEWAY_API_KEY: ${{ secrets.LLM_GATEWAY_API_KEY }}
+          LLM_GATEWAY_URL: ${{ secrets.LLM_GATEWAY_URL }}
+          RUN: ${{ inputs.qa_run }}
+          ACTION: ${{ inputs.qa_action }}
+          READER: ${{ inputs.qa_reader }}
+          JUDGE: ${{ inputs.qa_judge }}
+          READING: ${{ inputs.qa_reading }}
+          DATASET: ${{ inputs.qa_dataset }}
+          LIMIT: ${{ inputs.qa_limit }}
+          USD_IN: ${{ inputs.qa_usd_in }}
+          USD_OUT: ${{ inputs.qa_usd_out }}
+          MAX_USD: ${{ inputs.qa_max_usd }}
+        run: |
+          mkdir -p eval/.cache/qa-state eval-metrics
+          state=eval/.cache/qa-state/run.json
+          if [ "$ACTION" != submit ] && [ ! -f "$state" ]; then
+            echo "No saved state for QA run $RUN on this branch (the cache may have been evicted)."
+            echo "Its latest state is the lme-qa-state-$RUN-<run id> artifact: download it and run collect or cleanup locally (eval/README.md)."
+            exit 1
+          fi
+          case "$ACTION" in
+            submit)
+              args=(submit --state "$state" --dataset "$DATASET" --reader "$READER" --judge "$JUDGE"
+                --usd-in "$USD_IN" --usd-out "$USD_OUT" --max-usd "$MAX_USD")
+              if [ "$READING" = cot ]; then args+=(--cot); fi
+              if [ -n "$LIMIT" ]; then args+=(--limit "$LIMIT"); fi
+              ;;
+            collect) args=(collect --state "$state" --out eval-metrics/qa-metrics.json) ;;
+            cleanup) args=(cleanup --state "$state") ;;
+          esac
+          # The CLI prints ids, statuses and counts only.
+          summary=$(node eval/src/qa-batch.mjs "${args[@]}")
+          echo "$summary"
+          printf '### LongMemEval QA %s (run %s)\n\n```json\n%s\n```\n' "$ACTION" "$RUN" "$summary" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f eval-metrics/qa-metrics.json ]; then
+            printf '```json\n%s\n```\n' "$(cat eval-metrics/qa-metrics.json)" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      # Saved even after a failed step: the state records what was paid for.
+      - name: Save the QA run state
+        if: always() && hashFiles('eval/.cache/qa-state/run.json') != ''
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: eval/.cache/qa-state
+          key: lme-qa-state-${{ inputs.qa_run }}.${{ github.run_id }}-${{ github.run_attempt }}
+
+      # A cache entry can be evicted after seven idle days or under storage
+      # pressure; the artifact keeps the state (ids, models, prices, counts
+      # only) for 90 days, so a run can always be resumed or cleaned up.
+      - name: Upload the QA run state
+        if: always() && hashFiles('eval/.cache/qa-state/run.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lme-qa-state-${{ inputs.qa_run }}-${{ github.run_id }}
+          path: eval/.cache/qa-state/run.json
+          retention-days: 90
+
+      - name: Upload the QA metrics
+        if: hashFiles('eval-metrics/qa-metrics.json') != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: lme-qa-metrics-${{ inputs.qa_run }}-${{ github.run_id }}
+          path: eval-metrics/qa-metrics.json
+          retention-days: 90

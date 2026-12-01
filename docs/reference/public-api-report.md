@@ -204,7 +204,7 @@ its row here even when its name and kind are unchanged.
 | `AccessGate` | interface | `68f4e3b0905f` |
 | `AccountDeletedError` | class | `f886d02839f5` |
 | `AccountDeletionResult` | interface | `8e3595b94fe4` |
-| `AccountErasureResult` | interface | `93d351d3d44b` |
+| `AccountErasureResult` | interface | `26238d348393` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
 | `AgentSessionRecord` | interface | `1994b0eb0a13` |
@@ -432,7 +432,7 @@ its row here even when its name and kind are unchanged.
 | `deleteScope` | function | `8e460c0839b0` |
 | `deleteWindowCounter` | function | `13cc4dd10203` |
 | `describeEnvironment` | function | `4ba1439f061f` |
-| `evaluateTriageEntry` | function | `2be888e4a0dd` |
+| `evaluateTriageEntry` | function | `9820c9193c90` |
 | `expiryCutoff` | function | `66a0347310b8` |
 | `exportUserData` | function | `8b186867c06b` |
 | `forgetAllTenants` | function | `f40d741129a6` |
@@ -530,6 +530,7 @@ its row here even when its name and kind are unchanged.
 | `InvalidEmailVerificationTokenError` | class | `3c8518bc598f` |
 | `InvalidResetTokenError` | class | `2b4b2a092d1d` |
 | `IssuedApiKey` | interface | `3630cbe21abf` |
+| `IssuedOAuthGrant` | interface | `5dc9c3b167b9` |
 | `MEMORY_READ_SCOPE` | const | `913fe923c5f3` |
 | `MEMORY_WRITE_SCOPE` | const | `04b43c418c36` |
 | `MemoryScope` | type | `cfc9b2dc365b` |
@@ -563,7 +564,7 @@ its row here even when its name and kind are unchanged.
 | `buildAuthorizationResponseUrl` | function | `79b5c5075e5c` |
 | `changePassword` | function | `e49da8433a5d` |
 | `changePasswordAndRevokeOthers` | function | `65a34e77818d` |
-| `createOAuthServerProvider` | function | `872bad55fb68` |
+| `createOAuthServerProvider` | function | `4007f28ffd00` |
 | `createUnverifiedUser` | function | `5fab292071f6` |
 | `createUser` | function | `41cb089db439` |
 | `derivePublicJwks` | function | `685e8c98c00d` |
@@ -612,7 +613,7 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `AccountDeletedError` | class | `f886d02839f5` |
-| `AccountErasureResult` | interface | `93d351d3d44b` |
+| `AccountErasureResult` | interface | `26238d348393` |
 | `ActiveMemoryNotFoundError` | class | `6ee34ec19971` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
@@ -707,6 +708,7 @@ its row here even when its name and kind are unchanged.
 | `ImportedFactWrite` | type | `926ded5b48b2` |
 | `ImportedMemoryWrite` | interface | `7cb30c1000a5` |
 | `InvalidEmbeddingError` | class | `e7642376886d` |
+| `IssuedOauthGrant` | interface | `83cf09328b0c` |
 | `JudgmentPolicyRow` | interface | `942c9595809a` |
 | `KeyedProposal` | interface | `ebfe0df84d30` |
 | `ListSessionEventsOptions` | interface | `180b2adf3aa9` |
@@ -737,7 +739,7 @@ its row here even when its name and kind are unchanged.
 | `MovedMemory` | interface | `3f7e9bd6301a` |
 | `NewEmailVerificationToken` | interface | `1b4b292f2832` |
 | `NewOAuthClient` | type | `f315a73482b4` |
-| `NewOauthCode` | interface | `2e6e2540b16a` |
+| `NewOauthCode` | interface | `5d60bf0c6165` |
 | `NewOauthToken` | interface | `3a3e001a15de` |
 | `NewPasswordResetToken` | interface | `2ba6c8796e81` |
 | `NewerNeighbour` | interface | `90c8231632f3` |
@@ -830,7 +832,7 @@ its row here even when its name and kind are unchanged.
 | `countFactProposals` | function | `c7bbe5bd4f0e` |
 | `countMemories` | function | `c61756cb455f` |
 | `countProposals` | function | `7c68fb735bcd` |
-| `countProposalsByStatus` | function | `83536379eed5` |
+| `countProposalsByStatus` | function | `0f90826616be` |
 | `countResolutionProposals` | function | `732fbcf08ef4` |
 | `countRetentionProposals` | function | `6b94c49d527f` |
 | `countUserMemories` | function | `b2994986cdcd` |
@@ -847,7 +849,7 @@ its row here even when its name and kind are unchanged.
 | `emailVerificationTokens` | const | `eaa46d69b1ce` |
 | `eraseAccountData` | function | `f7260a1bd429` |
 | `evalRuns` | const | `1f1bdc3ebc7f` |
-| `evaluateTriageEntry` | function | `2be888e4a0dd` |
+| `evaluateTriageEntry` | function | `9820c9193c90` |
 | `expireStaleExcerpts` | function | `2e164396d2b9` |
 | `factProposals` | const | `5984725be2b2` |
 | `facts` | const | `31ef661a29f7` |
@@ -887,7 +889,7 @@ its row here even when its name and kind are unchanged.
 | `insertLlmUsage` | function | `343a613f2a45` |
 | `insertMemoryWithEvent` | function | `3f4a50bb32bc` |
 | `insertOauthCode` | function | `63b6527c8df1` |
-| `insertOauthTokenPair` | function | `754dfc0ccf35` |
+| `insertOauthTokenPair` | function | `05a35e6c83cb` |
 | `insertPasswordResetToken` | function | `97640b502405` |
 | `insertProposals` | function | `d9da67f8e0da` |
 | `insertResolutionProposals` | function | `a6e1fa5ab1c1` |
@@ -904,7 +906,7 @@ its row here even when its name and kind are unchanged.
 | `listGarbageCollectableClients` | function | `a1e35c46687b` |
 | `listMemories` | function | `ed8866dcdc75` |
 | `listMemoryFacets` | function | `0511d249e150` |
-| `listProposals` | function | `ca00070826cc` |
+| `listProposals` | function | `859315c29464` |
 | `listProposalsAfter` | function | `6d212688eabe` |
 | `listResolutionProposalsAfter` | function | `935db4d96a7e` |
 | `listRetentionProposalsAfter` | function | `fb69f9c0a43b` |
@@ -921,8 +923,8 @@ its row here even when its name and kind are unchanged.
 | `moveMemory` | function | `4a4ea0fdfcc4` |
 | `newerNeighbours` | function | `304c82c3bb72` |
 | `oauthClients` | const | `afb1565e898e` |
-| `oauthCodes` | const | `bfa4d83807b7` |
-| `oauthTokens` | const | `5309b692908e` |
+| `oauthCodes` | const | `92aa9f128ea9` |
+| `oauthTokens` | const | `46581e12bcf4` |
 | `openCommitments` | function | `975f07cab2e4` |
 | `openSession` | function | `c072d7f13ab4` |
 | `overdueCommitments` | function | `5f5a8fb770ca` |
@@ -944,7 +946,7 @@ its row here even when its name and kind are unchanged.
 | `recordEmbedFailure` | function | `cf6208524a42` |
 | `registerClient` | function | `5c675b95f6b1` |
 | `rejectFactProposal` | function | `61e4ee4e59dd` |
-| `rejectProposal` | function | `84cffbf7a592` |
+| `rejectProposal` | function | `34f953517dc9` |
 | `releaseReservation` | function | `6c31f8a910fe` |
 | `renameScope` | function | `995856195877` |
 | `reopenResolutionProposal` | function | `82c1e6078797` |
@@ -962,7 +964,7 @@ its row here even when its name and kind are unchanged.
 | `reviseMemory` | function | `de0e1f8d434c` |
 | `revokeApiKey` | function | `44d18e5177c8` |
 | `revokeClientForUser` | function | `0bfff611c5c1` |
-| `rotateOauthRefreshToken` | function | `4b536a12980b` |
+| `rotateOauthRefreshToken` | function | `3be9be25cfac` |
 | `rotatePasswordAndRevokeOthers` | function | `4bb29e0952cd` |
 | `scopes` | const | `971e64c37e1a` |
 | `searchFts` | function | `df9180821f9c` |
@@ -1037,7 +1039,7 @@ its row here even when its name and kind are unchanged.
 | `FAKE_EMBEDDING_MODEL` | const | `84f1a240df95` |
 | `FakeGatewayOptions` | interface | `4217a858298b` |
 | `Gateway` | interface | `3a4f683e4a8a` |
-| `GatewayRequestError` | class | `82ab00ddbdb8` |
+| `GatewayRequestError` | class | `3592d9dd27db` |
 | `InvalidCompletionResponseError` | class | `55a9078e7a67` |
 | `InvalidDecideError` | class | `2127b9756f7e` |
 | `InvalidEmbeddingResponseError` | class | `623ecdfc5a4f` |

@@ -67,6 +67,7 @@ export {
 // --- auth (OAuth resource server) — appended block;
 // issuance + one-time refresh rotation over the same table ---
 export {
+  type IssuedOauthGrant,
   insertOauthTokenPair,
   type NewOauthToken,
   type ResolvedOauthToken,

@@ -32,6 +32,12 @@ export interface NewOauthCode {
   codeChallenge: string
   scope: string
   expiresAt: Date
+  /**
+   * The login that authorized this code for `userId`, when it is a different
+   * account (issue #506). Omit for a login authorizing itself. Read back by
+   * insertOauthTokenPair when the code is exchanged.
+   */
+  actorUserId?: string | undefined
 }
 
 /** The grant an atomically consumed (now burned) code resolves to. */

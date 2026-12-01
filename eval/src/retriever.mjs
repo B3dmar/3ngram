@@ -33,13 +33,15 @@
 // pre-tenant admin helper) — it holds no business logic and never touches a
 // pool directly.
 import { randomUUID } from 'node:crypto'
+import { bm25Retriever } from './bm25.mjs'
+import { createCachingGateway } from './embedding-cache.mjs'
 import { rankSessions as rankSessionsLexical, sessionText } from './lib.mjs'
 
 /** The default offline retriever name; the opt-in real path is 'real'. */
 export const DEFAULT_RETRIEVER = 'lexical'
 
 /** The only retriever names the advisory harness accepts. */
-export const KNOWN_RETRIEVERS = Object.freeze(['lexical', 'real'])
+export const KNOWN_RETRIEVERS = Object.freeze(['lexical', 'bm25', 'real'])
 
 /** Resolve the retriever name from a CLI flag value / env, defaulting to lexical. */
 export function resolveRetrieverName(flagValue, env = process.env) {
@@ -47,7 +49,7 @@ export function resolveRetrieverName(flagValue, env = process.env) {
 }
 
 /**
- * Throw a clear error for any retriever name that is not lexical or real. An
+ * Throw a clear error for any retriever name that is not a known one. An
  * unknown value must NEVER silently fall back to lexical: that is the same
  * silent metric misattribution the equals-form fix closes (issue #122).
  */
@@ -180,8 +182,35 @@ export function createRealRetriever({
   maxContentLength,
   actorKind = 'system',
 }) {
+  const caching = typeof gateway.prefill === 'function'
   return {
     name: 'real',
+    /**
+     * With a caching gateway (embedding-cache.mjs), embed every text the run
+     * will write or search in batches up front, so the per-memory embeds that
+     * follow are cache hits. The texts are exactly what core.remember embeds
+     * (its schema trims; planned chunks are already trimmed) and the raw
+     * question core.search embeds. A plain gateway makes this a no-op.
+     */
+    async prepare(questions) {
+      if (!caching) return
+      const texts = []
+      for (const q of questions) {
+        for (const { content } of planSessionMemories(q.haystack_sessions, maxContentLength)) {
+          texts.push(content)
+        }
+        texts.push(q.question)
+      }
+      await gateway.prefill(texts)
+    },
+    /** Persist what this run added to the cache (no-op without one). */
+    finish() {
+      if (caching) gateway.save()
+    },
+    /** Cache counts only, never text; undefined without a cache. */
+    stats() {
+      return caching ? gateway.stats() : undefined
+    },
     async rankSessions(question, sessions) {
       const userId = await makeTenant()
       const plan = planSessionMemories(sessions, maxContentLength)
@@ -244,17 +273,30 @@ export async function createRealRetrieverFromEnv(env = process.env) {
   if (!env.LLM_GATEWAY_API_KEY) {
     return { retriever: null, skipReason: 'LLM_GATEWAY_API_KEY not set' }
   }
-  const [{ remember, search }, { insertUser }, { createOpenAIGateway }, { MAX_CONTENT_LENGTH }] =
-    await Promise.all([
-      import('@3ngram/core'),
-      import('@3ngram/db'),
-      import('@3ngram/llm'),
-      import('@3ngram/schema'),
-    ])
+  const [
+    { remember, search },
+    { insertUser },
+    { createOpenAIGateway, EMBEDDING_DIMENSIONS, EMBEDDING_MODEL },
+    { MAX_CONTENT_LENGTH },
+  ] = await Promise.all([
+    import('@3ngram/core'),
+    import('@3ngram/db'),
+    import('@3ngram/llm'),
+    import('@3ngram/schema'),
+  ])
   // `||` (not `??`): CI exports the URL from an optional secret, so an unset
   // secret arrives as '' — treat empty string as unset, fall back to OpenAI.
   const baseUrl = env.LLM_GATEWAY_URL || 'https://api.openai.com/v1'
-  const gateway = createOpenAIGateway({ baseUrl, apiKey: env.LLM_GATEWAY_API_KEY })
+  const live = createOpenAIGateway({ baseUrl, apiKey: env.LLM_GATEWAY_API_KEY })
+  // EVAL_EMBED_CACHE (a file path) opts into the embedding cache (#449); unset
+  // or '' keeps every embed live, as the 5q canary lane wants.
+  const gateway = env.EVAL_EMBED_CACHE
+    ? createCachingGateway(live, {
+        file: env.EVAL_EMBED_CACHE,
+        model: EMBEDDING_MODEL,
+        dimensions: EMBEDDING_DIMENSIONS,
+      })
+    : live
   const makeTenant = async () => {
     const user = await insertUser(`eval-lme-${randomUUID()}@eval.local`, 'x')
     return user.id
@@ -270,12 +312,14 @@ export async function createRealRetrieverFromEnv(env = process.env) {
 }
 
 /**
- * Resolve a retriever by name. 'lexical' is always available (offline default).
- * 'real' wires from env and may return a skip (DB/secret absent) the caller
- * surfaces as a clean exit-0 skip.
+ * Resolve a retriever by name. 'lexical' (the offline default) and 'bm25'
+ * (LongMemEval's published baseline, bm25.mjs) are always available. 'real'
+ * wires from env and may return a skip (DB/secret absent) the caller surfaces
+ * as a clean exit-0 skip.
  */
 export async function resolveRetriever(name, env = process.env) {
   assertKnownRetriever(name)
   if (name === 'real') return createRealRetrieverFromEnv(env)
+  if (name === 'bm25') return { retriever: bm25Retriever, skipReason: null }
   return { retriever: lexicalRetriever, skipReason: null }
 }

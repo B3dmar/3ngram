@@ -135,6 +135,16 @@ export function buildAuthorizationResponseUrl(
   return url.href
 }
 
+/**
+ * Who a successful exchange issued tokens to, for the transport's audit row:
+ * the token's tenant and, when a different login authorized the grant
+ * (issue #506), that login. Ids only (hard rule 6).
+ */
+export interface IssuedOAuthGrant {
+  userId: string
+  actorUserId: string | null
+}
+
 /** Structural mirror of the SDK `AuthInfo` the bearer middleware consumes. */
 export interface VerifiedTokenInfo {
   token: string
@@ -356,6 +366,7 @@ async function buildTokenPair(
 export function createOAuthServerProvider(
   config: OAuthVerifyConfig,
   resolveLimits?: LimitsResolver,
+  onIssued?: (grant: IssuedOAuthGrant) => void,
 ): OAuthServerProviderShape {
   return {
     clientsStore: oauthClientsStore,
@@ -395,7 +406,8 @@ export function createOAuthServerProvider(
 
     async exchangeAuthorizationCode(client, code, codeVerifier, redirectUri, resource) {
       assertResourceMatches(resource, config.resource)
-      const consumed = await consumeOauthCode(sha256Hex(code))
+      const codeHash = sha256Hex(code)
+      const consumed = await consumeOauthCode(codeHash)
       if (consumed === undefined) throw new OAuthGrantError('invalid_grant') // unknown/expired/replayed
       // The code is burned; every check below fails closed with no retry.
       if (consumed.clientId !== client.client_id) throw new OAuthGrantError('invalid_grant')
@@ -422,17 +434,21 @@ export function createOAuthServerProvider(
       }
       const pair = await buildTokenPair(consumed.userId, client, consumed.scope, config)
       // insertOauthTokenPair serializes against account deletion (account-lifecycle
-      // lock) and returns false when the user is a deletion tombstone — refuse to
-      // mint on a deleted account (resurrection race). The code is
-      // already burned, so this fails closed as the uniform invalid_grant.
+      // lock) and refuses when the user is a deletion tombstone (resurrection
+      // race). In the same transaction it stamps the code's actor (issue #506)
+      // on the pair, and refuses when the code is gone or that actor was
+      // deleted or erased (issue #531). The code is already burned, so every
+      // refusal fails closed as the uniform invalid_grant.
       const { maxActiveMcpClients } = await resolveResourceLimits(resolveLimits, consumed.userId)
       const issued = await insertOauthTokenPair(
         consumed.userId,
         pair.accessRow,
         pair.refreshRow,
         maxActiveMcpClients,
+        codeHash,
       )
-      if (!issued) throw new OAuthGrantError('invalid_grant')
+      if (issued === undefined) throw new OAuthGrantError('invalid_grant')
+      onIssued?.({ userId: consumed.userId, actorUserId: issued.actorUserId })
       return pair.response
     },
 
@@ -473,8 +489,10 @@ export function createOAuthServerProvider(
         pair.refreshRow,
         maxActiveMcpClients,
       )
-      // A concurrent rotation won the revoke UPDATE: this exchange loses, atomically.
-      if (!rotated) throw new OAuthGrantError('invalid_grant')
+      // A concurrent rotation won the revoke UPDATE, or the grant's actor is
+      // gone: this exchange loses, atomically.
+      if (rotated === undefined) throw new OAuthGrantError('invalid_grant')
+      onIssued?.({ userId: resolved.userId, actorUserId: rotated.actorUserId })
       return pair.response
     },
 

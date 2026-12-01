@@ -150,6 +150,11 @@ export const oauthCodes = pgTable(
     scope: text('scope').notNull(),
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     usedAt: timestamp('used_at', { withTimezone: true }),
+    // The login that authorized this code for `user_id` when the two differ
+    // (an act-as authorization through the Extension seam, issue #506). NULL
+    // when the login authorized itself, which is every code self-host mints.
+    // Copied onto the token pair the code is exchanged for.
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'cascade' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [index('oauth_codes_expires_idx').on(t.expiresAt), tenantPolicy()],
@@ -221,11 +226,20 @@ export const oauthTokens = pgTable(
     expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
     revokedAt: timestamp('revoked_at', { withTimezone: true }),
     rotatedFrom: uuid('rotated_from'),
+    // The login that authorized this grant for `user_id` when the two differ
+    // (issue #506): copied from the exchanged code, then from the rotated
+    // predecessor on every refresh, so a whole token family names its actor.
+    // NULL for a login's own grant. Deleting that login deletes the grants it
+    // made for other accounts (cascade), as deleting `user_id` does.
+    actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'cascade' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
     index('oauth_tokens_user_client_idx').on(t.userId, t.clientId),
     uniqueIndex('oauth_tokens_rotation_idx').on(t.rotatedFrom).where(sql`rotated_from IS NOT NULL`),
+    // Erasure's cross-account revoke (auth_revoke_actor_oauth_tokens, 0049)
+    // finds an erased login's grants on other accounts by actor, not tenant.
+    index('oauth_tokens_actor_user_id_idx').on(t.actorUserId).where(sql`actor_user_id IS NOT NULL`),
     tenantPolicy(),
   ],
 )

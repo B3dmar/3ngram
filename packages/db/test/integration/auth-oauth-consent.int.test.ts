@@ -7,16 +7,27 @@
 // (A3 acceptance criterion). Clients are GLOBAL (no user_id);
 // listClientsAuthorizedByUser must therefore surface a client ONLY because the
 // caller holds a live token for it.
-import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { createHash, randomUUID } from 'node:crypto'
+import { sql } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { eraseAccountData } from '../../src/account-delete.js'
 import {
   listClientsAuthorizedByUser,
   registerClient,
   revokeClientForUser,
 } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
-import { insertOauthTokenPair } from '../../src/auth-oauth-tokens.js'
-import { closeDb } from '../../src/client.js'
+import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
+import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
+import { closeDb, withTenant } from '../../src/client.js'
+import {
+  assertPending,
+  holdOpen,
+  ROW_LOCK,
+  releaseHeld,
+  track,
+  waitForLockWait,
+} from './concurrency.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
 
 let userA: string
@@ -85,7 +96,7 @@ async function expiredGrant(userId: string, clientId: string): Promise<void> {
 }
 
 /** Seed a live, unused PKCE code for (userId, clientId); returns its raw hash. */
-async function seedCode(userId: string, clientId: string): Promise<string> {
+async function seedCode(userId: string, clientId: string, actorUserId?: string): Promise<string> {
   const codeHash = `code-${randomUUID()}`
   await insertOauthCode(userId, {
     codeHash,
@@ -95,6 +106,7 @@ async function seedCode(userId: string, clientId: string): Promise<string> {
     codeChallenge: 'challenge',
     scope: 'memory:read',
     expiresAt: hour(),
+    ...(actorUserId === undefined ? {} : { actorUserId }),
   })
   return codeHash
 }
@@ -205,5 +217,295 @@ describe('auth-oauth consent (runtime role, real withTenant + RLS)', () => {
     const bGrant = await consumeOauthCode(bCode)
     expect(bGrant?.userId).toBe(userB)
     expect(bGrant?.clientId).toBe(client)
+  })
+})
+
+describe('the acting login travels with the grant (issue #506)', () => {
+  afterEach(releaseHeld)
+  const token = (kind: 'access' | 'refresh', clientId: string) => ({
+    tokenHash: `${kind}-${randomUUID()}`,
+    kind,
+    clientId,
+    scope: 'memory:read',
+    expiresAt: hour(),
+  })
+  const familyActors = async (tenant: string, clientId: string, live = false) =>
+    (
+      await ownerPool.query(
+        `SELECT actor_user_id FROM oauth_tokens WHERE user_id = $1 AND client_id = $2
+           AND (NOT $3 OR revoked_at IS NULL)`,
+        [tenant, clientId, live],
+      )
+    ).rows.map((r) => r.actor_user_id)
+  /** Login `actor` authorized a code for account B; returns its consumed hash. */
+  const actedCode = async (name: string, actor: string) => {
+    const client = await seedClient(name)
+    extraClientIds.push(client)
+    const code = await seedCode(userB, client, actor)
+    expect((await consumeOauthCode(code))?.userId).toBe(userB)
+    return { client, code }
+  }
+  const exchange = (client: string, code: string) =>
+    insertOauthTokenPair(userB, token('access', client), token('refresh', client), undefined, code)
+
+  it('copies the actor from the code to the pair and through refresh rotation', async () => {
+    const { client, code } = await actedCode('actor-client', userA)
+    // Another tenant cannot see B's code at all, so it cannot exchange it.
+    expect(
+      await insertOauthTokenPair(userA, token('access', client), undefined, undefined, code),
+    ).toBeUndefined()
+    const refresh = token('refresh', client)
+    expect(
+      await insertOauthTokenPair(userB, token('access', client), refresh, undefined, code),
+    ).toEqual({ actorUserId: userA })
+    // The successor pair inherits the actor.
+    expect(
+      await rotateOauthRefreshToken(
+        userB,
+        refresh.tokenHash,
+        token('access', client),
+        token('refresh', client),
+      ),
+    ).toEqual({ actorUserId: userA })
+
+    const actors = await familyActors(userB, client)
+    expect(actors).toHaveLength(4)
+    expect(new Set(actors)).toEqual(new Set([userA]))
+  })
+
+  it('leaves a login authorizing itself with no actor', async () => {
+    const client = await seedClient('self-client')
+    extraClientIds.push(client)
+    const code = await seedCode(userA, client)
+    await consumeOauthCode(code)
+    expect(
+      await insertOauthTokenPair(userA, token('access', client), undefined, undefined, code),
+    ).toEqual({ actorUserId: null })
+    expect(new Set(await familyActors(userA, client))).toEqual(new Set([null]))
+  })
+
+  it('refuses an actor that is not an existing login', async () => {
+    const client = await seedClient('ghost-actor-client')
+    extraClientIds.push(client)
+    await expect(seedCode(userB, client, randomUUID())).rejects.toSatisfy((e: Error) =>
+      /foreign key/.test(String((e as { cause?: unknown }).cause ?? e)),
+    )
+  })
+
+  it('refuses the pair when the actor is hard-deleted mid-exchange (#531)', async () => {
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('vanishing-actor-client', actor)
+    const deleter = await ownerPool.connect()
+    try {
+      await deleter.query('BEGIN')
+      await deleter.query('DELETE FROM users WHERE id = $1', [actor])
+      const pid = (await deleter.query('SELECT pg_backend_pid() AS pid')).rows[0].pid
+      const issued = track(exchange(client, code))
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: pid })
+      await assertPending(issued, 'exchange behind the delete')
+      await deleter.query('COMMIT')
+      // invalid_grant, not a foreign-key error, and no token rows.
+      expect(await issued).toBeUndefined()
+    } finally {
+      await deleter.query('ROLLBACK').catch(() => undefined)
+      deleter.release()
+    }
+    expect(await familyActors(userB, client)).toEqual([])
+  })
+
+  it('refuses the pair when the actor is erased mid-exchange', async () => {
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('erased-actor-client', actor)
+    const erasure = holdOpen(actor, (tx) => eraseAccountData(tx, actor, new Date()))
+    await erasure.ready
+    const issued = track(exchange(client, code))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: erasure.pid })
+    await assertPending(issued, 'exchange behind the erasure')
+    await erasure.commit()
+    expect(await issued).toBeUndefined()
+    expect(await familyActors(userB, client)).toEqual([])
+  })
+
+  it('refuses a refresh when the actor is erased mid-rotation', async () => {
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('erased-refresh-client', actor)
+    const refresh = token('refresh', client)
+    await insertOauthTokenPair(userB, token('access', client), refresh, undefined, code)
+    const erasure = holdOpen(actor, (tx) => eraseAccountData(tx, actor, new Date()))
+    await erasure.ready
+    const rotated = track(
+      rotateOauthRefreshToken(
+        userB,
+        refresh.tokenHash,
+        token('access', client),
+        token('refresh', client),
+      ),
+    )
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: erasure.pid })
+    await assertPending(rotated, 'refresh behind the erasure')
+    await erasure.commit()
+    expect(await rotated).toBeUndefined()
+    expect(await familyActors(userB, client, true)).toEqual([])
+  })
+
+  it('erasing the actor revokes its grants on other accounts, and only those', async () => {
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('revoked-actor-client', actor)
+    expect(await exchange(client, code)).toEqual({ actorUserId: actor })
+    await grant(userB, client) // B's own grant on the same client
+    const erased = await withTenant(actor, (tx) => eraseAccountData(tx, actor, new Date()))
+    expect(erased?.oauthTokensRevoked).toBe(2)
+    expect(await familyActors(userB, client, true)).toEqual([null, null])
+  })
+
+  it('erases two logins with reciprocal grants concurrently, without a deadlock', async () => {
+    const x = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const y = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const client = await seedClient('reciprocal-client')
+    extraClientIds.push(client)
+    for (const [tenant, actor] of [
+      [x, y],
+      [y, x],
+    ] as const) {
+      const code = await seedCode(tenant, client, actor)
+      await consumeOauthCode(code)
+      const pair = [token('access', client), token('refresh', client)] as const
+      expect(await insertOauthTokenPair(tenant, ...pair, undefined, code)).toBeDefined()
+    }
+    // Park y's erasure at its tombstone UPDATE behind a FOR SHARE holder, so
+    // every statement before it has run and holds its row locks.
+    const holder = holdOpen(y, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${y} FOR SHARE`),
+    )
+    await holder.ready
+    const erasingY = track(withTenant(y, (tx) => eraseAccountData(tx, y, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    // x's erasure must not wait on y's: it would deadlock once y resumes.
+    const erasedX = await withTenant(x, (tx) => eraseAccountData(tx, x, new Date()))
+    expect(erasedX?.oauthTokensRevoked).toBe(4)
+    await holder.commit()
+    expect((await erasingY)?.alreadyErased).toBe(false)
+    expect(await familyActors(x, client, true)).toEqual([])
+    expect(await familyActors(y, client, true)).toEqual([])
+  })
+
+  it('erases an account while it disconnects a client, without a deadlock', async () => {
+    const owner = await seedUser(`oauth-owner-${randomUUID()}@test.local`)
+    const client = await seedClient('disconnect-client')
+    extraClientIds.push(client)
+    await grant(owner, client)
+    await seedCode(owner, client) // a live, unused code the disconnect burns
+    // Park the erasure at its tombstone UPDATE: every statement before it has run.
+    const holder = holdOpen(owner, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${owner} FOR SHARE`),
+    )
+    await holder.ready
+    const erasing = track(withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    // Disconnect locks tokens, then codes. The parked erasure must hold neither
+    // yet, or it would deadlock with this once it resumes.
+    expect(await revokeClientForUser(owner, client)).toBe(2)
+    await holder.commit()
+    expect((await erasing)?.alreadyErased).toBe(false)
+    expect(await familyActors(owner, client, true)).toEqual([])
+  })
+
+  it('the revocation function refuses a live actor and another tenant', async () => {
+    // Its own refusal, not a missing EXECUTE grant (same SQLSTATE).
+    const refused = (e: Error) =>
+      /not the erased actor/.test(String((e as { cause?: Error }).cause?.message))
+    const revoke = (tenant: string, actor: string) =>
+      withTenant(tenant, (tx) => tx.execute(sql`SELECT auth_revoke_actor_oauth_tokens(${actor})`))
+    // userA is live; a tombstoned actor is only revocable from its own tenant.
+    await expect(revoke(userA, userA)).rejects.toSatisfy(refused)
+    const actor = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    await withTenant(actor, (tx) => eraseAccountData(tx, actor, new Date()))
+    await expect(revoke(userB, actor)).rejects.toSatisfy(refused)
+    expect(
+      await withTenant(actor, (tx) =>
+        tx.execute(sql`SELECT auth_revoke_actor_oauth_tokens(${actor}) AS n`),
+      ),
+    ).toMatchObject({ rows: [{ n: 0 }] })
+  })
+
+  it('queues concurrent erasures inside the id-ordered token acquisition without deadlocking (#551)', async () => {
+    const x = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const y = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const client = await seedClient('ordered-erasure-client')
+    extraClientIds.push(client)
+    for (const [tenant, actor] of [
+      [x, y],
+      [y, x],
+    ] as const) {
+      const code = await seedCode(tenant, client, actor)
+      await consumeOauthCode(code)
+      const pair = [token('access', client), token('refresh', client)] as const
+      expect(await insertOauthTokenPair(tenant, ...pair, undefined, code)).toBeDefined()
+    }
+    const highest = (
+      await ownerPool.query<{ id: string; user_id: string }>(
+        'SELECT id, user_id FROM oauth_tokens WHERE user_id = ANY($1) ORDER BY id DESC LIMIT 1',
+        [[x, y]],
+      )
+    ).rows[0]
+    expect(highest).toBeDefined()
+    if (!highest) throw new Error('expected seeded oauth_tokens rows')
+    // Hold the highest id so y locks the lower ids inside ORDER BY id FOR UPDATE
+    // and parks before reaching the highest id.
+    const holder = holdOpen(highest.user_id, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_tokens WHERE id = ${highest.id} FOR UPDATE`),
+    )
+    await holder.ready
+    const erasingY = track(withTenant(y, (tx) => eraseAccountData(tx, y, new Date())))
+    const [yPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    expect(yPid).toBeDefined()
+    // x must lock the lowest shared id first and queue behind y instead of
+    // locking the highest id or jumping ahead.
+    const erasingX = track(withTenant(x, (tx) => eraseAccountData(tx, x, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: yPid })
+    await assertPending(erasingY, 'y waiting on highest token id')
+    await assertPending(erasingX, 'x queued behind y on lower token id')
+    await holder.commit()
+    expect((await erasingY)?.alreadyErased).toBe(false)
+    expect((await erasingX)?.alreadyErased).toBe(false)
+    expect(await familyActors(x, client, true)).toEqual([])
+    expect(await familyActors(y, client, true)).toEqual([])
+  })
+
+  it('queues password reset and client disconnect in id order without deadlocking (#551)', async () => {
+    const owner = await seedUser(`oauth-reset-${randomUUID()}@test.local`)
+    const client = await seedClient('reset-order-client')
+    extraClientIds.push(client)
+    await grant(owner, client)
+    await grant(owner, client) // 4 live rows on this account
+    const resetPlain = randomUUID()
+    const resetHash = createHash('sha256').update(resetPlain).digest('hex')
+    await insertPasswordResetToken(owner, { tokenHash: resetHash, expiresAt: hour() })
+    const highest = (
+      await ownerPool.query<{ id: string }>(
+        'SELECT id FROM oauth_tokens WHERE user_id = $1 ORDER BY id DESC LIMIT 1',
+        [owner],
+      )
+    ).rows[0]
+    expect(highest).toBeDefined()
+    if (!highest) throw new Error('expected seeded oauth_tokens rows')
+    const holder = holdOpen(owner, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_tokens WHERE id = ${highest.id} FOR UPDATE`),
+    )
+    await holder.ready
+    // Reset locks lower token ids in id order and parks on the highest id.
+    const resetting = track(resetPasswordAtomic(resetHash, 'new-hash'))
+    const [resetPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    expect(resetPid).toBeDefined()
+    // Disconnect locks tokens in id order too, so it queues behind reset on the
+    // lower ids instead of deadlocking.
+    const disconnecting = track(revokeClientForUser(owner, client))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: resetPid })
+    await assertPending(resetting, 'reset waiting on highest token id')
+    await assertPending(disconnecting, 'disconnect queued behind reset on lower token id')
+    await holder.commit()
+    expect(await resetting).toBe(owner)
+    expect(await disconnecting).toBe(0)
+    expect(await familyActors(owner, client, true)).toEqual([])
   })
 })
