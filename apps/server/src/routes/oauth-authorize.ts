@@ -270,10 +270,19 @@ function logAuthorizeRejection(clientId: unknown, reason: AuthorizeFailure): voi
   )
 }
 
-/** The one answer for an `account` this login cannot authorize: ids-free line, no code. */
-function refuseAccount(res: Response, clientId: string): void {
+/**
+ * The one answer for an `account` this login cannot authorize: ids-free line,
+ * no code. `reason` goes to the log only, so an operator can tell a hook that
+ * returned a deleted account from an account that was never granted; the
+ * response is the same for both.
+ */
+function refuseAccount(
+  res: Response,
+  clientId: string,
+  reason: 'account_not_granted' | 'account_deleted',
+): void {
   log().info(
-    { client_id_prefix: clientIdPrefix(clientId), outcome: 'access_denied' },
+    { client_id_prefix: clientIdPrefix(clientId), outcome: 'access_denied', reason },
     'oauth: authorize endpoint',
   )
   res.status(403).json({ error: 'access_denied' })
@@ -368,7 +377,9 @@ async function handleConsentPost(
   // authenticated. No resolver, an account it does not grant and an unknown id
   // all get this one refusal, and no code.
   const subject = await resolveConsentSubject(userId, parsed.data.account, resolveActAs)
-  if (subject === undefined) return refuseAccount(res, parsed.data.client_id)
+  if (subject === undefined) {
+    return refuseAccount(res, parsed.data.client_id, 'account_not_granted')
+  }
   const grant = {
     ...subject,
     login,
@@ -387,7 +398,7 @@ async function handleConsentPost(
     // A granted account that was deleted meanwhile mints nothing; answer it
     // like any other account this login cannot authorize, not as a 500.
     if (subject.actorUserId === undefined || !(error instanceof AccountDeletedError)) throw error
-    refuseAccount(res, parsed.data.client_id)
+    refuseAccount(res, parsed.data.client_id, 'account_deleted')
   }
 }
 

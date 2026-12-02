@@ -38,6 +38,7 @@ oauthClientsRouter.get(
             clientName: c.clientName,
             redirectHosts: c.redirectHosts,
             authorizedAt: c.authorizedAt.toISOString(),
+            actorUserIds: c.actorUserIds,
           })),
         })
       })

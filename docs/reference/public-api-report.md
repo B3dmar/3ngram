@@ -512,7 +512,7 @@ its row here even when its name and kind are unchanged.
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
 | `AuthorizeCodeGrant` | interface | `80927c58a6c8` |
-| `AuthorizedClientView` | interface | `3add6242e156` |
+| `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
 | `ClientMetadataDocumentFetcher` | type | `7b26585110f8` |
@@ -598,6 +598,7 @@ its row here even when its name and kind are unchanged.
 | `resolveConsentSubject` | function | `71a644eb389a` |
 | `resolveOAuthClient` | function | `e77b9299f759` |
 | `resolveRegisteredRedirectUri` | function | `5649537c825e` |
+| `revokeActorGrant` | function | `800edf12d28d` |
 | `revokeApiKey` | function | `44d18e5177c8` |
 | `revokeAuthorizedClient` | function | `a1339e928f46` |
 | `rotateKeyArray` | function | `3d5fc90639b4` |
@@ -635,7 +636,7 @@ its row here even when its name and kind are unchanged.
 | `ArchiveWrite` | interface | `63d66567eaf5` |
 | `AsOf` | interface | `7ff84f49ed40` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizedClient` | interface | `a1b0bc5ae156` |
+| `AuthorizedClient` | interface | `e6f0f903751d` |
 | `BeginTriageOptions` | interface | `f4eb50fd0af3` |
 | `BeginTriageResult` | interface | `27b7ce303f4d` |
 | `BlockerNotFoundError` | class | `c9e230dee923` |
@@ -971,6 +972,7 @@ its row here even when its name and kind are unchanged.
 | `retentionProposals` | const | `a7bc64be5b8e` |
 | `retryUnverifiedSignupWithEmailVerificationToken` | function | `b4a3ba8d69ed` |
 | `reviseMemory` | function | `de0e1f8d434c` |
+| `revokeActorGrantsOnAccount` | function | `07b04a3ae303` |
 | `revokeApiKey` | function | `44d18e5177c8` |
 | `revokeClientForUser` | function | `0bfff611c5c1` |
 | `rotateOauthRefreshToken` | function | `3be9be25cfac` |
@@ -1683,7 +1685,7 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `AppOptions` | interface | `dfea1b083f73` |
-| `Extension` | interface | `7e58c13c038b` |
+| `Extension` | interface | `e0578bc89062` |
 | `RESOURCE_LIMITS_ENFORCED` | const | `3a196bd283fc` |
 | `createApp` | function | `b4fbf33cc40e` |
 

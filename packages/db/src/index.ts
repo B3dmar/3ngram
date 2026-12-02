@@ -53,6 +53,7 @@ export {
   type NewOAuthClient,
   type OAuthClientRow,
   registerClient,
+  revokeActorGrantsOnAccount,
   revokeClientForUser,
   updateLastUsedAt,
 } from './auth-oauth-clients.js'

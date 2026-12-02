@@ -75,6 +75,7 @@ export {
   type ResolveOAuthClientOptions,
   registerOAuthClient,
   resolveOAuthClient,
+  revokeActorGrant,
   revokeAuthorizedClient,
   touchClientLastUsed,
 } from './oauth-clients.js'

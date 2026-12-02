@@ -36,7 +36,7 @@ import type {
   TokenEndpointAuthMethod,
 } from '@3ngram/schema'
 import { and, asc, eq, inArray, isNull, sql } from 'drizzle-orm'
-import { getAdminDb, withTenant } from './client.js'
+import { getAdminDb, lockAccountLifecycle, withTenant } from './client.js'
 import { oauthClients, oauthCodes, oauthTokens } from './schema/identity.js'
 
 /** A stored DCR registration — the hash is internal plumbing, NEVER surfaced to a transport. */
@@ -148,6 +148,12 @@ export interface AuthorizedClient {
   redirectUris: string[]
   /** Most recent grant (oauth_tokens.created_at) the caller holds for this client. */
   authorizedAt: Date
+  /**
+   * The logins, other than the account itself, that authorized a live token
+   * the account holds for this client (oauth_tokens.actor_user_id, issue #506).
+   * Empty when the account authorized every one of them itself.
+   */
+  actorUserIds: string[]
 }
 
 /**
@@ -168,6 +174,11 @@ export async function listClientsAuthorizedByUser(userId: string): Promise<Autho
         clientName: oauthClients.clientName,
         redirectUris: oauthClients.redirectUris,
         authorizedAt: sql<Date>`max(${oauthTokens.createdAt})`.as('authorized_at'),
+        actorUserIds: sql<
+          string[]
+        >`coalesce(array_agg(DISTINCT ${oauthTokens.actorUserId}::text ORDER BY ${oauthTokens.actorUserId}::text) FILTER (WHERE ${oauthTokens.actorUserId} IS NOT NULL), '{}')`.as(
+          'actor_user_ids',
+        ),
       })
       .from(oauthTokens)
       .innerJoin(oauthClients, eq(oauthTokens.clientId, oauthClients.clientId))
@@ -188,6 +199,7 @@ export async function listClientsAuthorizedByUser(userId: string): Promise<Autho
       redirectUris: r.redirectUris,
       // raw `max()` arrives as a string from pg; coerce to honour the typed contract.
       authorizedAt: new Date(r.authorizedAt),
+      actorUserIds: r.actorUserIds,
     }))
   })
 }
@@ -243,6 +255,56 @@ export async function revokeClientForUser(userId: string, clientId: string): Pro
           sql`${oauthCodes.expiresAt} > now()`,
         ),
       )
+    return revoked.length
+  })
+}
+
+/**
+ * End everything one login authorized for one account (issue #568): revoke the
+ * account's live tokens that name `actorUserId` as the actor, on every client,
+ * and delete the pending codes that login minted for the account. The account's
+ * own grants and other logins' grants are untouched. For the deployment to call
+ * when it stops granting the login this account; the engine does not ask the
+ * act-as hook again at refresh.
+ *
+ * Runs in withTenant(accountId): every row it touches is the account's own, so
+ * RLS confines it and no resolver is needed (hard rule 3). The account-lifecycle
+ * lock comes first, in exclusive mode. Code minting, code exchange and refresh
+ * rotation for the account all take it, so each either committed before (and
+ * its rows are revoked here) or runs after and finds its code or predecessor
+ * gone. Then tokens in id order, then codes in id order: the reset's and the
+ * erasure's order. Returns the number of tokens revoked.
+ */
+export async function revokeActorGrantsOnAccount(
+  accountId: string,
+  actorUserId: string,
+): Promise<number> {
+  return withTenant(accountId, async (tx) => {
+    await lockAccountLifecycle(tx, accountId)
+    const live = and(
+      eq(oauthTokens.userId, accountId),
+      eq(oauthTokens.actorUserId, actorUserId),
+      isNull(oauthTokens.revokedAt),
+    )
+    await tx
+      .select({ id: oauthTokens.id })
+      .from(oauthTokens)
+      .where(live)
+      .orderBy(asc(oauthTokens.id))
+      .for('update')
+    const revoked = await tx
+      .update(oauthTokens)
+      .set({ revokedAt: sql`now()` })
+      .where(live)
+      .returning({ id: oauthTokens.id })
+    const minted = and(eq(oauthCodes.userId, accountId), eq(oauthCodes.actorUserId, actorUserId))
+    await tx
+      .select({ id: oauthCodes.id })
+      .from(oauthCodes)
+      .where(minted)
+      .orderBy(asc(oauthCodes.id))
+      .for('update')
+    await tx.delete(oauthCodes).where(minted)
     return revoked.length
   })
 }
