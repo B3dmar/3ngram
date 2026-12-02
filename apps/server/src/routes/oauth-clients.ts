@@ -10,7 +10,9 @@
 // Status contract:
 //   GET    /auth/oauth-clients            200 { clients: [...metadata] } — the
 //                             caller's authorized clients; name + redirect hosts
-//                             + authorizedAt only, NEVER any secret material.
+//                             + authorizedAt + actorUserIds (ids of the other
+//                             logins behind a client, issue #568) only, NEVER
+//                             any secret material.
 //   DELETE /auth/oauth-clients/:clientId  204 on revoke (caller's tokens for the
 //                             client killed) AND when nothing matched (unknown,
 //                             not-authorized, already revoked) — idempotent, so a

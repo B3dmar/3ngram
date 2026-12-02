@@ -345,8 +345,16 @@ export async function touchClientLastUsed(clientId: string): Promise<void> {
  * and leave the account's own grants and other logins' grants alone (issue
  * #568). A deployment that supplies the act-as hook calls this when it stops
  * granting that login the account: the hook is asked only at consent, so
- * without this call the grant keeps refreshing. Returns true when a live grant
- * was closed. Idempotent. Both ids are compared lower-cased.
+ * without this call the grant keeps refreshing.
+ *
+ * Contract for the caller:
+ * - Commit the withdrawal first, so the hook no longer returns the account,
+ *   THEN call this. A consent in flight re-asks the hook after it mints; in the
+ *   other order a fresh consent reopens the grant.
+ * - It authorizes nothing itself: the caller decides who may withdraw whom.
+ *   Both ids are uuids (anything else throws) and are compared lower-cased.
+ * - Idempotent. The result is true when an unrevoked token was revoked. Do not
+ *   branch on false: pending codes are deleted either way.
  */
 export async function revokeActorGrant(accountId: string, actorUserId: string): Promise<boolean> {
   const revoked = await revokeActorGrantsOnAccount(

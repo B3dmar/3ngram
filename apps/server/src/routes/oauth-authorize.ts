@@ -32,6 +32,7 @@ import { contentDigest, loadOAuthConfig, log } from '@3ngram/config'
 import { AccountDeletedError } from '@3ngram/core'
 import {
   type ActAsResolver,
+  ActAsWithdrawnError,
   type ClientMetadataResolver,
   type ClientResolutionFailure,
   CredentialChangedError,
@@ -383,6 +384,10 @@ async function handleConsentPost(
   const grant = {
     ...subject,
     login,
+    // Asked again after the mint: the deployment may have withdrawn the
+    // account since the answer above (issue #568).
+    stillGranted: async () =>
+      (await resolveConsentSubject(userId, parsed.data.account, resolveActAs)) !== undefined,
     codeChallenge: parsed.data.code_challenge,
     redirectUri: target.redirectUri,
     redirectUriSupplied: target.redirectUriSupplied,
@@ -395,6 +400,9 @@ async function handleConsentPost(
     // The password was reset or changed after it was verified above (issue
     // #567): the approval is void, answered like a wrong password.
     if (error instanceof CredentialChangedError) return rerender(401, 'Invalid email or password.')
+    if (error instanceof ActAsWithdrawnError) {
+      return refuseAccount(res, parsed.data.client_id, 'account_not_granted')
+    }
     // A granted account that was deleted meanwhile mints nothing; answer it
     // like any other account this login cannot authorize, not as a 500.
     if (subject.actorUserId === undefined || !(error instanceof AccountDeletedError)) throw error

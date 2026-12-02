@@ -509,9 +509,10 @@ its row here even when its name and kind are unchanged.
 | `ACCESS_TOKEN_TTL_SECONDS` | const | `2e3bc3ea8883` |
 | `ActAsResolver` | type | `b379cfd1d791` |
 | `ActAsTarget` | interface | `7726a0acd817` |
+| `ActAsWithdrawnError` | class | `36f534bbe4a3` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `80927c58a6c8` |
+| `AuthorizeCodeGrant` | interface | `217a961f8250` |
 | `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |

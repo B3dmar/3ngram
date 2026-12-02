@@ -269,11 +269,15 @@ export async function revokeClientForUser(userId: string, clientId: string): Pro
  *
  * Runs in withTenant(accountId): every row it touches is the account's own, so
  * RLS confines it and no resolver is needed (hard rule 3). The account-lifecycle
- * lock comes first, in exclusive mode. Code minting, code exchange and refresh
- * rotation for the account all take it, so each either committed before (and
- * its rows are revoked here) or runs after and finds its code or predecessor
- * gone. Then tokens in id order, then codes in id order: the reset's and the
- * erasure's order. Returns the number of tokens revoked.
+ * lock comes first, in exclusive mode. Code exchange and refresh rotation for
+ * the account take it too, so each either committed before (and its rows are
+ * revoked here) or runs after and finds its code or predecessor gone. Code
+ * minting takes it as well, but a consent that read the act-as hook before the
+ * withdrawal would still mint afterwards: the consent closes that itself by
+ * asking the hook again after the mint (core authorize, `stillGranted`). Then
+ * tokens in id order, then codes in id order: the reset's and the
+ * erasure's order. Returns the number of unrevoked tokens it revoked (expired
+ * ones included); deleted codes are not counted.
  */
 export async function revokeActorGrantsOnAccount(
   accountId: string,

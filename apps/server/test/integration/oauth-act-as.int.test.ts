@@ -52,8 +52,12 @@ beforeAll(async () => {
       capabilities: [],
       register() {},
       resolveActAs: async (login) => {
+        // Answer from the state before the pause, like a hook whose read
+        // preceded a withdrawal.
+        const answer =
+          login === loginA ? granted.map((tenantId) => ({ tenantId, label: 'Account' })) : []
         await duringResolve()
-        return login === loginA ? granted.map((tenantId) => ({ tenantId, label: 'Account' })) : []
+        return answer
       },
       resolveLimits: async (userId) => {
         limitsResolvedFor.push(userId)
@@ -216,6 +220,26 @@ describe('authorizing a connector for another account (issue #506)', () => {
     expect(refreshed.status).toBe(400)
     expect(refreshed.json.error).toBe('invalid_grant')
     await expect(ctx.connectMcp(first.json.access_token as string)).rejects.toThrow()
+  })
+
+  it('mints nothing for a consent the deployment withdrew while it was in flight (#568)', async () => {
+    const client = await ctx.registerClient('none')
+    // The hook answers "granted"; the withdrawal and its revoke land before the mint.
+    duringResolve = async () => {
+      duringResolve = async () => undefined
+      granted.splice(granted.indexOf(accountB), 1)
+      await revokeActorGrant(accountB, loginA)
+    }
+    try {
+      const res = await approve(client.client_id, pkcePair().challenge, ctx.email, accountB)
+      expect(res.status).toBe(403)
+      expect(await res.json()).toEqual({ error: 'access_denied' })
+      expect(await codeRows(client.client_id)).toBe(0)
+      expect(refusalLine().reason).toBe('account_not_granted')
+    } finally {
+      duringResolve = async () => undefined
+      if (!granted.includes(accountB)) granted.push(accountB)
+    }
   })
 
   it('answers a granted account that was deleted like any other refusal', async () => {

@@ -11,6 +11,7 @@ export {
 export {
   type ActAsResolver,
   type ActAsTarget,
+  ActAsWithdrawnError,
   type ConsentSubject,
   resolveConsentSubject,
 } from './act-as.js'

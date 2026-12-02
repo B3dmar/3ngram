@@ -522,7 +522,8 @@ describe('the acting login travels with the grant (issue #506)', () => {
     const pending = await seedCode(userB, client, userA)
     const consumed = await seedCode(userB, client, userA)
     await consumeOauthCode(consumed)
-    const ownBefore = await familyActors(userA, sharedClientId, true)
+    const ownBefore = await familyActors(userA, aOnlyClientId, true)
+    expect(ownBefore.length).toBeGreaterThan(0)
     const listed = async () =>
       (await listClientsAuthorizedByUser(userB)).find((c) => c.clientId === client)?.actorUserIds
     expect(await listed()).toEqual([userA, other].sort())
@@ -533,7 +534,7 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect(new Set(await familyActors(userB, client, true))).toEqual(new Set([null, other]))
     expect(await listed()).toEqual([other])
     // The login's grants on its own account are not the account's to end.
-    expect(await familyActors(userA, sharedClientId, true)).toEqual(ownBefore)
+    expect(await familyActors(userA, aOnlyClientId, true)).toEqual(ownBefore)
     // Neither a pending nor an already-consumed code of that login mints now.
     expect(await consumeOauthCode(pending)).toBeUndefined()
     expect(
