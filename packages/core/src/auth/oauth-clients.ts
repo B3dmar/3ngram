@@ -26,6 +26,7 @@ import {
   materializeClientMetadata,
   type OAuthClientRow,
   registerClient,
+  revokeActorGrantsOnAccount,
   revokeClientForUser,
   updateLastUsedAt,
 } from '@3ngram/db'
@@ -278,6 +279,12 @@ export interface AuthorizedClientView {
    */
   redirectHosts: string[]
   authorizedAt: Date
+  /**
+   * Logins other than the account itself that authorized a live grant for
+   * this client (issue #506). Empty for a client only the account authorized.
+   * Ids only: what a login is called is the deployment's data.
+   */
+  actorUserIds: string[]
 }
 
 /** Reduce a registered redirect_uri to its host; drop unparseable entries (defensive). */
@@ -300,6 +307,7 @@ function toAuthorizedClientView(client: AuthorizedClient): AuthorizedClientView 
     clientName: client.clientName,
     redirectHosts: redirectHosts(client.redirectUris),
     authorizedAt: client.authorizedAt,
+    actorUserIds: client.actorUserIds,
   }
 }
 
@@ -330,4 +338,28 @@ export async function revokeAuthorizedClient(userId: string, clientId: string): 
  */
 export async function touchClientLastUsed(clientId: string): Promise<void> {
   await updateLastUsedAt(clientId)
+}
+
+/**
+ * End every grant `actorUserId` authorized for `accountId`, on every client,
+ * and leave the account's own grants and other logins' grants alone (issue
+ * #568). A deployment that supplies the act-as hook calls this when it stops
+ * granting that login the account: the hook is asked only at consent, so
+ * without this call the grant keeps refreshing.
+ *
+ * Contract for the caller:
+ * - Commit the withdrawal first, so the hook no longer returns the account,
+ *   THEN call this. A consent in flight re-asks the hook after it mints; in the
+ *   other order a fresh consent reopens the grant.
+ * - It authorizes nothing itself: the caller decides who may withdraw whom.
+ *   Both ids are uuids (anything else throws) and are compared lower-cased.
+ * - Idempotent. The result is true when an unrevoked token was revoked. Do not
+ *   branch on false: pending codes are deleted either way.
+ */
+export async function revokeActorGrant(accountId: string, actorUserId: string): Promise<boolean> {
+  const revoked = await revokeActorGrantsOnAccount(
+    accountId.toLowerCase(),
+    actorUserId.toLowerCase(),
+  )
+  return revoked > 0
 }

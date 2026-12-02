@@ -11,6 +11,7 @@ export {
 export {
   type ActAsResolver,
   type ActAsTarget,
+  ActAsWithdrawnError,
   type ConsentSubject,
   resolveConsentSubject,
 } from './act-as.js'
@@ -75,6 +76,7 @@ export {
   type ResolveOAuthClientOptions,
   registerOAuthClient,
   resolveOAuthClient,
+  revokeActorGrant,
   revokeAuthorizedClient,
   touchClientLastUsed,
 } from './oauth-clients.js'

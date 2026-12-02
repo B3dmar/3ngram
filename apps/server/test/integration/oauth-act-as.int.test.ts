@@ -7,7 +7,9 @@
 // every row of the token family names A as the actor; limits resolve for B,
 // never A; and a login the resolver does not grant B gets one refusal and no
 // code, whether B exists or not.
-import { createUser } from '@3ngram/core/auth'
+
+import { contentDigest, setLogDestination } from '@3ngram/config'
+import { createUser, revokeActorGrant } from '@3ngram/core/auth'
 import type { CallToolResult } from '@modelcontextprotocol/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
@@ -30,14 +32,32 @@ const granted: string[] = []
 /** Runs inside the hook: after the credential check, before the code is minted. */
 let duringResolve: () => Promise<unknown> = async () => undefined
 
+const logLines: Array<Record<string, unknown>> = []
+/** The last account-refusal line, without pino's and the request context's own fields. */
+function refusalLine(): Record<string, unknown> {
+  const line = logLines.filter((l) => l.outcome === 'access_denied').at(-1) ?? {}
+  const { level, time, pid, hostname, msg, request_id, surface, ...fields } = line
+  expect(msg).toBe('oauth: authorize endpoint')
+  return fields
+}
+
 beforeAll(async () => {
+  setLogDestination({
+    write(chunk: string) {
+      logLines.push(JSON.parse(chunk) as Record<string, unknown>)
+    },
+  })
   ;({ ctx, teardown } = await setupConformance({
     extension: {
       capabilities: [],
       register() {},
       resolveActAs: async (login) => {
+        // Answer from the state before the pause, like a hook whose read
+        // preceded a withdrawal.
+        const answer =
+          login === loginA ? granted.map((tenantId) => ({ tenantId, label: 'Account' })) : []
         await duringResolve()
-        return login === loginA ? granted.map((tenantId) => ({ tenantId, label: 'Account' })) : []
+        return answer
       },
       resolveLimits: async (userId) => {
         limitsResolvedFor.push(userId)
@@ -55,6 +75,7 @@ beforeAll(async () => {
 })
 
 afterAll(async () => {
+  setLogDestination()
   await ownerPool.query('DELETE FROM oauth_tokens WHERE user_id = $1', [accountB])
   await ownerPool.query('DELETE FROM users WHERE id = $1 OR email = $2', [accountB, outsiderEmail])
   await teardown()
@@ -166,6 +187,59 @@ describe('authorizing a connector for another account (issue #506)', () => {
     expect(await notGranted.json()).toEqual({ error: 'access_denied' })
     expect(await unknown.json()).toEqual({ error: 'access_denied' })
     expect(await codeRows(client.client_id)).toBe(0)
+    expect(refusalLine()).toEqual({
+      client_id_prefix: `sha8:${contentDigest(client.client_id)}`,
+      outcome: 'access_denied',
+      reason: 'account_not_granted',
+    })
+  })
+
+  it("ends the login's grant on the account when the deployment withdraws it (issue #568)", async () => {
+    const client = await ctx.registerClient('none')
+    const { verifier, challenge } = pkcePair()
+    const res = await approve(client.client_id, challenge, ctx.email, accountB)
+    const code = new URL(res.headers.get('location') as string).searchParams.get('code') as string
+    const first = await ctx.tokenRequest({
+      grant_type: 'authorization_code',
+      code,
+      code_verifier: verifier,
+      redirect_uri: REDIRECT_URI,
+      client_id: client.client_id,
+    })
+    expect(first.status).toBe(200)
+
+    // Ids are matched whatever their case; a second call finds nothing left.
+    expect(await revokeActorGrant(accountB.toUpperCase(), loginA.toUpperCase())).toBe(true)
+    expect(await revokeActorGrant(accountB, loginA)).toBe(false)
+
+    const refreshed = await ctx.tokenRequest({
+      grant_type: 'refresh_token',
+      refresh_token: first.json.refresh_token as string,
+      client_id: client.client_id,
+    })
+    expect(refreshed.status).toBe(400)
+    expect(refreshed.json.error).toBe('invalid_grant')
+    await expect(ctx.connectMcp(first.json.access_token as string)).rejects.toThrow()
+  })
+
+  it('mints nothing for a consent the deployment withdrew while it was in flight (#568)', async () => {
+    const client = await ctx.registerClient('none')
+    // The hook answers "granted"; the withdrawal and its revoke land before the mint.
+    duringResolve = async () => {
+      duringResolve = async () => undefined
+      granted.splice(granted.indexOf(accountB), 1)
+      await revokeActorGrant(accountB, loginA)
+    }
+    try {
+      const res = await approve(client.client_id, pkcePair().challenge, ctx.email, accountB)
+      expect(res.status).toBe(403)
+      expect(await res.json()).toEqual({ error: 'access_denied' })
+      expect(await codeRows(client.client_id)).toBe(0)
+      expect(refusalLine().reason).toBe('account_not_granted')
+    } finally {
+      duringResolve = async () => undefined
+      if (!granted.includes(accountB)) granted.push(accountB)
+    }
   })
 
   it('answers a granted account that was deleted like any other refusal', async () => {
@@ -177,6 +251,11 @@ describe('authorizing a connector for another account (issue #506)', () => {
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'access_denied' })
     expect(await codeRows(client.client_id)).toBe(0)
+    expect(refusalLine()).toEqual({
+      client_id_prefix: `sha8:${contentDigest(client.client_id)}`,
+      outcome: 'access_denied',
+      reason: 'account_deleted',
+    })
   })
 
   it('mints nothing when the password changes after it was checked (issue #567)', async () => {

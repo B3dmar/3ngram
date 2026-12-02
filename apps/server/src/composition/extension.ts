@@ -55,10 +55,12 @@ export interface Extension {
    * check. Absent (self-host), or returning nothing, a login authorizes only
    * itself, and it does that by sending no `account` at all: its own id is
    * refused unless the hook returns it. The hook returns only live, verified
-   * accounts, and revokes a grant itself when it withdraws an account (the
-   * engine does not ask again at refresh). Do not supply it in production
-   * until issues #567 and #568 close. Who may act for whom is the
-   * extension's data, never the engine's.
+   * accounts. The engine does not ask again at refresh: when the deployment
+   * withdraws an account from a login it calls `revokeActorGrant(account,
+   * login)` from `@3ngram/core/auth`, which ends that login's grants on that
+   * account and no others. Do not supply the hook in production until issue
+   * #568 closes. Who may act for whom is the extension's data, never the
+   * engine's.
    */
   resolveActAs?: ActAsResolver
   /** Attach hosted-only routes/handlers to the server at the composition root. */

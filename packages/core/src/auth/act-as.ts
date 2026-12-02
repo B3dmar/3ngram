@@ -49,3 +49,15 @@ export async function resolveConsentSubject(
   // value; lower-cased, the form every id comparison downstream expects.
   return { userId: target.tenantId.toLowerCase(), actorUserId: loginUserId }
 }
+
+/**
+ * Thrown by the code mint when the deployment stopped granting the account
+ * while the consent was in flight (issue #568). The code was deleted again;
+ * transports answer it like an account the login was never granted.
+ */
+export class ActAsWithdrawnError extends Error {
+  constructor() {
+    super('act_as_withdrawn')
+    this.name = 'ActAsWithdrawnError'
+  }
+}

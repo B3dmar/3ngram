@@ -14,6 +14,7 @@ import { eraseAccountData } from '../../src/account-delete.js'
 import {
   listClientsAuthorizedByUser,
   registerClient,
+  revokeActorGrantsOnAccount,
   revokeClientForUser,
 } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
@@ -507,5 +508,64 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect(await resetting).toBe(owner)
     expect(await disconnecting).toBe(0)
     expect(await familyActors(owner, client, true)).toEqual([])
+  })
+
+  it("ends one login's grants on an account and nothing else (issue #568)", async () => {
+    const other = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('withdrawn-client', userA)
+    const refresh = token('refresh', client)
+    await insertOauthTokenPair(userB, token('access', client), refresh, undefined, code)
+    await grant(userB, client) // the account's own grant
+    const theirs = await seedCode(userB, client, other)
+    await consumeOauthCode(theirs)
+    await insertOauthTokenPair(userB, token('access', client), undefined, undefined, theirs)
+    const pending = await seedCode(userB, client, userA)
+    const consumed = await seedCode(userB, client, userA)
+    await consumeOauthCode(consumed)
+    const ownBefore = await familyActors(userA, aOnlyClientId, true)
+    expect(ownBefore.length).toBeGreaterThan(0)
+    const listed = async () =>
+      (await listClientsAuthorizedByUser(userB)).find((c) => c.clientId === client)?.actorUserIds
+    expect(await listed()).toEqual([userA, other].sort())
+
+    // This client's pair, plus what earlier tests left for the same login on B.
+    expect(await revokeActorGrantsOnAccount(userB, userA)).toBeGreaterThanOrEqual(2)
+
+    expect(new Set(await familyActors(userB, client, true))).toEqual(new Set([null, other]))
+    expect(await listed()).toEqual([other])
+    // The login's grants on its own account are not the account's to end.
+    expect(await familyActors(userA, aOnlyClientId, true)).toEqual(ownBefore)
+    // Neither a pending nor an already-consumed code of that login mints now.
+    expect(await consumeOauthCode(pending)).toBeUndefined()
+    expect(
+      await insertOauthTokenPair(userB, token('access', client), undefined, undefined, consumed),
+    ).toBeUndefined()
+    expect(
+      await rotateOauthRefreshToken(
+        userB,
+        refresh.tokenHash,
+        token('access', client),
+        token('refresh', client),
+      ),
+    ).toBeUndefined()
+    expect(await revokeActorGrantsOnAccount(userB, userA)).toBe(0)
+  })
+
+  it('revokes a pair whose exchange was in flight when the grant was withdrawn', async () => {
+    const { client, code } = await actedCode('withdrawn-in-flight-client', userA)
+    // Park the exchange at its insert: it holds the account-lifecycle lock.
+    const holder = holdOpen(userB, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_clients WHERE client_id = ${client} FOR UPDATE`),
+    )
+    await holder.ready
+    const exchanging = track(exchange(client, code))
+    const [exchangePid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    const revoking = track(revokeActorGrantsOnAccount(userB, userA))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: exchangePid })
+    await assertPending(revoking, 'revoke waits for the exchange to commit')
+    await holder.commit()
+    expect(await exchanging).toEqual({ actorUserId: userA })
+    expect(await revoking).toBe(2)
+    expect(await familyActors(userB, client, true)).toEqual([])
   })
 })

@@ -29,11 +29,13 @@ import {
   insertOauthTokenPair,
   type NewOauthToken,
   resolveOauthToken,
+  revokeActorGrantsOnAccount,
   rotateOauthRefreshToken,
   type VerifiedLogin,
 } from '@3ngram/db'
 import { hasForbiddenUriCharacter } from '@3ngram/schema'
 import { type LimitsResolver, resolveResourceLimits } from '../budget/index.js'
+import { ActAsWithdrawnError } from './act-as.js'
 import {
   MEMORY_READ_SCOPE,
   MEMORY_WRITE_SCOPE,
@@ -106,6 +108,16 @@ export interface AuthorizeCodeGrant {
    * (issue #567); a reset or change in between throws CredentialChangedError.
    */
   login?: VerifiedLogin | undefined
+  /**
+   * Asked once more AFTER the code is committed, for a grant made as actor:
+   * does the deployment still grant this login the account? The first answer
+   * was read before any lock, so a withdrawal (and its revokeActorGrant) can
+   * land between it and the mint. A false answer deletes the code and throws
+   * ActAsWithdrawnError (issue #568). The deployment commits its withdrawal
+   * before it revokes, so this check either sees the withdrawal or ran early
+   * enough that the revoke deletes the code.
+   */
+  stillGranted?: (() => Promise<boolean>) | undefined
   codeChallenge: string
   redirectUri: string
   /**
@@ -417,6 +429,14 @@ export function createOAuthServerProvider(
         actorUserId: params.actorUserId,
       }
       await insertOauthCode(params.userId, row, params.login)
+      if (
+        params.actorUserId !== undefined &&
+        params.stillGranted !== undefined &&
+        !(await params.stillGranted())
+      ) {
+        await revokeActorGrantsOnAccount(params.userId, params.actorUserId)
+        throw new ActAsWithdrawnError()
+      }
       res.redirect(
         302,
         buildAuthorizationResponseUrl(params.redirectUri, config.issuer, {
