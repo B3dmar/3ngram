@@ -108,7 +108,7 @@ function escapeHtml(value: string): string {
 
 /** Serialize the OAuth request params as hidden fields (escaped; absent = omitted). */
 function hiddenFields(
-  params: AuthorizeRequest,
+  params: ConsentParams,
   redirectUri: string,
   redirectUriSupplied: boolean,
   csrfToken: string,
@@ -127,6 +127,10 @@ function hiddenFields(
     scope: params.scope,
     state: params.state,
     resource: params.resource,
+    // Issue #506: a re-rendered form (wrong password, unverified email) keeps
+    // the account the POST asked for, so the retry cannot fall back to the
+    // login's own account. Never present on the GET form.
+    account: params.account,
     csrf_token: csrfToken,
   }
   return Object.entries(fields)
@@ -135,9 +139,12 @@ function hiddenFields(
     .join('\n      ')
 }
 
+/** The authorize params, plus the account a consent POST asked for (re-renders only). */
+type ConsentParams = AuthorizeRequest & { account?: string | undefined }
+
 interface ConsentView {
   client: OAuthClientInformation
-  params: AuthorizeRequest
+  params: ConsentParams
   redirectUri: string
   redirectUriSupplied: boolean
   csrfToken: string

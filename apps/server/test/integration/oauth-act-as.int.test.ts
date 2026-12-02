@@ -191,5 +191,27 @@ describe('authorizing a connector for another account (issue #506)', () => {
     )
     expect(res.status).toBe(401)
     expect(await codeRows(client.client_id)).toBe(0)
+
+    // The re-rendered form keeps the account, so the corrected retry is still
+    // for B and never falls back to the login's own account.
+    const html = await res.text()
+    const retryFields = Object.fromEntries(
+      [...html.matchAll(/<input type="hidden" name="([^"]+)" value="([^"]*)">/g)].map((m) => [
+        m[1],
+        m[2],
+      ]),
+    )
+    expect(retryFields.account).toBe(accountB)
+    const cookie = /oauth_csrf=([^;]+)/.exec(res.headers.get('set-cookie') ?? '')?.[1] as string
+    const retry = await ctx.submitConsent(
+      { ...retryFields, email: ctx.email, password: PASSWORD },
+      cookie,
+    )
+    expect(retry.status).toBe(302)
+    const codes = await ownerPool.query<{ user_id: string; actor_user_id: string | null }>(
+      'SELECT user_id, actor_user_id FROM oauth_codes WHERE client_id = $1',
+      [client.client_id],
+    )
+    expect(codes.rows).toEqual([{ user_id: accountB, actor_user_id: loginA }])
   })
 })

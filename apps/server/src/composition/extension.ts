@@ -56,7 +56,8 @@ export interface Extension {
    * itself, and it does that by sending no `account` at all: its own id is
    * refused unless the hook returns it. The hook returns only live, verified
    * accounts, and revokes a grant itself when it withdraws an account (the
-   * engine does not ask again at refresh). Who may act for whom is the
+   * engine does not ask again at refresh). Do not supply it in production
+   * until issues #567 and #568 close. Who may act for whom is the
    * extension's data, never the engine's.
    */
   resolveActAs?: ActAsResolver

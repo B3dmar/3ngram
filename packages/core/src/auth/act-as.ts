@@ -45,6 +45,7 @@ export async function resolveConsentSubject(
   const target = targets.find((candidate) => candidate.tenantId.toLowerCase() === wanted)
   if (target === undefined) return undefined
   if (wanted === loginUserId.toLowerCase()) return { userId: loginUserId }
-  // The subject is the resolver's own id for the account, never the form value.
-  return { userId: target.tenantId, actorUserId: loginUserId }
+  // The subject is the resolver's own id for the account, never the form
+  // value; lower-cased, the form every id comparison downstream expects.
+  return { userId: target.tenantId.toLowerCase(), actorUserId: loginUserId }
 }

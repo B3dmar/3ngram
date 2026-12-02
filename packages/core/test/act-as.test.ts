@@ -38,7 +38,7 @@ describe('resolveConsentSubject', () => {
   it('matches when the resolver returns the id in another case, and mints for its id', async () => {
     const shouting = async () => [{ tenantId: TENANT.toUpperCase(), label: 'Team' }]
     expect(await resolveConsentSubject(LOGIN, TENANT, shouting)).toEqual({
-      userId: TENANT.toUpperCase(),
+      userId: TENANT,
       actorUserId: LOGIN,
     })
   })
