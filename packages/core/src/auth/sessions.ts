@@ -82,8 +82,10 @@ export async function verifyCredentials(
 
 /**
  * The single source of the argon2id + timing-equalization step. Returns the
- * login's id and the password hash that was verified, or undefined for both a
- * wrong password and an unknown email. The OAuth consent passes the result on
+ * login's id and the password hash that was verified, or undefined for a
+ * wrong password, an unknown email and a login whose direct sign-in is
+ * disabled (issue #529), all three alike. Correct credentials on an
+ * unverified account throw EmailNotVerifiedError. The OAuth consent passes the result on
  * to the code insert, which refuses when the login's hash has moved since (a
  * reset or change committed in between, issue #567). The hash goes to that
  * insert and nowhere else: never log it or put it in a response (rule 6).

@@ -17,7 +17,8 @@
 //        400/403 (schema / CSRF) as above; 401 re-renders the form on wrong
 //        credentials (uniform — no user enumeration, verifyLogin() handles
 //        timing), and the same 401 when the password was reset or changed
-//        between the credential check and the code mint (issue #567).
+//        (issue #567), or the login's direct sign-in was disabled (issue
+//        #529), between the credential check and the code mint.
 //        403 access_denied, after the credential check, when the optional
 //        `account` field names an account this login may not authorize
 //        (issue #506; one answer for not granted, unknown, no resolver,

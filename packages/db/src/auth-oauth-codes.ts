@@ -77,13 +77,16 @@ export interface VerifiedLogin {
  * deletes the login's codes, so it either waits for this insert and deletes the
  * code, or has committed and this refuses. A consent that verified the old
  * password therefore cannot mint after the reset. Never log the hash (rule 6).
- * The subject's users row is read FOR SHARE as well, so a reset of the subject
- * is ordered against the mint too: it waits and deletes the code, or has
- * committed, and then the mint goes ahead as one made after that reset (only
- * the login's own hash is compared). `login` is optional here for tests only;
- * core's AuthorizeCodeGrant requires it.
- * The same read refuses, with LoginDisabledError, a login whose direct sign-in
- * was disabled after its password was verified (issue #529).
+ * That read of the login's row also refuses, with LoginDisabledError, a login
+ * whose direct sign-in was disabled after its password was verified (issue
+ * #529). It is the approving login that is checked: a code another login
+ * approves for an account with sign-in disabled is still minted.
+ *
+ * The subject's users row is read FOR SHARE as well, and nothing on it is
+ * checked: the read only orders a reset of the subject against the mint. The
+ * reset waits and deletes the code, or has committed, and then the mint goes
+ * ahead as one made after that reset. `login` is optional here for tests
+ * only; core's AuthorizeCodeGrant requires it.
  */
 export async function insertOauthCode(
   userId: string,
