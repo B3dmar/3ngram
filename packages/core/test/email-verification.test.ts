@@ -38,6 +38,7 @@ const insertUnverifiedUserWithEmailVerificationToken = vi.fn(
     email,
     emailVerifiedAt: null,
     passwordHash,
+    loginDisabledAt: null,
   }),
 )
 const insertEmailVerificationToken = vi.fn(
@@ -96,7 +97,13 @@ const { InvalidEmailVerificationTokenError, requestSignup, resendEmailVerificati
   await import('../src/auth/email-verification.js')
 
 function unverifiedUser(id = USER_ID): UserRow {
-  return { id, email: EMAIL, emailVerifiedAt: null, passwordHash: 'stored-hash' }
+  return {
+    id,
+    email: EMAIL,
+    emailVerifiedAt: null,
+    passwordHash: 'stored-hash',
+    loginDisabledAt: null,
+  }
 }
 
 function verifiedUser(): UserRow {
@@ -105,6 +112,7 @@ function verifiedUser(): UserRow {
     email: EMAIL,
     emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
     passwordHash: 'stored-hash',
+    loginDisabledAt: null,
   }
 }
 

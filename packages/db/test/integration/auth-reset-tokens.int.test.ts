@@ -9,12 +9,14 @@
 // — is dead. A second user's token MUST be untouched (the purge is tenant-scoped).
 import { createHash, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { eraseAccountData } from '../../src/account-delete.js'
 import {
   insertPasswordResetToken,
   peekResetToken,
   resetPasswordAtomic,
 } from '../../src/auth-reset-tokens.js'
-import { closeDb } from '../../src/client.js'
+import { closeDb, withTenant } from '../../src/client.js'
+import { disableLogin, enableLogin } from '../../src/login-disabled.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -192,5 +194,65 @@ describe('auth_reset_password — account-takeover hardening (issue #267)', () =
     expect(await resetPasswordAtomic(hash(once), 'H_A')).toBe(userA)
     expect(await resetPasswordAtomic(hash(once), 'H_REPLAY')).toBeUndefined()
     expect(await currentHash(userA)).toBe('H_A')
+  })
+})
+
+describe('direct sign-in disabled for an account (issue #529)', () => {
+  const newToken = () => ({ tokenHash: hash(randomUUID()), expiresAt: inAnHour() })
+  const stamp = async (userId: string) =>
+    (await ownerPool.query('SELECT login_disabled_at FROM users WHERE id = $1', [userId])).rows[0]
+      ?.login_disabled_at as Date | null
+
+  it('sets the flag once, burns reset tokens, mints none, and audits by id', async () => {
+    const pending = newToken()
+    expect(await insertPasswordResetToken(userA, pending)).toBe(true)
+    expect(await insertPasswordResetToken(userB, newToken())).toBe(true)
+
+    expect(await disableLogin(userA)).toBe(true)
+    const first = await stamp(userA)
+    expect(first).toBeInstanceOf(Date)
+    expect(await disableLogin(userA)).toBe(false)
+    expect(await stamp(userA)).toEqual(first)
+
+    // The token minted before the disable is dead; a reset with it changes nothing.
+    expect(await liveTokenCount(userA)).toBe(0)
+    expect(await resetPasswordAtomic(pending.tokenHash, 'H-after-disable')).toBeUndefined()
+    expect(await currentHash(userA)).toBe('H0')
+    // None is minted while the flag is set.
+    expect(await insertPasswordResetToken(userA, newToken())).toBe(false)
+    expect(await liveTokenCount(userA)).toBe(0)
+    // Another account is untouched.
+    expect(await stamp(userB)).toBeNull()
+    expect(await liveTokenCount(userB)).toBe(1)
+
+    expect(await enableLogin(userA)).toBe(true)
+    expect(await enableLogin(userA)).toBe(false)
+    expect(await stamp(userA)).toBeNull()
+    expect(await insertPasswordResetToken(userA, newToken())).toBe(true)
+
+    const audit = await ownerPool.query(
+      `SELECT action, actor_kind, resource, ip, metadata FROM audit_log
+        WHERE user_id = $1 AND action LIKE 'login.%' ORDER BY created_at, id`,
+      [userA],
+    )
+    const idsOnly = { actor_kind: 'system', resource: null, ip: null, metadata: null }
+    expect(audit.rows).toEqual([
+      { action: 'login.disable', ...idsOnly },
+      { action: 'login.enable', ...idsOnly },
+    ])
+    await ownerPool.query("DELETE FROM audit_log WHERE user_id = $1 AND action LIKE 'login.%'", [
+      userA,
+    ])
+  })
+
+  it('refuses an account that is erased or does not exist', async () => {
+    const erased = await seedUser(`login-disabled-${randomUUID()}@test.local`)
+    await withTenant(erased, (tx) => eraseAccountData(tx, erased, new Date()))
+    for (const target of [erased, randomUUID()]) {
+      await expect(disableLogin(target)).rejects.toThrow('account_deleted')
+      await expect(enableLogin(target)).rejects.toThrow('account_deleted')
+    }
+    expect(await stamp(erased)).toBeNull()
+    await ownerPool.query('DELETE FROM users WHERE id = $1', [erased])
   })
 })

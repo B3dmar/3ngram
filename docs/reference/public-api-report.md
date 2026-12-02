@@ -574,6 +574,8 @@ its row here even when its name and kind are unchanged.
 | `createUnverifiedUser` | function | `5fab292071f6` |
 | `createUser` | function | `41cb089db439` |
 | `derivePublicJwks` | function | `685e8c98c00d` |
+| `disableLogin` | function | `271908349541` |
+| `enableLogin` | function | `0eadc71b100a` |
 | `fetchClientMetadataDocument` | function | `caeb461dc0dc` |
 | `getOnboardingStatus` | function | `ec3d29102f8d` |
 | `getUserProfile` | function | `84b840a44134` |
@@ -807,7 +809,7 @@ its row here even when its name and kind are unchanged.
 | `UserBudgetWrite` | interface | `8e6b2933fc5b` |
 | `UserDataExport` | interface | `fa7b25dcf613` |
 | `UserIdentityRow` | interface | `73012f115901` |
-| `UserRow` | interface | `0d5553e9b368` |
+| `UserRow` | interface | `41bacc4cab17` |
 | `VerifiedLogin` | interface | `17fc82c32761` |
 | `WriteScopePolicyRow` | interface | `982129ab2c36` |
 | `WrittenCommitment` | interface | `537a8a5e4203` |
@@ -858,7 +860,9 @@ its row here even when its name and kind are unchanged.
 | `deleteScope` | function | `d948256373ca` |
 | `deleteWindowCounter` | function | `13cc4dd10203` |
 | `deletedEmail` | function | `ae76aba2c615` |
+| `disableLogin` | function | `271908349541` |
 | `emailVerificationTokens` | const | `eaa46d69b1ce` |
+| `enableLogin` | function | `0eadc71b100a` |
 | `eraseAccountData` | function | `f7260a1bd429` |
 | `evalRuns` | const | `1f1bdc3ebc7f` |
 | `evaluateTriageEntry` | function | `9820c9193c90` |
@@ -902,7 +906,7 @@ its row here even when its name and kind are unchanged.
 | `insertMemoryWithEvent` | function | `3f4a50bb32bc` |
 | `insertOauthCode` | function | `1495a8041bfb` |
 | `insertOauthTokenPair` | function | `05a35e6c83cb` |
-| `insertPasswordResetToken` | function | `97640b502405` |
+| `insertPasswordResetToken` | function | `51d26ecc59c5` |
 | `insertProposals` | function | `d9da67f8e0da` |
 | `insertResolutionProposals` | function | `a6e1fa5ab1c1` |
 | `insertRetentionProposals` | function | `10d22eed7eea` |
@@ -1011,7 +1015,7 @@ its row here even when its name and kind are unchanged.
 | `userRetrievalPolicy` | const | `cd2b164e8376` |
 | `userSessions` | const | `a6779f063c2e` |
 | `userWriteScopePolicy` | const | `cc1bda8b15e2` |
-| `users` | const | `51d714665044` |
+| `users` | const | `5d15e924dd0f` |
 | `validTimePredicate` | function | `147701abe7c5` |
 | `verifyEmailTokenAtomic` | function | `1f2fb3ded60a` |
 | `withSavepoint` | function | `657df486ef31` |

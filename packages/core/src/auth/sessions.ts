@@ -93,6 +93,10 @@ export async function verifyLogin(
   const user = await getUserByEmail(email)
   const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, password)
   if (!user || !ok) return undefined
+  // Direct sign-in is disabled for this account (issue #529): the answer is
+  // the wrong-password one, after the same argon2id work, and it comes before
+  // the unverified-email answer so the flag reveals nothing about the account.
+  if (user.loginDisabledAt !== null) return undefined
   if (user.emailVerifiedAt === null) throw new EmailNotVerifiedError()
   return { userId: user.id, passwordHash: user.passwordHash }
 }

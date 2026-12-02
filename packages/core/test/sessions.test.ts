@@ -32,6 +32,7 @@ beforeEach(async () => {
     email: 'user@test.local',
     emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
     passwordHash: await hashPassword(PASSWORD),
+    loginDisabledAt: null,
   }
 })
 
@@ -44,6 +45,14 @@ describe('verifyCredentials', () => {
   it('returns undefined for a wrong password (typed failure, no session)', async () => {
     await expect(verifyCredentials('user@test.local', 'wrong-password')).resolves.toBeUndefined()
     expect(insertSession).not.toHaveBeenCalled()
+  })
+
+  it('answers a disabled login like a wrong password, verified or not (issue #529)', async () => {
+    if (storedUser) storedUser.loginDisabledAt = new Date()
+    await expect(verifyCredentials('user@test.local', PASSWORD)).resolves.toBeUndefined()
+    if (storedUser) storedUser.emailVerifiedAt = null
+    await expect(verifyCredentials('user@test.local', PASSWORD)).resolves.toBeUndefined()
+    await expect(login('user@test.local', PASSWORD, 1)).resolves.toBeUndefined()
   })
 
   it('throws EmailNotVerifiedError for correct credentials on an unverified account', async () => {

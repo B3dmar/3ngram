@@ -20,6 +20,8 @@ export interface UserRow {
   email: string
   emailVerifiedAt: Date | null
   passwordHash: string
+  /** Set when direct sign-in is disabled for the account (issue #529). */
+  loginDisabledAt: Date | null
 }
 
 export interface InsertUserOptions {
@@ -59,6 +61,7 @@ export async function insertUser(
         email: users.email,
         emailVerifiedAt: users.emailVerifiedAt,
         passwordHash: users.passwordHash,
+        loginDisabledAt: users.loginDisabledAt,
       })
     if (!row) throw new Error('insertUser returned no row')
     return row
@@ -76,6 +79,7 @@ export async function getUserByEmail(email: string): Promise<UserRow | undefined
       email: users.email,
       emailVerifiedAt: users.emailVerifiedAt,
       passwordHash: users.passwordHash,
+      loginDisabledAt: users.loginDisabledAt,
     })
     .from(users)
     .where(eq(users.email, email))
@@ -131,7 +135,7 @@ export async function insertUnverifiedUserWithEmailVerificationToken(
     )
     const userId = result.rows[0]?.user_id
     if (userId === undefined) throw new Error('auth_create_unverified_signup returned no row')
-    return { id: userId, email, emailVerifiedAt: null, passwordHash }
+    return { id: userId, email, emailVerifiedAt: null, passwordHash, loginDisabledAt: null }
   } catch (error) {
     if (isUniqueViolation(error)) throw new DuplicateEmailError()
     throw error
