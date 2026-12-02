@@ -10,11 +10,13 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eraseAccountData } from '../../src/account-delete.js'
+import { insertEmailVerificationToken } from '../../src/auth-email-verification.js'
 import {
   insertPasswordResetToken,
   peekResetToken,
   resetPasswordAtomic,
 } from '../../src/auth-reset-tokens.js'
+import { insertSession } from '../../src/auth-sessions.js'
 import { closeDb, withTenant } from '../../src/client.js'
 import { disableLogin, enableLogin } from '../../src/login-disabled.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
@@ -243,6 +245,40 @@ describe('direct sign-in disabled for an account (issue #529)', () => {
     await ownerPool.query("DELETE FROM audit_log WHERE user_id = $1 AND action LIKE 'login.%'", [
       userA,
     ])
+  })
+
+  it('drops verification links and refuses a session while disabled', async () => {
+    const pending = await seedUser(`login-disabled-${randomUUID()}@test.local`)
+    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [pending])
+    await insertEmailVerificationToken(pending, {
+      tokenHash: hash(randomUUID()),
+      clientProofHash: hash(randomUUID()),
+      expiresAt: inAnHour(),
+    })
+    const links = async () =>
+      (
+        await ownerPool.query('SELECT 1 FROM email_verification_tokens WHERE user_id = $1', [
+          pending,
+        ])
+      ).rowCount
+    const sessions = async () =>
+      (await ownerPool.query('SELECT 1 FROM user_sessions WHERE user_id = $1', [pending])).rowCount
+    expect(await links()).toBe(1)
+
+    await disableLogin(pending)
+    expect(await links()).toBe(0)
+    await expect(insertSession(pending, hash(randomUUID()), inAnHour())).rejects.toThrow(
+      'login_disabled',
+    )
+    expect(await sessions()).toBe(0)
+
+    await enableLogin(pending)
+    await insertSession(pending, hash(randomUUID()), inAnHour())
+    expect(await sessions()).toBe(1)
+    await ownerPool.query("DELETE FROM audit_log WHERE user_id = $1 AND action LIKE 'login.%'", [
+      pending,
+    ])
+    await ownerPool.query('DELETE FROM users WHERE id = $1', [pending])
   })
 
   it('refuses an account that is erased or does not exist', async () => {

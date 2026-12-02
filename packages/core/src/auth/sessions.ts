@@ -16,6 +16,7 @@ import {
   CredentialChangedError,
   getUserByEmail,
   insertSession,
+  LoginDisabledError,
   resolveSession,
   rotatePasswordAndRevokeOthers,
   type VerifiedLogin,
@@ -57,7 +58,7 @@ function hashToken(token: string): string {
 }
 
 export type { VerifiedLogin }
-export { CredentialChangedError }
+export { CredentialChangedError, LoginDisabledError }
 
 /**
  * Verify a credential pair WITHOUT minting a session. Returns the authenticated
@@ -125,7 +126,13 @@ export async function login(
 ): Promise<SessionGrant | undefined> {
   const userId = await verifyCredentials(email, password)
   if (userId === undefined) return undefined
-  return issueSession(userId, ttlHours)
+  try {
+    return await issueSession(userId, ttlHours)
+  } catch (error) {
+    // Sign-in was disabled between the check above and the insert (#529).
+    if (error instanceof LoginDisabledError) return undefined
+    throw error
+  }
 }
 
 /**

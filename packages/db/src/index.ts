@@ -149,6 +149,7 @@ export {
   AccountDeletedError,
   CredentialChangedError,
   getLiveAccountId,
+  LoginDisabledError,
 } from './credential-guard.js'
 // --- full-account data export (GDPR portability) — appended block ---
 export {

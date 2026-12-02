@@ -536,6 +536,7 @@ its row here even when its name and kind are unchanged.
 | `InvalidResetTokenError` | class | `2b4b2a092d1d` |
 | `IssuedApiKey` | interface | `3630cbe21abf` |
 | `IssuedOAuthGrant` | interface | `5dc9c3b167b9` |
+| `LoginDisabledError` | class | `6023eab77fcd` |
 | `MEMORY_READ_SCOPE` | const | `913fe923c5f3` |
 | `MEMORY_WRITE_SCOPE` | const | `04b43c418c36` |
 | `MemoryScope` | type | `cfc9b2dc365b` |
@@ -725,6 +726,7 @@ its row here even when its name and kind are unchanged.
 | `KeyedProposal` | interface | `ebfe0df84d30` |
 | `ListSessionEventsOptions` | interface | `180b2adf3aa9` |
 | `LlmUsageWrite` | interface | `0947a39fb65a` |
+| `LoginDisabledError` | class | `6023eab77fcd` |
 | `MEMORY_HISTORY_DIRECT_RELATIONSHIP_LIMIT` | const | `89cb5f176193` |
 | `MEMORY_HISTORY_EVENT_LIMIT` | const | `6e5a4f90bae3` |
 | `MEMORY_HISTORY_LINEAGE_EDGE_LIMIT` | const | `6c2393a1b249` |

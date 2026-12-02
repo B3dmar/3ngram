@@ -2,9 +2,10 @@
 // Direct sign-in disabled for one account, end to end (issue #529).
 //
 // What must hold with the flag set: the account's own email and password are
-// refused on all three credential paths (password sign-in, a reset request, the
-// OAuth consent credential step), each indistinguishable from a wrong password
-// or an unknown email. Everything already issued keeps working (a session, an
+// refused for password sign-in and the OAuth consent credential step, each
+// indistinguishable from a wrong password. (The reset request is covered in
+// password-reset.int.test.ts, where the dev echo shows whether a token was
+// minted.) Everything already issued keeps working (a session, an
 // API key, an OAuth access token and its refresh), and so does a grant another
 // login authorizes for the account through the act-as seam. With the flag
 // cleared, sign-in works again.
@@ -40,15 +41,6 @@ async function signIn(email: string, password: string): Promise<{ status: number
   return { status: res.status, body: await res.text() }
 }
 
-async function requestReset(email: string): Promise<{ status: number; body: string }> {
-  const res = await fetch(`${ctx.baseUrl}/auth/forgot-password`, {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ email }),
-  })
-  return { status: res.status, body: await res.text() }
-}
-
 /** One challenge for the whole file, so two refusal pages can be compared. */
 const CHALLENGE = pkcePair().challenge
 
@@ -69,11 +61,6 @@ async function approve(clientId: string, email: string, password: string, target
 
 /** The consent page without its per-request CSRF value. */
 const stripCsrf = (html: string) => html.replace(/name="csrf_token" value="[^"]*"/, '')
-
-async function count(table: string, userId: string): Promise<number> {
-  const rows = await ownerPool.query(`SELECT 1 FROM ${table} WHERE user_id = $1`, [userId])
-  return rows.rowCount ?? 0
-}
 
 beforeAll(async () => {
   ;({ ctx, teardown } = await setupConformance({
@@ -119,14 +106,6 @@ describe('direct sign-in disabled for an account (issue #529)', () => {
     const wrong = await signIn(helperEmail, 'not-the-password')
     expect(disabled.status).toBe(401)
     expect(disabled).toEqual(wrong)
-  })
-
-  it('issues no reset and answers like an unknown email', async () => {
-    const disabled = await requestReset(ctx.email)
-    const unknown = await requestReset(`nobody-${crypto.randomUUID()}@test.local`)
-    expect(disabled.status).toBe(200)
-    expect(disabled).toEqual(unknown)
-    expect(await count('password_reset_tokens', account)).toBe(0)
   })
 
   it('refuses the consent credential step exactly like a wrong password', async () => {

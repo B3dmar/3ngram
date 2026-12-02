@@ -120,6 +120,7 @@ export {
   changePasswordAndRevokeOthers,
   EmailNotVerifiedError,
   issueSession,
+  LoginDisabledError,
   login,
   type SessionGrant,
   type VerifiedLogin,

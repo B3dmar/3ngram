@@ -10,7 +10,7 @@
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import { lockAccountLifecycle, lockPasswordReset, withTenant } from './client.js'
 import { AccountDeletedError, userIsLiveForIssuance } from './credential-guard.js'
-import { passwordResetTokens, users } from './schema/identity.js'
+import { emailVerificationTokens, passwordResetTokens, users } from './schema/identity.js'
 import { auditLog } from './schema/ops.js'
 
 /**
@@ -27,6 +27,11 @@ import { auditLog } from './schema/ops.js'
  * first serializes this against reset-token minting, the second against a
  * reset in flight: that reset either committed before this (and happened
  * first) or waits and finds its token burned.
+ *
+ * An account that never verified its email also loses its verification links
+ * (as in erasure): verifying one mints a session. While the flag is set a
+ * signup retry or a resend mints no new link (core checks the flag), and
+ * insertSession refuses whatever slips past that check in a race.
  *
  * The audit row carries ids only and commits with the change.
  *
@@ -47,6 +52,7 @@ export async function disableLogin(userId: string): Promise<boolean> {
       .update(passwordResetTokens)
       .set({ consumedAt: sql`now()` })
       .where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.consumedAt)))
+    await tx.delete(emailVerificationTokens).where(eq(emailVerificationTokens.userId, userId))
     await tx.insert(auditLog).values({ userId, actorKind: 'system', action: 'login.disable' })
     return true
   })
@@ -54,8 +60,8 @@ export async function disableLogin(userId: string): Promise<boolean> {
 
 /**
  * Allow `userId` to sign in with its own credentials again. Returns true when
- * this call cleared the flag, false when it was not set. Its password is the
- * one it had; reset tokens burned by {@link disableLogin} stay burned.
+ * this call cleared the flag, false when it was not set. Reset tokens and
+ * verification links removed by {@link disableLogin} stay removed.
  *
  * @throws AccountDeletedError the account is missing or erased.
  */

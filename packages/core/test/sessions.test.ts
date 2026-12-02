@@ -21,7 +21,13 @@ const insertSession = vi.fn(
 const resolveSession = vi.fn(
   async (_tokenHash: string): Promise<ResolvedSession | undefined> => undefined,
 )
-vi.mock('@3ngram/db', () => ({ getUserByEmail, insertSession, resolveSession }))
+class LoginDisabledError extends Error {}
+vi.mock('@3ngram/db', () => ({
+  getUserByEmail,
+  insertSession,
+  LoginDisabledError,
+  resolveSession,
+}))
 
 const { EmailNotVerifiedError, login, verifyCredentials } = await import('../src/auth/sessions.js')
 
@@ -82,6 +88,11 @@ describe('login reuses the shared verify step', () => {
     expect(typeof grant?.token).toBe('string')
     expect(insertSession).toHaveBeenCalledTimes(1)
     expect(insertSession).toHaveBeenCalledWith(USER_ID, expect.any(String), expect.any(Date))
+  })
+
+  it('answers a disable that lands before the session insert like a wrong password (issue #529)', async () => {
+    insertSession.mockRejectedValueOnce(new LoginDisabledError())
+    await expect(login('user@test.local', PASSWORD, 1)).resolves.toBeUndefined()
   })
 
   it('returns undefined and mints NO session on a wrong password', async () => {
