@@ -274,7 +274,8 @@ export async function revokeClientForUser(userId: string, clientId: string): Pro
  * revoked here) or runs after and finds its code or predecessor gone. Code
  * minting takes it as well, but a consent that read the act-as hook before the
  * withdrawal would still mint afterwards: the consent closes that itself by
- * asking the hook again after the mint (core authorize, `stillGranted`). Then
+ * asking the hook again after the mint and deleting that one code on a no
+ * (core authorize, `stillGranted`); it never calls this function. Then
  * tokens in id order, then codes in id order: the reset's and the
  * erasure's order. Returns the number of unrevoked tokens it revoked (expired
  * ones included); deleted codes are not counted.

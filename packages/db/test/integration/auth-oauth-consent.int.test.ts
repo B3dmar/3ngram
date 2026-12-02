@@ -17,7 +17,7 @@ import {
   revokeActorGrantsOnAccount,
   revokeClientForUser,
 } from '../../src/auth-oauth-clients.js'
-import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
+import { consumeOauthCode, deleteOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
 import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
 import { closeDb, withTenant } from '../../src/client.js'
@@ -567,5 +567,36 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect(await exchanging).toEqual({ actorUserId: userA })
     expect(await revoking).toBe(2)
     expect(await familyActors(userB, client, true)).toEqual([])
+  })
+
+  it('deletes one code by hash and leaves the rest of the grant (issue #568)', async () => {
+    const { client, code } = await actedCode('narrow-delete-client', userA)
+    const refresh = token('refresh', client)
+    await insertOauthTokenPair(userB, token('access', client), refresh, undefined, code)
+    const kept = await seedCode(userB, client, userA)
+    const dropped = await seedCode(userB, client, userA)
+
+    // Another account cannot delete it: the row is not its own.
+    await deleteOauthCode(userA, dropped)
+    await deleteOauthCode(userB, dropped)
+    await deleteOauthCode(userB, dropped) // already gone: no error
+
+    expect(await consumeOauthCode(dropped)).toBeUndefined()
+    expect(await familyActors(userB, client, true)).toEqual([userA, userA])
+    expect((await consumeOauthCode(kept))?.userId).toBe(userB)
+  })
+
+  it('mints no code for an account that is not live, whoever approves (issue #568)', async () => {
+    const client = await seedClient('dead-target-client')
+    extraClientIds.push(client)
+    const erased = await seedUser(`oauth-erased-${randomUUID()}@test.local`)
+    await withTenant(erased, (tx) => eraseAccountData(tx, erased, new Date()))
+    const missing = randomUUID()
+    for (const target of [erased, missing]) {
+      await expect(seedCode(target, client, userA)).rejects.toThrow('account_deleted')
+      await expect(seedCode(target, client)).rejects.toThrow('account_deleted')
+    }
+    const rows = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
+    expect(rows.rowCount).toBe(0)
   })
 })

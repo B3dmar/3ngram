@@ -62,6 +62,7 @@ export {
 export {
   type ConsumedOauthCode,
   consumeOauthCode,
+  deleteOauthCode,
   insertOauthCode,
   type NewOauthCode,
   type VerifiedLogin,

@@ -349,8 +349,10 @@ export async function touchClientLastUsed(clientId: string): Promise<void> {
  *
  * Contract for the caller:
  * - Commit the withdrawal first, so the hook no longer returns the account,
- *   THEN call this. A consent in flight re-asks the hook after it mints; in the
- *   other order a fresh consent reopens the grant.
+ *   THEN call this, never from inside the withdrawal's own transaction: until
+ *   that commits the hook still returns the account, and a consent in flight
+ *   (it re-asks the hook after it mints) would mint a code this call has
+ *   already missed. In the other order a fresh consent reopens the grant.
  * - It authorizes nothing itself: the caller decides who may withdraw whom.
  *   Both ids are uuids (anything else throws) and are compared lower-cased.
  * - Idempotent. The result is true when an unrevoked token was revoked. Do not

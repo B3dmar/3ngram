@@ -17,7 +17,7 @@
 //
 // Only the SHA-256 hash of the code ever reaches this layer (hard rule 6;
 // mirrors the oauth_tokens token_hash pattern) — core mints and hashes.
-import { eq, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
 import { CredentialChangedError, guardCredentialIssuance } from './credential-guard.js'
 import { oauthCodes, users } from './schema/identity.js'
@@ -60,6 +60,13 @@ export interface VerifiedLogin {
 /**
  * Persist a PKCE-bound single-use code for an already-authenticated user.
  *
+ * `userId`, the code's subject, must be a live account: under the
+ * account-lifecycle lock, a missing or erased (tombstoned) row throws
+ * AccountDeletedError and nothing is inserted. That holds whoever approved the
+ * code, so an act-as hook that returns a deleted account mints nothing (issue
+ * #568). Liveness is all the engine checks about the subject: whether its
+ * email is verified is the hook's contract.
+ *
  * `login` ties the code to the password it was approved with (issue #567): the
  * login's users row is read FOR SHARE and must still hold that hash, else
  * {@link CredentialChangedError}. A password reset writes that row before it
@@ -73,8 +80,9 @@ export async function insertOauthCode(
   login?: VerifiedLogin,
 ): Promise<void> {
   await withTenant(userId, async (tx) => {
-    // Refuse to mint an exchangeable code on a tombstoned account (the exchange
-    // itself is also guarded, but minting nothing closes the window earlier).
+    // The subject must be live: refuse to mint an exchangeable code on a
+    // missing or tombstoned account (the exchange itself is also guarded, but
+    // minting nothing closes the window earlier).
     await guardCredentialIssuance(tx, userId)
     if (login !== undefined) {
       const [current] = await tx
@@ -85,6 +93,22 @@ export async function insertOauthCode(
       if (current?.passwordHash !== login.passwordHash) throw new CredentialChangedError()
     }
     await tx.insert(oauthCodes).values({ ...code, userId })
+  })
+}
+
+/**
+ * Delete one code of `userId` by its hash, and nothing else. For the consent
+ * that minted it and then learned it must not stand (issue #568): the code has
+ * not left the server yet, so no exchange can race this. It takes that one row
+ * lock and holds no other, so it cannot deadlock with the id-ordered deleters
+ * (reset, erasure, revokeActorGrantsOnAccount); a code one of them already
+ * removed is simply not found.
+ */
+export async function deleteOauthCode(userId: string, codeHash: string): Promise<void> {
+  await withTenant(userId, async (tx) => {
+    await tx
+      .delete(oauthCodes)
+      .where(and(eq(oauthCodes.userId, userId), eq(oauthCodes.codeHash, codeHash)))
   })
 }
 

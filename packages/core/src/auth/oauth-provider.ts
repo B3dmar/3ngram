@@ -25,11 +25,11 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import {
   consumeOauthCode,
+  deleteOauthCode,
   insertOauthCode,
   insertOauthTokenPair,
   type NewOauthToken,
   resolveOauthToken,
-  revokeActorGrantsOnAccount,
   rotateOauthRefreshToken,
   type VerifiedLogin,
 } from '@3ngram/db'
@@ -96,6 +96,11 @@ export interface OAuthTokenResponse {
  * the subject in.
  */
 export interface AuthorizeCodeGrant {
+  /**
+   * The code's subject. It must be a live account: the mint throws
+   * AccountDeletedError for a missing or erased one and inserts nothing,
+   * whoever approved it (issue #568).
+   */
   userId: string
   /**
    * The login that authorized this code, when it is not `userId` (issue #506).
@@ -112,10 +117,14 @@ export interface AuthorizeCodeGrant {
    * Asked once more AFTER the code is committed, for a grant made as actor:
    * does the deployment still grant this login the account? The first answer
    * was read before any lock, so a withdrawal (and its revokeActorGrant) can
-   * land between it and the mint. A false answer deletes the code and throws
-   * ActAsWithdrawnError (issue #568). The deployment commits its withdrawal
-   * before it revokes, so this check either sees the withdrawal or ran early
-   * enough that the revoke deletes the code.
+   * land between it and the mint. A false answer deletes this code, and only
+   * this code, and throws ActAsWithdrawnError (issue #568): grants the login
+   * already holds on the account are the deployment's to end with
+   * revokeActorGrant, so a hook that wrongly answers no costs one approval
+   * and no live connector. The deployment commits its withdrawal before it
+   * revokes, so this check either sees the withdrawal or ran early enough
+   * that the revoke deletes the code. It must answer from committed state
+   * (see ActAsResolver).
    */
   stillGranted?: (() => Promise<boolean>) | undefined
   codeChallenge: string
@@ -434,7 +443,7 @@ export function createOAuthServerProvider(
         params.stillGranted !== undefined &&
         !(await params.stillGranted())
       ) {
-        await revokeActorGrantsOnAccount(params.userId, params.actorUserId)
+        await deleteOauthCode(params.userId, row.codeHash)
         throw new ActAsWithdrawnError()
       }
       res.redirect(

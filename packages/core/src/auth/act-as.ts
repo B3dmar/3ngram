@@ -15,9 +15,20 @@ export interface ActAsTarget {
 
 /**
  * The accounts `loginUserId` may authorize, as the deployment decides. The
- * resolver owns that policy in full: it must return only accounts that are
- * live and verified, and a grant made through it is not re-checked at refresh,
- * so a deployment that withdraws an account must revoke the grant itself.
+ * resolver owns that policy in full. Its contract:
+ *
+ * - Verified email is the resolver's to check: return only accounts whose
+ *   email is verified. The engine checks only that the chosen account is live
+ *   (the mint refuses a deleted or erased one); it never checks verification.
+ * - Fresh answers: every call reflects each withdrawal committed before it.
+ *   No cache and no lagging replica. A consent asks twice, before and after
+ *   the code is minted, and a stale second answer lets a consent that was in
+ *   flight during a withdrawal keep its code.
+ * - Not asked at refresh. A deployment that withdraws an account from a login
+ *   ends the grant itself with revokeActorGrant, called after the withdrawal
+ *   has committed.
+ * - A throw fails the consent (no code). Do not turn an internal error into an
+ *   empty list: the second ask would read it as a withdrawal and refuse.
  */
 export type ActAsResolver = (loginUserId: string) => Promise<readonly ActAsTarget[]>
 
@@ -52,8 +63,10 @@ export async function resolveConsentSubject(
 
 /**
  * Thrown by the code mint when the deployment stopped granting the account
- * while the consent was in flight (issue #568). The code was deleted again;
- * transports answer it like an account the login was never granted.
+ * while the consent was in flight (issue #568). The code it minted was
+ * deleted again and nothing else was touched: the login's earlier grants on
+ * the account stay until the deployment calls revokeActorGrant. Transports
+ * answer it like an account the login was never granted.
  */
 export class ActAsWithdrawnError extends Error {
   constructor() {
