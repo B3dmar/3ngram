@@ -273,14 +273,15 @@ function logAuthorizeRejection(clientId: unknown, reason: AuthorizeFailure): voi
 
 /**
  * The one answer for an `account` this login cannot authorize: ids-free line,
- * no code. `reason` goes to the log only, so an operator can tell a hook that
- * returned a deleted account from an account that was never granted; the
- * response is the same for both.
+ * no code. `reason` goes to the log only, so an operator can tell an account
+ * that was never granted from one the hook returned although it is deleted
+ * (`account_deleted`) and from one the hook stopped returning between its two
+ * answers (`account_withdrawn`); the response is the same for all three.
  */
 function refuseAccount(
   res: Response,
   clientId: string,
-  reason: 'account_not_granted' | 'account_deleted',
+  reason: 'account_not_granted' | 'account_deleted' | 'account_withdrawn',
 ): void {
   log().info(
     { client_id_prefix: clientIdPrefix(clientId), outcome: 'access_denied', reason },
@@ -401,9 +402,10 @@ async function handleConsentPost(
     // #567): the approval is void, answered like a wrong password.
     if (error instanceof CredentialChangedError) return rerender(401, 'Invalid email or password.')
     if (error instanceof ActAsWithdrawnError) {
-      return refuseAccount(res, parsed.data.client_id, 'account_not_granted')
+      return refuseAccount(res, parsed.data.client_id, 'account_withdrawn')
     }
-    // A granted account that was deleted meanwhile mints nothing; answer it
+    // The engine's own check on the target: the mint refuses an account that
+    // is not live (deleted or erased), whatever the hook returned. Answer it
     // like any other account this login cannot authorize, not as a 500.
     if (subject.actorUserId === undefined || !(error instanceof AccountDeletedError)) throw error
     refuseAccount(res, parsed.data.client_id, 'account_deleted')

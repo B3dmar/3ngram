@@ -512,7 +512,7 @@ its row here even when its name and kind are unchanged.
 | `ActAsWithdrawnError` | class | `36f534bbe4a3` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `217a961f8250` |
+| `AuthorizeCodeGrant` | interface | `98a2d2d37265` |
 | `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
@@ -853,6 +853,7 @@ its row here even when its name and kind are unchanged.
 | `decideResolutionProposal` | function | `6b38198b213a` |
 | `decideRetentionProposal` | function | `71ab3fac3ee5` |
 | `deleteClients` | function | `334ed01d1965` |
+| `deleteOauthCode` | function | `bb97482ec1e1` |
 | `deleteOtherSessions` | function | `ece21eaa52e9` |
 | `deleteScope` | function | `d948256373ca` |
 | `deleteWindowCounter` | function | `13cc4dd10203` |
@@ -1686,7 +1687,7 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `AppOptions` | interface | `dfea1b083f73` |
-| `Extension` | interface | `e0578bc89062` |
+| `Extension` | interface | `5f4aca97d1a1` |
 | `RESOURCE_LIMITS_ENFORCED` | const | `3a196bd283fc` |
 | `createApp` | function | `b4fbf33cc40e` |
 

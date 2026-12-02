@@ -9,6 +9,7 @@
 // code, whether B exists or not.
 
 import { contentDigest, setLogDestination } from '@3ngram/config'
+import { deleteAccount } from '@3ngram/core'
 import { createUser, revokeActorGrant } from '@3ngram/core/auth'
 import type { CallToolResult } from '@modelcontextprotocol/client'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
@@ -235,17 +236,61 @@ describe('authorizing a connector for another account (issue #506)', () => {
       expect(res.status).toBe(403)
       expect(await res.json()).toEqual({ error: 'access_denied' })
       expect(await codeRows(client.client_id)).toBe(0)
-      expect(refusalLine().reason).toBe('account_not_granted')
+      expect(refusalLine().reason).toBe('account_withdrawn')
     } finally {
       duringResolve = async () => undefined
       if (!granted.includes(accountB)) granted.push(accountB)
     }
   })
 
-  it('answers a granted account that was deleted like any other refusal', async () => {
+  it('deletes only the new code when the second hook answer is no (#568)', async () => {
+    const connected = await ctx.registerClient('none')
+    const { verifier, challenge } = pkcePair()
+    const first = await approve(connected.client_id, challenge, ctx.email, accountB)
+    const code = new URL(first.headers.get('location') as string).searchParams.get('code')
+    const live = await ctx.tokenRequest({
+      grant_type: 'authorization_code',
+      code: code as string,
+      code_verifier: verifier,
+      redirect_uri: REDIRECT_URI,
+      client_id: connected.client_id,
+    })
+    expect(live.status).toBe(200)
+
+    // The hook drops the account between its two answers and nobody calls
+    // revokeActorGrant: a hook that wrongly answers no looks the same.
+    const client = await ctx.registerClient('none')
+    duringResolve = async () => {
+      duringResolve = async () => undefined
+      granted.splice(granted.indexOf(accountB), 1)
+    }
+    try {
+      const res = await approve(client.client_id, pkcePair().challenge, ctx.email, accountB)
+      expect(res.status).toBe(403)
+      expect(await codeRows(client.client_id)).toBe(0)
+      expect(refusalLine().reason).toBe('account_withdrawn')
+    } finally {
+      duringResolve = async () => undefined
+      if (!granted.includes(accountB)) granted.push(accountB)
+    }
+    // The grant the login already held on the account is not the consent's to end.
+    const refreshed = await ctx.tokenRequest({
+      grant_type: 'refresh_token',
+      refresh_token: live.json.refresh_token as string,
+      client_id: connected.client_id,
+    })
+    expect(refreshed.status).toBe(200)
+  })
+
+  // The engine's own check on the target (#568): the hook still returns the
+  // account, and the mint refuses it because it is not live.
+  it.each([
+    ['deleted', (id: string) => ownerPool.query('DELETE FROM users WHERE id = $1', [id])],
+    ['erased', (id: string) => deleteAccount(id, { now: new Date() })],
+  ])('mints nothing for a granted account that was %s', async (_how, remove) => {
     const gone = (await createUser(`act-as-gone-${crypto.randomUUID()}@test.local`, PASSWORD)).id
     granted.push(gone)
-    await ownerPool.query('DELETE FROM users WHERE id = $1', [gone])
+    await remove(gone)
     const client = await ctx.registerClient('none')
     const res = await approve(client.client_id, pkcePair().challenge, ctx.email, gone)
     expect(res.status).toBe(403)
