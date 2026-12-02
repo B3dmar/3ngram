@@ -26,9 +26,12 @@ export interface ActAsTarget {
  *   flight during a withdrawal keep its code.
  * - Not asked at refresh. A deployment that withdraws an account from a login
  *   ends the grant itself with revokeActorGrant, called after the withdrawal
- *   has committed.
- * - A throw fails the consent (no code). Do not turn an internal error into an
- *   empty list: the second ask would read it as a withdrawal and refuse.
+ *   has committed and retried until it succeeds (it is idempotent): nothing
+ *   else ends that grant.
+ * - A throw fails the consent: no code reaches the client (one minted before
+ *   a throwing second ask stays undelivered until it expires). Do not turn an
+ *   internal error into an empty list: the second ask would read it as a
+ *   withdrawal and refuse.
  */
 export type ActAsResolver = (loginUserId: string) => Promise<readonly ActAsTarget[]>
 

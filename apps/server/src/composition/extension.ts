@@ -59,17 +59,19 @@ export interface Extension {
    *
    * Contract (issue #568):
    * - The hook returns only accounts whose email is verified. The engine
-   *   checks that the chosen account is live (a deleted or erased one gets
-   *   the same refusal and no code) and nothing else about it.
+   *   checks that the chosen account is live (another account that is
+   *   deleted or erased gets the same refusal and no code) and nothing else
+   *   about it.
    * - Every answer reflects each withdrawal committed before the call: no
    *   cache, no lagging replica. The consent asks twice, before and after the
    *   code is minted; a second answer without the account deletes that code.
    * - The engine does not ask again at refresh. When the deployment withdraws
    *   an account from a login it calls `revokeActorGrant(account, login)`
    *   from `@3ngram/core/auth` after the withdrawal has committed, not inside
-   *   its transaction. That ends the login's grants on the account and no
-   *   others.
-   * - On an internal error, throw. An empty list reads as a withdrawal.
+   *   its transaction, and retries it until it succeeds: nothing else ends
+   *   that grant. It ends the login's grants on the account and no others.
+   * - On an internal error, throw: no code reaches the client. An empty
+   *   list reads as a withdrawal.
    */
   resolveActAs?: ActAsResolver
   /** Attach hosted-only routes/handlers to the server at the composition root. */

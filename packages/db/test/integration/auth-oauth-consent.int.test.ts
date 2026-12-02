@@ -578,6 +578,8 @@ describe('the acting login travels with the grant (issue #506)', () => {
 
     // Another account cannot delete it: the row is not its own.
     await deleteOauthCode(userA, dropped)
+    const still = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE code_hash = $1', [dropped])
+    expect(still.rowCount).toBe(1)
     await deleteOauthCode(userB, dropped)
     await deleteOauthCode(userB, dropped) // already gone: no error
 

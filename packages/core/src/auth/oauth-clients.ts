@@ -355,6 +355,9 @@ export async function touchClientLastUsed(clientId: string): Promise<void> {
  *   already missed. In the other order a fresh consent reopens the grant.
  * - It authorizes nothing itself: the caller decides who may withdraw whom.
  *   Both ids are uuids (anything else throws) and are compared lower-cased.
+ * - Make the call durable: retry it until it succeeds (an outbox, a job). A
+ *   call lost after the withdrawal committed leaves a grant that refreshes
+ *   indefinitely, because nothing else ends it.
  * - Idempotent. The result is true when an unrevoked token was revoked. Do not
  *   branch on false: pending codes are deleted either way.
  */
