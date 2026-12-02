@@ -149,6 +149,7 @@ export {
   AccountDeletedError,
   CredentialChangedError,
   getLiveAccountId,
+  LoginDisabledError,
 } from './credential-guard.js'
 // --- full-account data export (GDPR portability) — appended block ---
 export {
@@ -225,6 +226,8 @@ export {
 } from './judgment-policy.js'
 // --- llm_usage cost tracking — RLS-scoped, withTenant() ---
 export { insertLlmUsage, type LlmUsageWrite } from './llm-usage.js'
+// --- direct sign-in switch for one account (issue #529) ---
+export { disableLogin, enableLogin } from './login-disabled.js'
 export {
   ActiveMemoryNotFoundError,
   type ArchiveOutcome,

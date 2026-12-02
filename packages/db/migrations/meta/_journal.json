@@ -365,6 +365,13 @@
       "when": 1796209200000,
       "tag": "0051_reset_revokes_actor_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1796229154269,
+      "tag": "0052_login_disabled_at",
+      "breakpoints": true
     }
   ]
 }

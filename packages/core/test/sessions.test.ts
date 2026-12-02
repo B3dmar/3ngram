@@ -21,7 +21,13 @@ const insertSession = vi.fn(
 const resolveSession = vi.fn(
   async (_tokenHash: string): Promise<ResolvedSession | undefined> => undefined,
 )
-vi.mock('@3ngram/db', () => ({ getUserByEmail, insertSession, resolveSession }))
+class LoginDisabledError extends Error {}
+vi.mock('@3ngram/db', () => ({
+  getUserByEmail,
+  insertSession,
+  LoginDisabledError,
+  resolveSession,
+}))
 
 const { EmailNotVerifiedError, login, verifyCredentials } = await import('../src/auth/sessions.js')
 
@@ -32,6 +38,7 @@ beforeEach(async () => {
     email: 'user@test.local',
     emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
     passwordHash: await hashPassword(PASSWORD),
+    loginDisabledAt: null,
   }
 })
 
@@ -44,6 +51,14 @@ describe('verifyCredentials', () => {
   it('returns undefined for a wrong password (typed failure, no session)', async () => {
     await expect(verifyCredentials('user@test.local', 'wrong-password')).resolves.toBeUndefined()
     expect(insertSession).not.toHaveBeenCalled()
+  })
+
+  it('answers a disabled login like a wrong password, verified or not (issue #529)', async () => {
+    if (storedUser) storedUser.loginDisabledAt = new Date()
+    await expect(verifyCredentials('user@test.local', PASSWORD)).resolves.toBeUndefined()
+    if (storedUser) storedUser.emailVerifiedAt = null
+    await expect(verifyCredentials('user@test.local', PASSWORD)).resolves.toBeUndefined()
+    await expect(login('user@test.local', PASSWORD, 1)).resolves.toBeUndefined()
   })
 
   it('throws EmailNotVerifiedError for correct credentials on an unverified account', async () => {
@@ -73,6 +88,11 @@ describe('login reuses the shared verify step', () => {
     expect(typeof grant?.token).toBe('string')
     expect(insertSession).toHaveBeenCalledTimes(1)
     expect(insertSession).toHaveBeenCalledWith(USER_ID, expect.any(String), expect.any(Date))
+  })
+
+  it('answers a disable that lands before the session insert like a wrong password (issue #529)', async () => {
+    insertSession.mockRejectedValueOnce(new LoginDisabledError())
+    await expect(login('user@test.local', PASSWORD, 1)).resolves.toBeUndefined()
   })
 
   it('returns undefined and mints NO session on a wrong password', async () => {

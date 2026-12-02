@@ -18,10 +18,10 @@
 // Only the SHA-256 hash of the token ever reaches this layer (hard rule 6;
 // mirrors the oauth_codes code_hash pattern) — core mints and hashes the
 // plaintext, which is never persisted.
-import { sql } from 'drizzle-orm'
+import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
 import { guardCredentialIssuance } from './credential-guard.js'
-import { passwordResetTokens } from './schema/identity.js'
+import { passwordResetTokens, users } from './schema/identity.js'
 
 /** Insert shape: core supplies the pre-hashed token and its absolute expiry. */
 export interface NewPasswordResetToken {
@@ -34,16 +34,27 @@ export interface NewPasswordResetToken {
  * withTenant(userId): the row is a user-owned write, so the
  * password_reset_tokens RLS WITH CHECK enforces user_id == app.user_id. Only the
  * SHA-256 hash of the token is stored (the plaintext never touches the DB).
+ *
+ * Returns false, storing nothing, when direct sign-in is disabled for the
+ * account (issue #529): the caller answers as for an unknown email. The flag
+ * is read under the account-lifecycle lock disableLogin takes, so a token is
+ * either stored before the disable (which then burns it) or not at all.
  */
 export async function insertPasswordResetToken(
   userId: string,
   token: NewPasswordResetToken,
-): Promise<void> {
-  await withTenant(userId, async (tx) => {
+): Promise<boolean> {
+  return withTenant(userId, async (tx) => {
     // Refuse to mint a reset token (a future password-set credential) on a
     // tombstoned account (resurrection race).
     await guardCredentialIssuance(tx, userId)
+    const disabled = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, userId), isNotNull(users.loginDisabledAt)))
+    if (disabled.length > 0) return false
     await tx.insert(passwordResetTokens).values({ ...token, userId })
+    return true
   })
 }
 

@@ -49,6 +49,9 @@ export const users = pgTable('users', {
   email: text('email').notNull().unique(),
   emailVerifiedAt: timestamp('email_verified_at', { withTimezone: true }),
   passwordHash: text('password_hash').notNull(),
+  // Issue #529: when set, the account's own email and password are refused
+  // (sign-in, reset request, OAuth consent). NULL allows sign-in.
+  loginDisabledAt: timestamp('login_disabled_at', { withTimezone: true }),
   createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
 })

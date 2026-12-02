@@ -33,6 +33,19 @@ export class AccountDeletedError extends Error {
 }
 
 /**
+ * Thrown when a session is asked for on an account whose direct sign-in is
+ * disabled (issue #529): the flag was set after the caller's own check, or the
+ * caller (email verification) has none. Transports answer it like the failed
+ * credential it stands for, never as a distinct outcome.
+ */
+export class LoginDisabledError extends Error {
+  constructor() {
+    super('login_disabled')
+    this.name = 'LoginDisabledError'
+  }
+}
+
+/**
  * Thrown when the password a login was authenticated with is no longer its
  * current one by the time a credential is minted for it: a reset or change
  * committed in between (issue #567). Transports answer it like a wrong password.

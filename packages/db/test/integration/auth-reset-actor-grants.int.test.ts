@@ -13,7 +13,8 @@ import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js
 import { insertOauthTokenPair } from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
 import { closeDb } from '../../src/client.js'
-import { CredentialChangedError } from '../../src/credential-guard.js'
+import { CredentialChangedError, LoginDisabledError } from '../../src/credential-guard.js'
+import { disableLogin, enableLogin } from '../../src/login-disabled.js'
 import {
   assertPending,
   holdOpen,
@@ -234,6 +235,32 @@ describe('password reset and grants made for other accounts (issue #567)', () =>
     await insertOauthCode(actor, codeRow(), current)
     const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
     expect(left.rowCount).toBe(1)
+  })
+
+  it('mints no code for a login disabled since its password check (issue #529)', async () => {
+    const verified = { userId: actor, passwordHash: await passwordHash(actor) }
+    await disableLogin(actor)
+    try {
+      // For another account and for its own: the disabled credential approves neither.
+      await expect(insertOauthCode(tenant, codeRow(actor), verified)).rejects.toBeInstanceOf(
+        LoginDisabledError,
+      )
+      await expect(insertOauthCode(actor, codeRow(), verified)).rejects.toBeInstanceOf(
+        LoginDisabledError,
+      )
+      // A code another login approves for the disabled account is unaffected.
+      const other = { userId: tenant, passwordHash: await passwordHash(tenant) }
+      await insertOauthCode(actor, codeRow(tenant), other)
+    } finally {
+      await enableLogin(actor)
+      await ownerPool.query("DELETE FROM audit_log WHERE user_id = $1 AND action LIKE 'login.%'", [
+        actor,
+      ])
+    }
+    const left = await ownerPool.query('SELECT user_id FROM oauth_codes WHERE client_id = $1', [
+      client,
+    ])
+    expect(left.rows).toEqual([{ user_id: actor }])
   })
 
   it('refuses a consent that verified the old password while the reset was running', async () => {
