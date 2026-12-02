@@ -27,14 +27,18 @@ const outsiderEmail = `act-as-outsider-${crypto.randomUUID()}@test.local`
 const limitsResolvedFor: string[] = []
 /** What the deployment's policy grants login A; nobody else is granted anything. */
 const granted: string[] = []
+/** Runs inside the hook: after the credential check, before the code is minted. */
+let duringResolve: () => Promise<unknown> = async () => undefined
 
 beforeAll(async () => {
   ;({ ctx, teardown } = await setupConformance({
     extension: {
       capabilities: [],
       register() {},
-      resolveActAs: async (login) =>
-        login === loginA ? granted.map((tenantId) => ({ tenantId, label: 'Account' })) : [],
+      resolveActAs: async (login) => {
+        await duringResolve()
+        return login === loginA ? granted.map((tenantId) => ({ tenantId, label: 'Account' })) : []
+      },
       resolveLimits: async (userId) => {
         limitsResolvedFor.push(userId)
         return {}
@@ -173,6 +177,28 @@ describe('authorizing a connector for another account (issue #506)', () => {
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: 'access_denied' })
     expect(await codeRows(client.client_id)).toBe(0)
+  })
+
+  it('mints nothing when the password changes after it was checked (issue #567)', async () => {
+    const client = await ctx.registerClient('none')
+    const before = await ownerPool.query<{ password_hash: string }>(
+      'SELECT password_hash FROM users WHERE id = $1',
+      [loginA],
+    )
+    // A reset or change commits between the credential check and the mint.
+    duringResolve = () =>
+      ownerPool.query("UPDATE users SET password_hash = 'moved' WHERE id = $1", [loginA])
+    try {
+      const res = await approve(client.client_id, pkcePair().challenge, ctx.email, accountB)
+      expect(res.status).toBe(401)
+      expect(await codeRows(client.client_id)).toBe(0)
+    } finally {
+      duringResolve = async () => undefined
+      await ownerPool.query('UPDATE users SET password_hash = $1 WHERE id = $2', [
+        before.rows[0]?.password_hash,
+        loginA,
+      ])
+    }
   })
 
   it('checks the credentials before the account, so a wrong password learns nothing', async () => {

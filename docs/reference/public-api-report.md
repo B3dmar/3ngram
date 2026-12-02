@@ -511,7 +511,7 @@ its row here even when its name and kind are unchanged.
 | `ActAsTarget` | interface | `7726a0acd817` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `e06f5f3d6319` |
+| `AuthorizeCodeGrant` | interface | `80927c58a6c8` |
 | `AuthorizedClientView` | interface | `3add6242e156` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
@@ -527,6 +527,7 @@ its row here even when its name and kind are unchanged.
 | `ClientMetadataResolverOptions` | interface | `a5b87b36a156` |
 | `ClientResolutionFailure` | type | `ab086c4f2c9a` |
 | `ConsentSubject` | interface | `67ffe81ad50c` |
+| `CredentialChangedError` | class | `14cfbf55ae64` |
 | `DuplicateEmailError` | class | `4f7a078f9631` |
 | `EmailNotVerifiedError` | class | `22e95361ca06` |
 | `InvalidCurrentPasswordError` | class | `87d067f43e26` |
@@ -556,6 +557,7 @@ its row here even when its name and kind are unchanged.
 | `SessionGrant` | interface | `20d3fa63d5b2` |
 | `SignAccessTokenParams` | interface | `5918aa31e118` |
 | `VerifiedAccessToken` | interface | `930e292f3be0` |
+| `VerifiedLogin` | interface | `17fc82c32761` |
 | `VerifiedTokenInfo` | interface | `ff43521f1679` |
 | `VerifyFailure` | type | `cc954976ac02` |
 | `VerifyResult` | type | `436fcddd49be` |
@@ -608,6 +610,7 @@ its row here even when its name and kind are unchanged.
 | `verifyCredentials` | function | `59ef08ab01c8` |
 | `verifyCurrentPasswordHash` | function | `85beb501a326` |
 | `verifyEmail` | function | `ac0dc0ba703f` |
+| `verifyLogin` | function | `33368813a2d6` |
 | `verifyPassword` | function | `ff7837e2e5df` |
 
 ## `@3ngram/db` 0.19.0
@@ -662,6 +665,7 @@ its row here even when its name and kind are unchanged.
 | `ConflictPair` | interface | `4738af51ed62` |
 | `ConflictPairsOptions` | interface | `5732feddd5bd` |
 | `ConsumedOauthCode` | interface | `0a34533f0664` |
+| `CredentialChangedError` | class | `14cfbf55ae64` |
 | `DEFAULT_FUSION_WEIGHTS` | const | `729d1df4de70` |
 | `DEFAULT_RECENCY_HALF_LIFE_DAYS` | const | `f8e82bdcf21b` |
 | `DEFAULT_RUNTIME_ROLE` | const | `a203c74e9dec` |
@@ -802,6 +806,7 @@ its row here even when its name and kind are unchanged.
 | `UserDataExport` | interface | `fa7b25dcf613` |
 | `UserIdentityRow` | interface | `73012f115901` |
 | `UserRow` | interface | `0d5553e9b368` |
+| `VerifiedLogin` | interface | `17fc82c32761` |
 | `WriteScopePolicyRow` | interface | `982129ab2c36` |
 | `WrittenCommitment` | interface | `537a8a5e4203` |
 | `WrittenMemory` | interface | `bec591e2c3d0` |
@@ -892,7 +897,7 @@ its row here even when its name and kind are unchanged.
 | `insertImportedFact` | function | `eba63a98444e` |
 | `insertLlmUsage` | function | `343a613f2a45` |
 | `insertMemoryWithEvent` | function | `3f4a50bb32bc` |
-| `insertOauthCode` | function | `63b6527c8df1` |
+| `insertOauthCode` | function | `1495a8041bfb` |
 | `insertOauthTokenPair` | function | `05a35e6c83cb` |
 | `insertPasswordResetToken` | function | `97640b502405` |
 | `insertProposals` | function | `d9da67f8e0da` |

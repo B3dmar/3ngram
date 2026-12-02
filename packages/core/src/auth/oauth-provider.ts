@@ -30,6 +30,7 @@ import {
   type NewOauthToken,
   resolveOauthToken,
   rotateOauthRefreshToken,
+  type VerifiedLogin,
 } from '@3ngram/db'
 import { hasForbiddenUriCharacter } from '@3ngram/schema'
 import { type LimitsResolver, resolveResourceLimits } from '../budget/index.js'
@@ -99,6 +100,12 @@ export interface AuthorizeCodeGrant {
    * Only resolveConsentSubject produces one; omit for a login's own grant.
    */
   actorUserId?: string | undefined
+  /**
+   * The login the consent authenticated and the password hash it verified.
+   * When given, the code is minted only if that is still the login's hash
+   * (issue #567); a reset or change in between throws CredentialChangedError.
+   */
+  login?: VerifiedLogin | undefined
   codeChallenge: string
   redirectUri: string
   /**
@@ -399,7 +406,7 @@ export function createOAuthServerProvider(
         params.scopes !== undefined && params.scopes.length > 0
           ? params.scopes.join(' ')
           : DEFAULT_SCOPE
-      await insertOauthCode(params.userId, {
+      const row = {
         codeHash: sha256Hex(code),
         clientId: client.client_id,
         redirectUri: params.redirectUri,
@@ -408,7 +415,8 @@ export function createOAuthServerProvider(
         scope,
         expiresAt: new Date(Date.now() + CODE_TTL_MS),
         actorUserId: params.actorUserId,
-      })
+      }
+      await insertOauthCode(params.userId, row, params.login)
       res.redirect(
         302,
         buildAuthorizationResponseUrl(params.redirectUri, config.issuer, {

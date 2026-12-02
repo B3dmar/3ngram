@@ -13,10 +13,12 @@
 // Never log the token, its hash, the password, or the email (hard rule 6).
 import { createHash, randomBytes } from 'node:crypto'
 import {
+  CredentialChangedError,
   getUserByEmail,
   insertSession,
   resolveSession,
   rotatePasswordAndRevokeOthers,
+  type VerifiedLogin,
 } from '@3ngram/db'
 import { hashPassword, verifyPassword } from './password.js'
 import { InvalidCurrentPasswordError, verifyCurrentPasswordHash } from './users.js'
@@ -54,6 +56,9 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
+export type { VerifiedLogin }
+export { CredentialChangedError }
+
 /**
  * Verify a credential pair WITHOUT minting a session. Returns the authenticated
  * subject's user id, or undefined for BOTH a wrong password and an unknown email
@@ -72,11 +77,24 @@ export async function verifyCredentials(
   email: string,
   password: string,
 ): Promise<string | undefined> {
+  return (await verifyLogin(email, password))?.userId
+}
+
+/**
+ * verifyCredentials, also returning the password hash that was verified. The
+ * OAuth consent passes it on to the code insert, which refuses when the login's
+ * hash has moved since (a reset or change committed in between, issue #567).
+ * The hash stays in memory on that one path: never log or return it (rule 6).
+ */
+export async function verifyLogin(
+  email: string,
+  password: string,
+): Promise<VerifiedLogin | undefined> {
   const user = await getUserByEmail(email)
   const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, password)
   if (!user || !ok) return undefined
   if (user.emailVerifiedAt === null) throw new EmailNotVerifiedError()
-  return user.id
+  return { userId: user.id, passwordHash: user.passwordHash }
 }
 
 /**

@@ -17,10 +17,10 @@
 //
 // Only the SHA-256 hash of the code ever reaches this layer (hard rule 6;
 // mirrors the oauth_tokens token_hash pattern) — core mints and hashes.
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
-import { guardCredentialIssuance } from './credential-guard.js'
-import { oauthCodes } from './schema/identity.js'
+import { CredentialChangedError, guardCredentialIssuance } from './credential-guard.js'
+import { oauthCodes, users } from './schema/identity.js'
 
 /** Insert shape: core supplies the pre-hashed code and the ≤60s expiry. */
 export interface NewOauthCode {
@@ -51,12 +51,39 @@ export interface ConsumedOauthCode {
   scope: string
 }
 
-/** Persist a PKCE-bound single-use code for an already-authenticated user. */
-export async function insertOauthCode(userId: string, code: NewOauthCode): Promise<void> {
+/** The login a consent POST authenticated, and the password hash it verified. */
+export interface VerifiedLogin {
+  userId: string
+  passwordHash: string
+}
+
+/**
+ * Persist a PKCE-bound single-use code for an already-authenticated user.
+ *
+ * `login` ties the code to the password it was approved with (issue #567): the
+ * login's users row is read FOR SHARE and must still hold that hash, else
+ * {@link CredentialChangedError}. A password reset writes that row before it
+ * deletes the login's codes, so it either waits for this insert and deletes the
+ * code, or has committed and this refuses. A consent that verified the old
+ * password therefore cannot mint after the reset. Never log the hash (rule 6).
+ */
+export async function insertOauthCode(
+  userId: string,
+  code: NewOauthCode,
+  login?: VerifiedLogin,
+): Promise<void> {
   await withTenant(userId, async (tx) => {
     // Refuse to mint an exchangeable code on a tombstoned account (the exchange
     // itself is also guarded, but minting nothing closes the window earlier).
     await guardCredentialIssuance(tx, userId)
+    if (login !== undefined) {
+      const [current] = await tx
+        .select({ passwordHash: users.passwordHash })
+        .from(users)
+        .where(eq(users.id, login.userId))
+        .for('share')
+      if (current?.passwordHash !== login.passwordHash) throw new CredentialChangedError()
+    }
     await tx.insert(oauthCodes).values({ ...code, userId })
   })
 }

@@ -34,6 +34,7 @@ import {
   type ActAsResolver,
   type ClientMetadataResolver,
   type ClientResolutionFailure,
+  CredentialChangedError,
   createOAuthServerProvider,
   EmailNotVerifiedError,
   MEMORY_READ_SCOPE,
@@ -42,7 +43,8 @@ import {
   resolveConsentSubject,
   resolveOAuthClient,
   resolveRegisteredRedirectUri,
-  verifyCredentials,
+  type VerifiedLogin,
+  verifyLogin,
 } from '@3ngram/core/auth'
 import {
   type AuthorizeRequest,
@@ -344,42 +346,24 @@ async function handleConsentPost(
     return
   }
   // Consent only needs to confirm identity, not establish a session — calling
-  // verifyCredentials (not login) avoids leaving an orphan sessions row whose
+  // verifyLogin (not login) avoids leaving an orphan sessions row whose
   // plaintext token would be discarded.
-  let userId: string | undefined
+  const rerender = (status: number, error: string): void => {
+    const csrfToken = issueCsrfToken(req, res)
+    res
+      .status(status)
+      .type('html')
+      .send(renderConsentPage({ ...target, params: parsed.data, csrfToken, error }))
+  }
+  let login: VerifiedLogin | undefined
   try {
-    userId = await verifyCredentials(parsed.data.email, parsed.data.password)
+    login = await verifyLogin(parsed.data.email, parsed.data.password)
   } catch (error) {
     if (!(error instanceof EmailNotVerifiedError)) throw error
-    const csrfToken = issueCsrfToken(req, res)
-    res
-      .status(403)
-      .type('html')
-      .send(
-        renderConsentPage({
-          ...target,
-          params: parsed.data,
-          csrfToken,
-          error: 'Verify your email before connecting a client.',
-        }),
-      )
-    return
+    return rerender(403, 'Verify your email before connecting a client.')
   }
-  if (userId === undefined) {
-    const csrfToken = issueCsrfToken(req, res)
-    res
-      .status(401)
-      .type('html')
-      .send(
-        renderConsentPage({
-          ...target,
-          params: parsed.data,
-          csrfToken,
-          error: 'Invalid email or password.',
-        }),
-      )
-    return
-  }
+  if (login === undefined) return rerender(401, 'Invalid email or password.')
+  const userId = login.userId
   // Issue #506: the requested account is re-resolved for the login that just
   // authenticated. No resolver, an account it does not grant and an unknown id
   // all get this one refusal, and no code.
@@ -387,6 +371,7 @@ async function handleConsentPost(
   if (subject === undefined) return refuseAccount(res, parsed.data.client_id)
   const grant = {
     ...subject,
+    login,
     codeChallenge: parsed.data.code_challenge,
     redirectUri: target.redirectUri,
     redirectUriSupplied: target.redirectUriSupplied,
@@ -396,6 +381,9 @@ async function handleConsentPost(
   try {
     await createOAuthServerProvider(config).authorize(target.client, grant, res)
   } catch (error) {
+    // The password was reset or changed after it was verified above (issue
+    // #567): the approval is void, answered like a wrong password.
+    if (error instanceof CredentialChangedError) return rerender(401, 'Invalid email or password.')
     // A granted account that was deleted meanwhile mints nothing; answer it
     // like any other account this login cannot authorize, not as a 500.
     if (subject.actorUserId === undefined || !(error instanceof AccountDeletedError)) throw error
