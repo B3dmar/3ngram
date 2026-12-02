@@ -41,9 +41,8 @@ export class EmailNotVerifiedError extends Error {
 
 /**
  * A freshly minted session — the plaintext token plus its absolute expiry.
- * `userId` identifies the authenticated subject: the OAuth consent flow
- * authenticates via login() and needs the subject to bind the
- * authorization code without a second resolve round-trip.
+ * `userId` identifies the authenticated subject, so a caller can bind what
+ * it does next to that account without a second resolve round-trip.
  */
 export interface SessionGrant {
   userId: string
@@ -102,7 +101,7 @@ export async function verifyLogin(
 /**
  * Authenticate a credential pair and mint a session. Returns undefined for
  * BOTH a wrong password and an unknown email — the caller maps either to a
- * uniform 401 (no user enumeration); verifyCredentials() owns the timing-safe
+ * uniform 401 (no user enumeration); verifyLogin() owns the timing-safe
  * verify step.
  *
  * `ttlHours` is supplied by the transport (it owns the env contract via

@@ -74,8 +74,10 @@ export interface VerifiedLogin {
  * code, or has committed and this refuses. A consent that verified the old
  * password therefore cannot mint after the reset. Never log the hash (rule 6).
  * The subject's users row is read FOR SHARE as well, so a reset of the subject
- * is ordered against the mint in the same way. `login` is optional here for
- * tests only; core's AuthorizeCodeGrant requires it.
+ * is ordered against the mint too: it waits and deletes the code, or has
+ * committed, and then the mint goes ahead as one made after that reset (only
+ * the login's own hash is compared). `login` is optional here for tests only;
+ * core's AuthorizeCodeGrant requires it.
  */
 export async function insertOauthCode(
   userId: string,

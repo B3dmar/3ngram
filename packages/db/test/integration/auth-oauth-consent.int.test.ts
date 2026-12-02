@@ -514,8 +514,11 @@ describe('the acting login travels with the grant (issue #506)', () => {
     const client = await seedClient('subject-lock-client')
     extraClientIds.push(client)
     // Stands in for the subject's password reset, which writes this row first.
+    // FOR NO KEY UPDATE is the lock that UPDATE of password_hash takes: unlike
+    // FOR UPDATE it does not conflict with the insert's foreign-key KEY SHARE,
+    // so only the mint's own FOR SHARE makes it wait.
     const holder = holdOpen(userB, (tx) =>
-      tx.execute(sql`SELECT 1 FROM users WHERE id = ${userB} FOR UPDATE`),
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${userB} FOR NO KEY UPDATE`),
     )
     await holder.ready
     const minting = track(seedCode(userB, client, userA))
@@ -525,36 +528,38 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect((await consumeOauthCode(await minting))?.userId).toBe(userB)
   })
 
-  it('queues erasure behind disconnect on code rows in id order (#574)', async () => {
+  it('locks code rows lowest id first in disconnect and erasure (#574)', async () => {
     const owner = await seedUser(`oauth-codes-${randomUUID()}@test.local`)
     const client = await seedClient('code-order-client')
     extraClientIds.push(client)
-    await seedCode(owner, client)
-    await seedCode(owner, client)
-    const highest = (
-      await ownerPool.query<{ id: string }>(
-        'SELECT id FROM oauth_codes WHERE user_id = $1 ORDER BY id DESC LIMIT 1',
-        [owner],
-      )
-    ).rows[0]
-    if (!highest) throw new Error('expected seeded oauth_codes rows')
-    const holder = holdOpen(owner, (tx) =>
-      tx.execute(sql`SELECT 1 FROM oauth_codes WHERE id = ${highest.id} FOR UPDATE`),
+    const low = await seedCode(owner, client)
+    const high = await seedCode(owner, client)
+    const ids = await ownerPool.query<{ id: string }>(
+      'SELECT id FROM oauth_codes WHERE code_hash = ANY($1) ORDER BY id',
+      [[low, high]],
     )
-    await holder.ready
-    // Disconnect locks the lower code id and parks on the highest.
-    const disconnecting = track(revokeClientForUser(owner, client))
-    const [disconnectPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
-    expect(disconnectPid).toBeDefined()
-    // Erasure queues behind it on the lowest code id instead of locking the
-    // highest first.
-    const erasing = track(withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())))
-    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: disconnectPid })
-    await assertPending(disconnecting, 'disconnect waiting on highest code id')
-    await assertPending(erasing, 'erasure queued behind disconnect on lower code id')
-    await holder.commit()
-    expect(await disconnecting).toBe(0)
-    expect((await erasing)?.alreadyErased).toBe(false)
+    const [lowId, highId] = ids.rows.map((row) => row.id)
+    /** Rewrite the low row so a table scan meets the high id first. */
+    const lowLast = () =>
+      ownerPool.query('UPDATE oauth_codes SET scope = scope WHERE id = $1', [lowId])
+    /** While the lowest id is held, the writer must hold no other code row. */
+    const waitsHoldingNothing = async (write: () => Promise<unknown>) => {
+      await lowLast()
+      const holder = holdOpen(owner, (tx) =>
+        tx.execute(sql`SELECT 1 FROM oauth_codes WHERE id = ${lowId} FOR UPDATE`),
+      )
+      await holder.ready
+      const writing = track(write())
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+      // Scan order would have locked the high id before parking on the low one.
+      await ownerPool.query('SELECT 1 FROM oauth_codes WHERE id = $1 FOR UPDATE NOWAIT', [highId])
+      await holder.commit()
+      return writing
+    }
+    expect(await waitsHoldingNothing(() => revokeClientForUser(owner, client))).toBe(0)
+    await waitsHoldingNothing(() =>
+      withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())),
+    )
     const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE user_id = $1', [owner])
     expect(left.rowCount).toBe(0)
   })
