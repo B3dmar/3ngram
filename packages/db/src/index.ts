@@ -63,6 +63,7 @@ export {
   consumeOauthCode,
   insertOauthCode,
   type NewOauthCode,
+  type VerifiedLogin,
 } from './auth-oauth-codes.js'
 // --- auth (OAuth resource server) — appended block;
 // issuance + one-time refresh rotation over the same table ---
@@ -142,7 +143,11 @@ export {
   type WrittenCommitment,
 } from './commitments.js'
 // --- credential-resurrection guard ---
-export { AccountDeletedError, getLiveAccountId } from './credential-guard.js'
+export {
+  AccountDeletedError,
+  CredentialChangedError,
+  getLiveAccountId,
+} from './credential-guard.js'
 // --- full-account data export (GDPR portability) — appended block ---
 export {
   type ExportAccountRow,

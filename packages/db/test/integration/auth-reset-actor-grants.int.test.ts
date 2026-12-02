@@ -13,7 +13,15 @@ import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js
 import { insertOauthTokenPair } from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
 import { closeDb } from '../../src/client.js'
-import { assertPending, holdOpen, releaseHeld, track } from './concurrency.js'
+import { CredentialChangedError } from '../../src/credential-guard.js'
+import {
+  assertPending,
+  holdOpen,
+  ROW_LOCK,
+  releaseHeld,
+  track,
+  waitForLockWait,
+} from './concurrency.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
 
 let actor: string
@@ -30,20 +38,51 @@ const token = (kind: 'access' | 'refresh') => ({
   expiresAt: hour(),
 })
 
+const codeRow = (by?: string) => ({
+  codeHash: `code-${randomUUID()}`,
+  clientId: client,
+  redirectUri: 'https://reset.example.com/callback',
+  redirectUriSupplied: true,
+  codeChallenge: 'challenge',
+  scope: 'memory:read',
+  expiresAt: hour(),
+  ...(by === undefined ? {} : { actorUserId: by }),
+})
+
 /** A pending code for `userId`, minted by `by` when that is another login. */
 async function code(userId: string, by?: string): Promise<string> {
-  const codeHash = `code-${randomUUID()}`
-  await insertOauthCode(userId, {
-    codeHash,
-    clientId: client,
-    redirectUri: 'https://reset.example.com/callback',
-    redirectUriSupplied: true,
-    codeChallenge: 'challenge',
-    scope: 'memory:read',
-    expiresAt: hour(),
-    ...(by === undefined ? {} : { actorUserId: by }),
-  })
-  return codeHash
+  const row = codeRow(by)
+  await insertOauthCode(userId, row)
+  return row.codeHash
+}
+
+async function passwordHash(userId: string): Promise<string> {
+  const rows = await ownerPool.query<{ password_hash: string }>(
+    'SELECT password_hash FROM users WHERE id = $1',
+    [userId],
+  )
+  return rows.rows[0]?.password_hash as string
+}
+
+/**
+ * Run the REAL reset for `userId` and park it at its token lock: by then it has
+ * written the users row and holds it. Returns the reset and its backend pid.
+ */
+async function parkedReset(userId: string) {
+  await grant(userId)
+  const highest = await ownerPool.query<{ id: string }>(
+    'SELECT id FROM oauth_tokens WHERE user_id = $1 AND revoked_at IS NULL ORDER BY id DESC LIMIT 1',
+    [userId],
+  )
+  const id = highest.rows[0]?.id as string
+  const holder = holdOpen(userId, (tx) =>
+    tx.execute(sql`SELECT 1 FROM oauth_tokens WHERE id = ${id} FOR UPDATE`),
+  )
+  await holder.ready
+  const resetting = track(reset(userId))
+  const [pid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+  if (pid === undefined) throw new Error('reset did not park on the held token row')
+  return { holder, resetting, pid }
 }
 
 /** Consume a code and exchange it for a pair on `userId`. */
@@ -139,38 +178,74 @@ describe('password reset and grants made for other accounts (issue #567)', () =>
     expect((await consumeOauthCode(untouched))?.userId).toBe(tenant)
   })
 
-  it('orders an exchange behind a reset that has already written the actor row', async () => {
+  for (const [label, subject, by] of [
+    ['a grant made as actor', () => tenant, () => actor],
+    ["the login's own grant", () => actor, () => undefined],
+  ] as const) {
+    it(`refuses ${label} whose exchange waited behind the reset`, async () => {
+      const pending = await code(subject(), by())
+      await consumeOauthCode(pending)
+      const parked = await parkedReset(actor)
+      const exchanging = track(
+        insertOauthTokenPair(subject(), token('access'), token('refresh'), undefined, pending),
+      )
+      // The exchange stops on the users row the reset has written.
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: parked.pid })
+      await assertPending(exchanging, 'exchange waits for the reset to commit')
+      await parked.holder.commit()
+      expect(await parked.resetting).toBe(actor)
+      expect(await exchanging).toBeUndefined()
+      expect(await liveActors(subject())).toEqual([])
+    })
+  }
+
+  it('revokes a pair whose exchange was in flight when the reset started', async () => {
     const pending = await code(tenant, actor)
     await consumeOauthCode(pending)
-    // The reset's first write is the login's users row; hold that write open.
-    const resetting = holdOpen(actor, (tx) =>
-      tx.execute(sql`UPDATE users SET password_hash = password_hash WHERE id = ${actor}`),
+    // Park the exchange at its insert: it already holds the actor's users row.
+    const holder = holdOpen(tenant, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_clients WHERE client_id = ${client} FOR UPDATE`),
     )
-    await resetting.ready
+    await holder.ready
     const exchanging = track(
       insertOauthTokenPair(tenant, token('access'), token('refresh'), undefined, pending),
     )
-    await assertPending(exchanging, 'exchange waits for the reset to finish')
-    // The rest of the reset: the code is gone by the time it commits.
-    await ownerPool.query('DELETE FROM oauth_codes WHERE code_hash = $1', [pending])
-    await resetting.commit()
-    expect(await exchanging).toBeUndefined()
+    const [exchangePid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    const resetting = track(reset(actor))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: exchangePid })
+    await assertPending(resetting, 'reset waits for the exchange to commit')
+    await holder.commit()
+    expect(await exchanging).toEqual({ actorUserId: actor })
+    expect(await resetting).toBe(actor)
     expect(await liveActors(tenant)).toEqual([])
   })
 
-  it('orders a reset of the account itself behind an exchange in flight', async () => {
-    const pending = await code(actor)
-    await consumeOauthCode(pending)
-    const resetting = holdOpen(actor, (tx) =>
-      tx.execute(sql`UPDATE users SET password_hash = password_hash WHERE id = ${actor}`),
+  it('mints a code only while the approving password is still current', async () => {
+    const stale = { userId: actor, passwordHash: await passwordHash(actor) }
+    await insertOauthCode(tenant, codeRow(actor), stale)
+    await reset(actor)
+    await expect(insertOauthCode(tenant, codeRow(actor), stale)).rejects.toBeInstanceOf(
+      CredentialChangedError,
     )
-    await resetting.ready
-    const exchanging = track(
-      insertOauthTokenPair(actor, token('access'), token('refresh'), undefined, pending),
+    await expect(insertOauthCode(actor, codeRow(), stale)).rejects.toBeInstanceOf(
+      CredentialChangedError,
     )
-    await assertPending(exchanging, 'own exchange waits for the reset to finish')
-    await ownerPool.query('DELETE FROM oauth_codes WHERE code_hash = $1', [pending])
-    await resetting.commit()
-    expect(await exchanging).toBeUndefined()
+    const current = { userId: actor, passwordHash: await passwordHash(actor) }
+    await insertOauthCode(actor, codeRow(), current)
+    const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
+    expect(left.rowCount).toBe(1)
+  })
+
+  it('refuses a consent that verified the old password while the reset was running', async () => {
+    const verified = { userId: actor, passwordHash: await passwordHash(actor) }
+    const parked = await parkedReset(actor)
+    const minting = track(insertOauthCode(tenant, codeRow(actor), verified))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: parked.pid })
+    await assertPending(minting, 'code insert waits for the reset to commit')
+    await parked.holder.commit()
+    expect(await parked.resetting).toBe(actor)
+    await expect(minting).rejects.toBeInstanceOf(CredentialChangedError)
+    const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
+    expect(left.rowCount).toBe(0)
   })
 })

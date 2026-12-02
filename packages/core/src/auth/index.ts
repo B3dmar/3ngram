@@ -111,12 +111,15 @@ export {
 } from './reset-tokens.js'
 export {
   authenticateToken,
+  CredentialChangedError,
   changePasswordAndRevokeOthers,
   EmailNotVerifiedError,
   issueSession,
   login,
   type SessionGrant,
+  type VerifiedLogin,
   verifyCredentials,
+  verifyLogin,
 } from './sessions.js'
 export {
   changePassword,

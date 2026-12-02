@@ -33,6 +33,18 @@ export class AccountDeletedError extends Error {
 }
 
 /**
+ * Thrown when the password a login was authenticated with is no longer its
+ * current one by the time a credential is minted for it: a reset or change
+ * committed in between (issue #567). Transports answer it like a wrong password.
+ */
+export class CredentialChangedError extends Error {
+  constructor() {
+    super('credential_changed')
+    this.name = 'CredentialChangedError'
+  }
+}
+
+/**
  * The account id of a LIVE user, or undefined when the row is absent or a
  * deletion tombstone ({@link isAccountTombstoned}). The ONE liveness read:
  * {@link userIsLiveForIssuance} is this answer as a boolean, and

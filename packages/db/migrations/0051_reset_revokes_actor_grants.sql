@@ -12,9 +12,12 @@
 --    auth_revoke_actor_oauth_tokens (0049), so reciprocal resets, erasures and
 --    disconnects still take overlapping rows in one order;
 --  - pending authorization codes the login holds or minted as actor are
---    DELETED, after the tokens (the erasure's and disconnect's order). A code
---    is exchangeable for 60s; insertOauthTokenPair refuses a pair whose code
---    row is gone, so a code minted before the reset cannot mint after it.
+--    DELETED, after the tokens (the erasure's and disconnect's order), locked
+--    in id order first. A code is exchangeable for 60s; insertOauthTokenPair
+--    refuses a pair whose code row is gone, and insertOauthCode refuses a
+--    login whose password hash moved, so a consent or a code from before the
+--    reset cannot mint after it. Both take FOR SHARE on the users row this
+--    function updates before it touches tokens or codes.
 -- The actor predicates are a deliberate cross-account write: the definer
 -- bypasses RLS, and they are scoped to rows this login itself authorized.
 CREATE OR REPLACE FUNCTION auth_reset_password(p_token_hash text, p_new_password_hash text)
@@ -72,8 +75,14 @@ BEGIN
   UPDATE oauth_tokens t SET revoked_at = now()
   WHERE (t.user_id = v_user_id OR t.actor_user_id = v_user_id)
     AND t.revoked_at IS NULL; -- OAuth access + refresh
+  -- Pending codes, locked in id order first so two paths that delete the same
+  -- codes (a reciprocal reset) take them in one order.
+  PERFORM 1 FROM oauth_codes c
+  WHERE c.user_id = v_user_id OR c.actor_user_id = v_user_id
+  ORDER BY c.id
+  FOR UPDATE;
   DELETE FROM oauth_codes c
-  WHERE c.user_id = v_user_id OR c.actor_user_id = v_user_id; -- pending codes
+  WHERE c.user_id = v_user_id OR c.actor_user_id = v_user_id;
   UPDATE api_keys k SET revoked_at = now()
   WHERE k.user_id = v_user_id AND k.revoked_at IS NULL; -- headless API keys
   UPDATE password_reset_tokens t
