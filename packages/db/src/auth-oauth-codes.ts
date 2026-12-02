@@ -19,7 +19,11 @@
 // mirrors the oauth_tokens token_hash pattern) — core mints and hashes.
 import { and, eq, sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
-import { CredentialChangedError, guardCredentialIssuance } from './credential-guard.js'
+import {
+  CredentialChangedError,
+  guardCredentialIssuance,
+  LoginDisabledError,
+} from './credential-guard.js'
 import { oauthCodes, users } from './schema/identity.js'
 
 /** Insert shape: core supplies the pre-hashed code and the ≤60s expiry. */
@@ -78,6 +82,8 @@ export interface VerifiedLogin {
  * committed, and then the mint goes ahead as one made after that reset (only
  * the login's own hash is compared). `login` is optional here for tests only;
  * core's AuthorizeCodeGrant requires it.
+ * The same read refuses, with LoginDisabledError, a login whose direct sign-in
+ * was disabled after its password was verified (issue #529).
  */
 export async function insertOauthCode(
   userId: string,
@@ -91,11 +97,15 @@ export async function insertOauthCode(
     await guardCredentialIssuance(tx, userId)
     if (login !== undefined) {
       const [current] = await tx
-        .select({ passwordHash: users.passwordHash })
+        .select({ passwordHash: users.passwordHash, loginDisabledAt: users.loginDisabledAt })
         .from(users)
         .where(eq(users.id, login.userId))
         .for('share')
       if (current?.passwordHash !== login.passwordHash) throw new CredentialChangedError()
+      // Sign-in was disabled for the login since its password was verified
+      // (issue #529). disableLogin writes this row, so it either waits for this
+      // insert (the code predates the disable) or has committed and this refuses.
+      if (current.loginDisabledAt !== null) throw new LoginDisabledError()
     }
     // The subject's row too, after the login's: the exchange's order
     // (insertOauthTokenPair). A reset of the SUBJECT writes this row before it

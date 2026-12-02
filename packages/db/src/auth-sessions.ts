@@ -17,7 +17,11 @@
 // audit) — callers get this narrow typed surface only.
 import { sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
-import { guardCredentialIssuance, userIsLiveForIssuance } from './credential-guard.js'
+import {
+  guardCredentialIssuance,
+  LoginDisabledError,
+  userIsLiveForIssuance,
+} from './credential-guard.js'
 
 /** A resolved, non-expired session: identity + its expiry. */
 export interface ResolvedSession {
@@ -53,6 +57,13 @@ export async function resolveSession(tokenHash: string): Promise<ResolvedSession
  * AccountDeletedError when the user is a deletion tombstone — a login whose
  * password check passed just before deletion erased the hash cannot mint a live
  * session on the deleted account (resurrection race).
+ *
+ * Also refuses with LoginDisabledError when direct sign-in is disabled for the
+ * account (issue #529). A session is only ever minted for the account's own
+ * credentials (password sign-in, email verification), so this is the one place
+ * every such path passes; the flag is read under the lifecycle lock
+ * disableLogin holds, so a sign-in either committed before the disable or is
+ * refused.
  */
 export async function insertSession(
   userId: string,
@@ -61,6 +72,10 @@ export async function insertSession(
 ): Promise<void> {
   await withTenant(userId, async (tx) => {
     await guardCredentialIssuance(tx, userId)
+    const disabled = await tx.execute(
+      sql`SELECT 1 FROM users WHERE id = ${userId} AND login_disabled_at IS NOT NULL`,
+    )
+    if (disabled.rows.length > 0) throw new LoginDisabledError()
     await tx.execute(
       sql`INSERT INTO user_sessions (user_id, token_hash, expires_at)
           VALUES (${userId}, ${tokenHash}, ${expiresAt.toISOString()})`,

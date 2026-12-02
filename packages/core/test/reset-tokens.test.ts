@@ -38,7 +38,7 @@ let resetUserId: string | undefined
 
 const getUserByEmail = vi.fn(async (_email: string): Promise<UserRow | undefined> => storedUser)
 const insertPasswordResetToken = vi.fn(
-  async (_userId: string, _token: { tokenHash: string; expiresAt: Date }): Promise<void> => {},
+  async (_userId: string, _token: { tokenHash: string; expiresAt: Date }): Promise<boolean> => true,
 )
 const peekResetToken = vi.fn(async (_tokenHash: string): Promise<string | undefined> => peekUserId)
 const resetPasswordAtomic = vi.fn(
@@ -63,6 +63,7 @@ beforeEach(() => {
     email: 'user@test.local',
     emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
     passwordHash: 'old-hash',
+    loginDisabledAt: null,
   }
   peekUserId = USER_ID
   resetUserId = USER_ID
@@ -100,6 +101,17 @@ describe('requestPasswordReset (no account enumeration)', () => {
     storedUser = undefined
     await expect(requestPasswordReset('nobody@test.local', 30)).resolves.toBeUndefined()
     expect(insertPasswordResetToken).not.toHaveBeenCalled()
+  })
+
+  it('mints nothing for an account with direct sign-in disabled (issue #529)', async () => {
+    if (storedUser) storedUser.loginDisabledAt = new Date()
+    await expect(requestPasswordReset('user@test.local', 30)).resolves.toBeUndefined()
+    expect(insertPasswordResetToken).not.toHaveBeenCalled()
+  })
+
+  it('returns no token when the account is disabled before the insert (issue #529)', async () => {
+    insertPasswordResetToken.mockResolvedValueOnce(false)
+    await expect(requestPasswordReset('user@test.local', 30)).resolves.toBeUndefined()
   })
 })
 

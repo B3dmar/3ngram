@@ -16,6 +16,7 @@ import {
   CredentialChangedError,
   getUserByEmail,
   insertSession,
+  LoginDisabledError,
   resolveSession,
   rotatePasswordAndRevokeOthers,
   type VerifiedLogin,
@@ -56,7 +57,7 @@ function hashToken(token: string): string {
 }
 
 export type { VerifiedLogin }
-export { CredentialChangedError }
+export { CredentialChangedError, LoginDisabledError }
 
 /**
  * Verify a credential pair WITHOUT minting a session. Returns the authenticated
@@ -94,6 +95,10 @@ export async function verifyLogin(
   const user = await getUserByEmail(email)
   const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, password)
   if (!user || !ok) return undefined
+  // Direct sign-in is disabled for this account (issue #529): the answer is
+  // the wrong-password one, after the same argon2id work, and it comes before
+  // the unverified-email answer so the flag reveals nothing about the account.
+  if (user.loginDisabledAt !== null) return undefined
   if (user.emailVerifiedAt === null) throw new EmailNotVerifiedError()
   return { userId: user.id, passwordHash: user.passwordHash }
 }
@@ -125,7 +130,13 @@ export async function login(
 ): Promise<SessionGrant | undefined> {
   const userId = await verifyCredentials(email, password)
   if (userId === undefined) return undefined
-  return issueSession(userId, ttlHours)
+  try {
+    return await issueSession(userId, ttlHours)
+  } catch (error) {
+    // Sign-in was disabled between the check above and the insert (#529).
+    if (error instanceof LoginDisabledError) return undefined
+    throw error
+  }
 }
 
 /**

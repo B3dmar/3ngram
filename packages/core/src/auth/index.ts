@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // DuplicateEmailError: provisioning error surface; AuditLogEntry+insertAuditLog:
-// re-exported to keep apps/* off @3ngram/db (layering hard rule 5)
+// re-exported to keep apps/* off @3ngram/db (layering hard rule 5).
+// disableLogin/enableLogin (issue #529): the same, for a deployment's extension.
 
 export {
   type AuditLogEntry,
   DuplicateEmailError,
+  disableLogin,
+  enableLogin,
   insertAuditLog,
   ResourceLimitExceededError,
 } from '@3ngram/db'
@@ -117,6 +120,7 @@ export {
   changePasswordAndRevokeOthers,
   EmailNotVerifiedError,
   issueSession,
+  LoginDisabledError,
   login,
   type SessionGrant,
   type VerifiedLogin,

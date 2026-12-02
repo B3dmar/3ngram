@@ -41,6 +41,7 @@ import {
   CredentialChangedError,
   createOAuthServerProvider,
   EmailNotVerifiedError,
+  LoginDisabledError,
   MEMORY_READ_SCOPE,
   MEMORY_WRITE_SCOPE,
   type OAuthClientInformation,
@@ -403,7 +404,11 @@ async function handleConsentPost(
   } catch (error) {
     // The password was reset or changed after it was verified above (issue
     // #567): the approval is void, answered like a wrong password.
-    if (error instanceof CredentialChangedError) return rerender(401, 'Invalid email or password.')
+    // A password change or a disabled sign-in (#529) since the credential
+    // check: both answer like a wrong password.
+    if (error instanceof CredentialChangedError || error instanceof LoginDisabledError) {
+      return rerender(401, 'Invalid email or password.')
+    }
     if (error instanceof ActAsWithdrawnError) {
       return refuseAccount(res, parsed.data.client_id, 'account_withdrawn')
     }
