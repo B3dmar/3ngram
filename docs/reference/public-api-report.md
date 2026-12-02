@@ -512,7 +512,7 @@ its row here even when its name and kind are unchanged.
 | `ActAsWithdrawnError` | class | `36f534bbe4a3` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `98a2d2d37265` |
+| `AuthorizeCodeGrant` | interface | `f52060dbf3da` |
 | `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
@@ -1693,7 +1693,7 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `AppOptions` | interface | `dfea1b083f73` |
-| `Extension` | interface | `5f4aca97d1a1` |
+| `Extension` | interface | `a7661373c2c1` |
 | `RESOURCE_LIMITS_ENFORCED` | const | `3a196bd283fc` |
 | `createApp` | function | `b4fbf33cc40e` |
 

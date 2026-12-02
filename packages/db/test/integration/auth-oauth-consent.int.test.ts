@@ -510,6 +510,76 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect(await familyActors(owner, client, true)).toEqual([])
   })
 
+  it('orders a mint for an account against writes to its users row (issue #574)', async () => {
+    const client = await seedClient('subject-lock-client')
+    extraClientIds.push(client)
+    // Stands in for the subject's password reset, which writes this row first.
+    // FOR NO KEY UPDATE is the lock that UPDATE of password_hash takes: unlike
+    // FOR UPDATE it does not conflict with the insert's foreign-key KEY SHARE,
+    // so only the mint's own FOR SHARE makes it wait.
+    const holder = holdOpen(userB, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${userB} FOR NO KEY UPDATE`),
+    )
+    await holder.ready
+    const minting = track(seedCode(userB, client, userA))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    await assertPending(minting, 'mint waits on the subject row')
+    await holder.commit()
+    expect((await consumeOauthCode(await minting))?.userId).toBe(userB)
+  })
+
+  it('locks code rows lowest id first in disconnect and erasure (#574)', async () => {
+    const owner = await seedUser(`oauth-codes-${randomUUID()}@test.local`)
+    const client = await seedClient('code-order-client')
+    extraClientIds.push(client)
+    /**
+     * Arrange the table so a scan meets another of the owner's codes before
+     * the one with the lowest id, which is what tells id order from scan
+     * order. Where a row lands is the storage layer's choice, so rewrite the
+     * lowest row or add a code until the layout is the one wanted.
+     */
+    const lowestNotFirst = async (): Promise<{ lowest: string; first: string }> => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const { rows } = await ownerPool.query<{ id: string; first: boolean }>(
+          `SELECT id, ctid = min(ctid) OVER () AS first
+             FROM oauth_codes WHERE user_id = $1 ORDER BY id`,
+          [owner],
+        )
+        const lowest = rows[0]?.id
+        const first = rows.find((row) => row.first)?.id
+        if (lowest !== undefined && first !== undefined && first !== lowest) {
+          return { lowest, first }
+        }
+        if (lowest !== undefined && attempt % 2 === 0) {
+          await ownerPool.query('UPDATE oauth_codes SET scope = scope WHERE id = $1', [lowest])
+        } else {
+          await seedCode(owner, client)
+        }
+      }
+      throw new Error('could not place another code before the lowest id')
+    }
+    /** While the lowest id is held, the writer must hold no other code row. */
+    const waitsHoldingNothing = async (write: () => Promise<unknown>) => {
+      const { lowest, first } = await lowestNotFirst()
+      const holder = holdOpen(owner, (tx) =>
+        tx.execute(sql`SELECT 1 FROM oauth_codes WHERE id = ${lowest} FOR UPDATE`),
+      )
+      await holder.ready
+      const writing = track(write())
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+      // Scan order would have locked this row before parking on the lowest id.
+      await ownerPool.query('SELECT 1 FROM oauth_codes WHERE id = $1 FOR UPDATE NOWAIT', [first])
+      await holder.commit()
+      return writing
+    }
+    expect(await waitsHoldingNothing(() => revokeClientForUser(owner, client))).toBe(0)
+    await waitsHoldingNothing(() =>
+      withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())),
+    )
+    const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE user_id = $1', [owner])
+    expect(left.rowCount).toBe(0)
+  })
+
   it("ends one login's grants on an account and nothing else (issue #568)", async () => {
     const other = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
     const { client, code } = await actedCode('withdrawn-client', userA)

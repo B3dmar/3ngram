@@ -42,9 +42,8 @@ export class EmailNotVerifiedError extends Error {
 
 /**
  * A freshly minted session — the plaintext token plus its absolute expiry.
- * `userId` identifies the authenticated subject: the OAuth consent flow
- * authenticates via login() and needs the subject to bind the
- * authorization code without a second resolve round-trip.
+ * `userId` identifies the authenticated subject, so a caller can bind what
+ * it does next to that account without a second resolve round-trip.
  */
 export interface SessionGrant {
   userId: string
@@ -62,17 +61,18 @@ export { CredentialChangedError, LoginDisabledError }
 
 /**
  * Verify a credential pair WITHOUT minting a session. Returns the authenticated
- * subject's user id, or undefined for BOTH a wrong password and an unknown email
- * — the caller maps either to a uniform 401 (no user enumeration). The
+ * subject's user id, or undefined in every case verifyLogin() answers that way
+ * (wrong password, unknown email, sign-in disabled) — the caller maps all of
+ * them to a uniform 401 (no user enumeration). The
  * unknown-user branch still runs an argon2id verify against a dummy hash so the
  * two failure paths are timing-equivalent and the 401 cannot be turned into an
  * enumeration oracle.
  *
- * This is the single source of the argon2id + timing-equalization step: both
- * login() (which adds the session INSERT) and the OAuth consent flow (which
- * needs identity confirmation but no session token) call it. The OAuth
- * consent path MUST use this rather than login() so it does not leave an orphan
- * sessions row whose plaintext token is discarded.
+ * login() calls this and adds the session INSERT. The argon2id and
+ * timing-equalization step itself lives in verifyLogin, which this wraps and
+ * which the OAuth consent calls directly: consent needs the verified hash as
+ * well, and must not go through login(), which would leave an orphan sessions
+ * row whose plaintext token is discarded.
  */
 export async function verifyCredentials(
   email: string,
@@ -82,10 +82,14 @@ export async function verifyCredentials(
 }
 
 /**
- * verifyCredentials, also returning the password hash that was verified. The
- * OAuth consent passes it on to the code insert, which refuses when the login's
- * hash has moved since (a reset or change committed in between, issue #567).
- * The hash stays in memory on that one path: never log or return it (rule 6).
+ * The single source of the argon2id + timing-equalization step. Returns the
+ * login's id and the password hash that was verified, or undefined for a
+ * wrong password, an unknown email and a login whose direct sign-in is
+ * disabled (issue #529), all three alike. Correct credentials on an
+ * unverified account throw EmailNotVerifiedError. The OAuth consent passes the result on
+ * to the code insert, which refuses when the login's hash has moved since (a
+ * reset or change committed in between, issue #567). The hash goes to that
+ * insert and nowhere else: never log it or put it in a response (rule 6).
  */
 export async function verifyLogin(
   email: string,
@@ -103,10 +107,7 @@ export async function verifyLogin(
 }
 
 /**
- * Authenticate a credential pair and mint a session. Returns undefined for
- * BOTH a wrong password and an unknown email — the caller maps either to a
- * uniform 401 (no user enumeration); verifyCredentials() owns the timing-safe
- * verify step.
+ * Mint a session for an already-authenticated user; authenticates nothing.
  *
  * `ttlHours` is supplied by the transport (it owns the env contract via
  * loadEnv) so core stays free of a config dependency and the TTL is a single,
@@ -119,6 +120,13 @@ export async function issueSession(userId: string, ttlHours: number): Promise<Se
   return { userId, token, expiresAt }
 }
 
+/**
+ * Authenticate a credential pair and mint a session. Returns undefined in
+ * every case verifyLogin() answers that way, and when sign-in is disabled
+ * between that check and the session insert — the caller maps all of them to
+ * a uniform 401 (no user enumeration); verifyLogin() owns the timing-safe
+ * verify step.
+ */
 export async function login(
   email: string,
   password: string,

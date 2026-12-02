@@ -19,7 +19,7 @@
 // this runtime-role function and is recorded as a known gap.
 //
 // Observability (hard rule 6): logs NOTHING; callers log the id hash + counts only.
-import { and, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNull, sql } from 'drizzle-orm'
 import { lockAccountLifecycle, lockPasswordReset, type TenantTx } from './client.js'
 import { agentSessions } from './schema/agent-sessions.js'
 import {
@@ -375,12 +375,14 @@ export async function eraseAccountData(
   // an exchange or refresh holding the actor's users row FOR SHARE commits
   // before the UPDATE above, so its pair is visible here and revoked.
   //
-  // LOCK ORDER: token rows in id order, then codes. The function locks this
-  // account's own live tokens with the rest in one id-ordered acquisition, so
-  // they are revoked only here, after it, and the codes are deleted last.
-  // Concurrent erasures of logins with reciprocal grants, a disconnect
-  // (revokeClientForUser: tokens in id order, then codes), and a password reset
-  // (auth_reset_password, 0051: tokens in id order, then codes) therefore cannot deadlock.
+  // LOCK ORDER: token rows in id order, then code rows in id order. The
+  // function locks this account's own live tokens with the rest in one
+  // id-ordered acquisition, so they are revoked only here, after it, and the
+  // codes are locked and deleted last. Concurrent erasures of logins with
+  // reciprocal grants, a disconnect (revokeClientForUser), a withdrawal
+  // (revokeActorGrantsOnAccount) and a password reset (auth_reset_password,
+  // 0051) all take tokens in id order and then codes in id order, so none of
+  // them can deadlock with another on these rows (issue #574).
   const revokedActorTokens = await tx.execute<{ n: number }>(
     sql`SELECT auth_revoke_actor_oauth_tokens(${userId}) AS n`,
   )
@@ -389,6 +391,12 @@ export async function eraseAccountData(
     .set({ revokedAt: now })
     .where(and(eq(oauthTokens.userId, userId), isNull(oauthTokens.revokedAt)))
     .returning({ id: oauthTokens.id })
+  await tx
+    .select({ id: oauthCodes.id })
+    .from(oauthCodes)
+    .where(eq(oauthCodes.userId, userId))
+    .orderBy(asc(oauthCodes.id))
+    .for('update')
   const deletedCodes = await tx
     .delete(oauthCodes)
     .where(eq(oauthCodes.userId, userId))

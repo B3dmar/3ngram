@@ -243,18 +243,23 @@ export async function revokeClientForUser(userId: string, clientId: string): Pro
       .where(live)
       .returning({ id: oauthTokens.id })
     // Burn the caller's LIVE (unused, unexpired) codes for this client so a
-    // pending authorization code cannot be exchanged post-revoke.
+    // pending authorization code cannot be exchanged post-revoke. Lock them in
+    // id order first, as the reset, the erasure and revokeActorGrantsOnAccount
+    // do: an UPDATE alone locks in scan order and could deadlock with one of
+    // them over two shared code rows (issue #574).
+    const pending = and(
+      eq(oauthCodes.userId, userId),
+      eq(oauthCodes.clientId, clientId),
+      isNull(oauthCodes.usedAt),
+      sql`${oauthCodes.expiresAt} > now()`,
+    )
     await tx
-      .update(oauthCodes)
-      .set({ usedAt: sql`now()` })
-      .where(
-        and(
-          eq(oauthCodes.userId, userId),
-          eq(oauthCodes.clientId, clientId),
-          isNull(oauthCodes.usedAt),
-          sql`${oauthCodes.expiresAt} > now()`,
-        ),
-      )
+      .select({ id: oauthCodes.id })
+      .from(oauthCodes)
+      .where(pending)
+      .orderBy(asc(oauthCodes.id))
+      .for('update')
+    await tx.update(oauthCodes).set({ usedAt: sql`now()` }).where(pending)
     return revoked.length
   })
 }

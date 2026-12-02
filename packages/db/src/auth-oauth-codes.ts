@@ -77,8 +77,16 @@ export interface VerifiedLogin {
  * deletes the login's codes, so it either waits for this insert and deletes the
  * code, or has committed and this refuses. A consent that verified the old
  * password therefore cannot mint after the reset. Never log the hash (rule 6).
- * The same read refuses, with LoginDisabledError, a login whose direct sign-in
- * was disabled after its password was verified (issue #529).
+ * That read of the login's row also refuses, with LoginDisabledError, a login
+ * whose direct sign-in was disabled after its password was verified (issue
+ * #529). It is the approving login that is checked: a code another login
+ * approves for an account with sign-in disabled is still minted.
+ *
+ * The subject's users row is read FOR SHARE as well, and nothing on it is
+ * checked: the read only orders a reset of the subject against the mint. The
+ * reset waits and deletes the code, or has committed, and then the mint goes
+ * ahead as one made after that reset. `login` is optional here for tests
+ * only; core's AuthorizeCodeGrant requires it.
  */
 export async function insertOauthCode(
   userId: string,
@@ -102,6 +110,12 @@ export async function insertOauthCode(
       // insert (the code predates the disable) or has committed and this refuses.
       if (current.loginDisabledAt !== null) throw new LoginDisabledError()
     }
+    // The subject's row too, after the login's: the exchange's order
+    // (insertOauthTokenPair). A reset of the SUBJECT writes this row before it
+    // deletes the account's codes, so it waits for this insert and deletes the
+    // code, or has committed, and this mint is one made after the reset
+    // (issue #574). FOR SHARE never conflicts with another mint's FOR SHARE.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share')
     await tx.insert(oauthCodes).values({ ...code, userId })
   })
 }
