@@ -623,6 +623,7 @@ jobs:
               test/integration/auth-reset-tokens.int.test.ts
               test/integration/auth-email-verification.int.test.ts
               test/integration/auth-oauth-consent.int.test.ts
+              test/integration/auth-reset-actor-grants.int.test.ts
               test/integration/resource-limits.int.test.ts
               test/integration/gc-clients.int.test.ts
               test/integration/rate-limit-store.int.test.ts

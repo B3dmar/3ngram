@@ -380,7 +380,7 @@ export async function eraseAccountData(
   // they are revoked only here, after it, and the codes are deleted last.
   // Concurrent erasures of logins with reciprocal grants, a disconnect
   // (revokeClientForUser: tokens in id order, then codes), and a password reset
-  // (auth_reset_password, 0050: tokens in id order) therefore cannot deadlock.
+  // (auth_reset_password, 0051: tokens in id order, then codes) therefore cannot deadlock.
   const revokedActorTokens = await tx.execute<{ n: number }>(
     sql`SELECT auth_revoke_actor_oauth_tokens(${userId}) AS n`,
   )
