@@ -50,7 +50,7 @@
     "@3ngram/schema": "workspace:*",
     "drizzle-orm": "0.45.4",
     "pg": "8.23.1",
-    "rate-limiter-flexible": "11.2.1"
+    "rate-limiter-flexible": "11.6.1"
   },
   "devDependencies": {
     "@types/node": "25.9.9",
