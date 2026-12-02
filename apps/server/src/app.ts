@@ -458,7 +458,13 @@ export function createApp(options: AppOptions = {}): Express {
   // APPEND-ONLY after the existing routers, before the error handler. Both are
   // unauthenticated and sit behind the shared injected per-IP limiter seam
   // (real bucket by default).
-  app.use(oauthAuthorizeRouter({ limiter: oauthLimiter, clientMetadataResolver }))
+  app.use(
+    oauthAuthorizeRouter({
+      limiter: oauthLimiter,
+      clientMetadataResolver,
+      resolveActAs: extension.resolveActAs,
+    }),
+  )
   // The progressive-delay failure counter follows the resolved limiter store
   // (Redis or Postgres share the budget across replicas; memory is per-process).
   app.use(

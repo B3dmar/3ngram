@@ -94,6 +94,11 @@ export interface OAuthTokenResponse {
  */
 export interface AuthorizeCodeGrant {
   userId: string
+  /**
+   * The login that authorized this code, when it is not `userId` (issue #506).
+   * Only resolveConsentSubject produces one; omit for a login's own grant.
+   */
+  actorUserId?: string | undefined
   codeChallenge: string
   redirectUri: string
   /**
@@ -359,6 +364,22 @@ async function buildTokenPair(
 }
 
 /**
+ * Tell the transport's observer about a committed exchange. The code is burned
+ * or the predecessor refresh revoked by now, so an observer that throws must
+ * not cost the client its tokens (issue #548): the error is dropped.
+ */
+function notifyIssued(
+  onIssued: ((grant: IssuedOAuthGrant) => void) | undefined,
+  grant: IssuedOAuthGrant,
+): void {
+  try {
+    onIssued?.(grant)
+  } catch {
+    // Deliberately empty: the audit row the observer feeds is fire-and-forget.
+  }
+}
+
+/**
  * Build the provider over a resolved OAuth config (the transport owns the env
  * boundary via loadOAuthConfig, core stays config-free — verifyAccessToken
  * precedent). Stateless: safe to construct per request.
@@ -386,6 +407,7 @@ export function createOAuthServerProvider(
         codeChallenge: params.codeChallenge,
         scope,
         expiresAt: new Date(Date.now() + CODE_TTL_MS),
+        actorUserId: params.actorUserId,
       })
       res.redirect(
         302,
@@ -448,7 +470,7 @@ export function createOAuthServerProvider(
         codeHash,
       )
       if (issued === undefined) throw new OAuthGrantError('invalid_grant')
-      onIssued?.({ userId: consumed.userId, actorUserId: issued.actorUserId })
+      notifyIssued(onIssued, { userId: consumed.userId, actorUserId: issued.actorUserId })
       return pair.response
     },
 
@@ -492,7 +514,7 @@ export function createOAuthServerProvider(
       // A concurrent rotation won the revoke UPDATE, or the grant's actor is
       // gone: this exchange loses, atomically.
       if (rotated === undefined) throw new OAuthGrantError('invalid_grant')
-      onIssued?.({ userId: resolved.userId, actorUserId: rotated.actorUserId })
+      notifyIssued(onIssued, { userId: resolved.userId, actorUserId: rotated.actorUserId })
       return pair.response
     },
 

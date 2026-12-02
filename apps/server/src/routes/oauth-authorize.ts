@@ -16,6 +16,9 @@
 //   POST 302 to the resolved redirect_uri with code+state on success;
 //        400/403 (schema / CSRF) as above; 401 re-renders the form on wrong
 //        credentials (uniform — no user enumeration, login() handles timing).
+//        403 access_denied, after the credential check, when the optional
+//        `account` field names an account this login may not authorize
+//        (issue #506; one answer for not granted, unknown and no resolver).
 //
 // CSRF (same-site + token): a double-submit pair — the GET mints
 // a CSPRNG token into BOTH a SameSite=Lax HttpOnly cookie and a hidden field;
@@ -26,7 +29,9 @@
 // Never log credentials, codes, or CSRF tokens.
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { contentDigest, loadOAuthConfig, log } from '@3ngram/config'
+import { AccountDeletedError } from '@3ngram/core'
 import {
+  type ActAsResolver,
   type ClientMetadataResolver,
   type ClientResolutionFailure,
   createOAuthServerProvider,
@@ -34,6 +39,7 @@ import {
   MEMORY_READ_SCOPE,
   MEMORY_WRITE_SCOPE,
   type OAuthClientInformation,
+  resolveConsentSubject,
   resolveOAuthClient,
   resolveRegisteredRedirectUri,
   verifyCredentials,
@@ -50,6 +56,8 @@ import type { RateLimiterMiddleware } from '../middleware/rate-limit.js'
 export interface OAuthAuthorizeRouterOptions {
   limiter: RateLimiterMiddleware
   clientMetadataResolver: ClientMetadataResolver
+  /** Accounts a login may authorize besides itself (issue #506); absent = none. */
+  resolveActAs?: ActAsResolver | undefined
 }
 
 const CSRF_COOKIE = 'oauth_csrf'
@@ -100,7 +108,7 @@ function escapeHtml(value: string): string {
 
 /** Serialize the OAuth request params as hidden fields (escaped; absent = omitted). */
 function hiddenFields(
-  params: AuthorizeRequest,
+  params: ConsentParams,
   redirectUri: string,
   redirectUriSupplied: boolean,
   csrfToken: string,
@@ -119,6 +127,10 @@ function hiddenFields(
     scope: params.scope,
     state: params.state,
     resource: params.resource,
+    // Issue #506: a re-rendered form (wrong password, unverified email) keeps
+    // the account the POST asked for, so the retry cannot fall back to the
+    // login's own account. Never present on the GET form.
+    account: params.account,
     csrf_token: csrfToken,
   }
   return Object.entries(fields)
@@ -127,9 +139,12 @@ function hiddenFields(
     .join('\n      ')
 }
 
+/** The authorize params, plus the account a consent POST asked for (re-renders only). */
+type ConsentParams = AuthorizeRequest & { account?: string | undefined }
+
 interface ConsentView {
   client: OAuthClientInformation
-  params: AuthorizeRequest
+  params: ConsentParams
   redirectUri: string
   redirectUriSupplied: boolean
   csrfToken: string
@@ -253,6 +268,15 @@ function logAuthorizeRejection(clientId: unknown, reason: AuthorizeFailure): voi
   )
 }
 
+/** The one answer for an `account` this login cannot authorize: ids-free line, no code. */
+function refuseAccount(res: Response, clientId: string): void {
+  log().info(
+    { client_id_prefix: clientIdPrefix(clientId), outcome: 'access_denied' },
+    'oauth: authorize endpoint',
+  )
+  res.status(403).json({ error: 'access_denied' })
+}
+
 /** GET: validate, then serve the consent form with a fresh CSRF pair. */
 async function handleAuthorizeGet(
   req: Request,
@@ -287,7 +311,7 @@ async function handleAuthorizeGet(
 async function handleConsentPost(
   req: Request,
   res: Response,
-  clientMetadataResolver: ClientMetadataResolver,
+  { clientMetadataResolver, resolveActAs }: OAuthAuthorizeRouterOptions,
 ): Promise<void> {
   const parsed = consentSubmissionSchema.safeParse(req.body)
   if (!parsed.success) {
@@ -356,18 +380,27 @@ async function handleConsentPost(
       )
     return
   }
-  await createOAuthServerProvider(config).authorize(
-    target.client,
-    {
-      userId,
-      codeChallenge: parsed.data.code_challenge,
-      redirectUri: target.redirectUri,
-      redirectUriSupplied: target.redirectUriSupplied,
-      ...(parsed.data.scope === undefined ? {} : { scopes: parsed.data.scope.split(' ') }),
-      ...(parsed.data.state === undefined ? {} : { state: parsed.data.state }),
-    },
-    res,
-  )
+  // Issue #506: the requested account is re-resolved for the login that just
+  // authenticated. No resolver, an account it does not grant and an unknown id
+  // all get this one refusal, and no code.
+  const subject = await resolveConsentSubject(userId, parsed.data.account, resolveActAs)
+  if (subject === undefined) return refuseAccount(res, parsed.data.client_id)
+  const grant = {
+    ...subject,
+    codeChallenge: parsed.data.code_challenge,
+    redirectUri: target.redirectUri,
+    redirectUriSupplied: target.redirectUriSupplied,
+    ...(parsed.data.scope === undefined ? {} : { scopes: parsed.data.scope.split(' ') }),
+    ...(parsed.data.state === undefined ? {} : { state: parsed.data.state }),
+  }
+  try {
+    await createOAuthServerProvider(config).authorize(target.client, grant, res)
+  } catch (error) {
+    // A granted account that was deleted meanwhile mints nothing; answer it
+    // like any other account this login cannot authorize, not as a 500.
+    if (subject.actorUserId === undefined || !(error instanceof AccountDeletedError)) throw error
+    refuseAccount(res, parsed.data.client_id)
+  }
 }
 
 /** Build the /oauth/authorize router behind the injected per-IP limiter. */
@@ -381,7 +414,7 @@ export function oauthAuthorizeRouter(options: OAuthAuthorizeRouterOptions): Rout
     options.limiter,
     urlencoded({ extended: false }),
     (req, res, next) => {
-      handleConsentPost(req, res, options.clientMetadataResolver).catch(next)
+      handleConsentPost(req, res, options).catch(next)
     },
   )
   return router

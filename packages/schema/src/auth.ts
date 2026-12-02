@@ -450,6 +450,10 @@ export const consentSubmissionSchema = authorizeRequestSchema.extend({
   // supplied-from-resolved apart — this flag, minted at /authorize, can. '1' when
   // the client supplied redirect_uri; absent/anything else means resolved.
   redirect_uri_was_supplied: z.literal('1').optional(),
+  // Issue #506: the account to authorize, when it is not the login itself.
+  // Only a shape check here; the server re-resolves it after the credential
+  // check and refuses an account the login may not authorize.
+  account: z.uuid().optional(),
 })
 export type ConsentSubmission = z.infer<typeof consentSubmissionSchema>
 

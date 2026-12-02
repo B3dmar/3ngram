@@ -507,9 +507,11 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `ACCESS_TOKEN_TTL_SECONDS` | const | `2e3bc3ea8883` |
+| `ActAsResolver` | type | `b379cfd1d791` |
+| `ActAsTarget` | interface | `7726a0acd817` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `41872bd512de` |
+| `AuthorizeCodeGrant` | interface | `e06f5f3d6319` |
 | `AuthorizedClientView` | interface | `3add6242e156` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
@@ -524,6 +526,7 @@ its row here even when its name and kind are unchanged.
 | `ClientMetadataResolver` | class | `e3153e2fb3fc` |
 | `ClientMetadataResolverOptions` | interface | `a5b87b36a156` |
 | `ClientResolutionFailure` | type | `ab086c4f2c9a` |
+| `ConsentSubject` | interface | `67ffe81ad50c` |
 | `DuplicateEmailError` | class | `4f7a078f9631` |
 | `EmailNotVerifiedError` | class | `22e95361ca06` |
 | `InvalidCurrentPasswordError` | class | `87d067f43e26` |
@@ -590,6 +593,7 @@ its row here even when its name and kind are unchanged.
 | `requestSignup` | function | `bef2d97c80d5` |
 | `resendEmailVerification` | function | `c0fd2c7ab528` |
 | `resetPassword` | function | `3ed4c57d8c44` |
+| `resolveConsentSubject` | function | `71a644eb389a` |
 | `resolveOAuthClient` | function | `e77b9299f759` |
 | `resolveRegisteredRedirectUri` | function | `5649537c825e` |
 | `revokeApiKey` | function | `44d18e5177c8` |
@@ -1463,7 +1467,7 @@ its row here even when its name and kind are unchanged.
 | `configureScopeOutputV3Schema` | const | `327948ab3907` |
 | `configureScopeRegisterOutputShape` | const | `cee79f2a600f` |
 | `configureScopeRegisterShape` | const | `304d7d8668d5` |
-| `consentSubmissionSchema` | const | `fc3438077b6f` |
+| `consentSubmissionSchema` | const | `000d85f045d6` |
 | `cursorPayloadSchema` | const | `d6a77993c9c7` |
 | `cursorPayloadV2Schema` | const | `039f52dd86d5` |
 | `cursorPayloadV3Schema` | const | `5c5cd33b0753` |
@@ -1674,7 +1678,7 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `AppOptions` | interface | `dfea1b083f73` |
-| `Extension` | interface | `7340dd0f768e` |
+| `Extension` | interface | `7e58c13c038b` |
 | `RESOURCE_LIMITS_ENFORCED` | const | `3a196bd283fc` |
 | `createApp` | function | `b4fbf33cc40e` |
 

@@ -10,6 +10,7 @@
 // runs fully unchanged. Only the private repo's entrypoint constructs a real
 // Extension and injects it.
 import type { AccessGate, ExportEnricher, Limits } from '@3ngram/core'
+import type { ActAsResolver } from '@3ngram/core/auth'
 import type { CapabilityDescriptor } from '@3ngram/schema'
 import type { Express } from 'express'
 
@@ -47,6 +48,19 @@ export interface Extension {
    * enricher is constructed (no Apache import).
    */
   exportEnricher?: ExportEnricher
+  /**
+   * Hosted-only: the accounts a login may authorize an OAuth connector for,
+   * besides itself (issue #506). createApp threads it into the consent POST,
+   * which re-resolves the requested account through it after the credential
+   * check. Absent (self-host), or returning nothing, a login authorizes only
+   * itself, and it does that by sending no `account` at all: its own id is
+   * refused unless the hook returns it. The hook returns only live, verified
+   * accounts, and revokes a grant itself when it withdraws an account (the
+   * engine does not ask again at refresh). Do not supply it in production
+   * until issues #567 and #568 close. Who may act for whom is the
+   * extension's data, never the engine's.
+   */
+  resolveActAs?: ActAsResolver
   /** Attach hosted-only routes/handlers to the server at the composition root. */
   register(app: Express): void
 }
