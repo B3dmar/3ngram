@@ -39,6 +39,8 @@ const { verifyAccessToken } = await import('../src/auth/oauth.js')
 const ISSUER = 'https://api.3ngram.test/'
 const RESOURCE = 'https://api.3ngram.test/mcp'
 const USER_ID = '11111111-1111-1111-1111-111111111111'
+/** The login a consent verified; the mint re-checks its hash (issue #567). */
+const LOGIN = { userId: USER_ID, passwordHash: 'verified-hash' }
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
 const s256Challenge = (verifier: string): string =>
@@ -94,6 +96,7 @@ describe('authorize', () => {
     const ACTOR = '22222222-2222-2222-2222-222222222222'
     const grant = {
       userId: USER_ID,
+      login: LOGIN,
       codeChallenge: s256Challenge(VERIFIER),
       redirectUri: 'https://client.example/cb',
       redirectUriSupplied: true,
@@ -105,6 +108,8 @@ describe('authorize', () => {
     expect(rows[0]?.[0]).toBe(USER_ID)
     expect(rows[0]?.[1].actorUserId).toBe(ACTOR)
     expect(rows[1]?.[1].actorUserId).toBeUndefined()
+    // The verified login always reaches the insert, which re-checks its hash.
+    expect(insertOauthCode.mock.calls.map((call) => call[2])).toEqual([LOGIN, LOGIN])
   })
 
   it('stores a HASHED single-use code with a 60s TTL and redirects with code+state', async () => {
@@ -115,6 +120,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
+        login: LOGIN,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: 'https://client.example/cb',
         redirectUriSupplied: true,
@@ -153,6 +159,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
+        login: LOGIN,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: CLIENT.redirect_uris[0] as string,
         redirectUriSupplied: false,
@@ -176,6 +183,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
+        login: LOGIN,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: CLIENT.redirect_uris[0] as string,
         redirectUriSupplied: false,
@@ -783,6 +791,7 @@ describe('resolveRegisteredRedirectUri (RFC 8252 loopback ports)', () => {
       client,
       {
         userId: USER_ID,
+        login: LOGIN,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: ported,
         redirectUriSupplied: true,

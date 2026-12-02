@@ -109,10 +109,11 @@ export interface AuthorizeCodeGrant {
   actorUserId?: string | undefined
   /**
    * The login the consent authenticated and the password hash it verified.
-   * When given, the code is minted only if that is still the login's hash
-   * (issue #567); a reset or change in between throws CredentialChangedError.
+   * The code is minted only if that is still the login's hash (issue #567); a
+   * reset or change in between throws CredentialChangedError. Required, so no
+   * caller can skip that check by leaving it out.
    */
-  login?: VerifiedLogin | undefined
+  login: VerifiedLogin
   /**
    * Asked once more AFTER the code is committed, for a grant made as actor:
    * does the deployment still grant this login the account? The first answer

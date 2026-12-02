@@ -73,6 +73,9 @@ export interface VerifiedLogin {
  * deletes the login's codes, so it either waits for this insert and deletes the
  * code, or has committed and this refuses. A consent that verified the old
  * password therefore cannot mint after the reset. Never log the hash (rule 6).
+ * The subject's users row is read FOR SHARE as well, so a reset of the subject
+ * is ordered against the mint in the same way. `login` is optional here for
+ * tests only; core's AuthorizeCodeGrant requires it.
  */
 export async function insertOauthCode(
   userId: string,
@@ -92,6 +95,12 @@ export async function insertOauthCode(
         .for('share')
       if (current?.passwordHash !== login.passwordHash) throw new CredentialChangedError()
     }
+    // The subject's row too, after the login's: the exchange's order
+    // (insertOauthTokenPair). A reset of the SUBJECT writes this row before it
+    // deletes the account's codes, so it waits for this insert and deletes the
+    // code, or has committed, and this mint is one made after the reset
+    // (issue #574). FOR SHARE never conflicts with another mint's FOR SHARE.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share')
     await tx.insert(oauthCodes).values({ ...code, userId })
   })
 }

@@ -21,13 +21,13 @@ export interface ActAsTarget {
  *   email is verified. The engine checks only that the chosen account is live
  *   (the mint refuses a deleted or erased one); it never checks verification.
  * - Fresh answers: every call reflects each withdrawal committed before it.
- *   No cache and no lagging replica. A consent asks twice, before and after
- *   the code is minted, and a stale second answer lets a consent that was in
- *   flight during a withdrawal keep its code.
+ *   No cache and no lagging replica. A consent for another account asks
+ *   twice, before and after the code is minted, and a stale second answer
+ *   lets a consent that was in flight during a withdrawal keep its code.
  * - Not asked at refresh. A deployment that withdraws an account from a login
  *   ends the grant itself with revokeActorGrant, called after the withdrawal
  *   has committed and retried until it succeeds (it is idempotent): nothing
- *   else ends that grant.
+ *   in the engine ends that grant on a withdrawal.
  * - A throw fails the consent: no code reaches the client (one minted before
  *   a throwing second ask stays undelivered until it expires). Do not turn an
  *   internal error into an empty list: the second ask would read it as a

@@ -67,11 +67,11 @@ export { CredentialChangedError }
  * two failure paths are timing-equivalent and the 401 cannot be turned into an
  * enumeration oracle.
  *
- * This is the single source of the argon2id + timing-equalization step: both
- * login() (which adds the session INSERT) and the OAuth consent flow (which
- * needs identity confirmation but no session token) call it. The OAuth
- * consent path MUST use this rather than login() so it does not leave an orphan
- * sessions row whose plaintext token is discarded.
+ * login() calls this and adds the session INSERT. The argon2id and
+ * timing-equalization step itself lives in verifyLogin, which this wraps and
+ * which the OAuth consent calls directly: consent needs the verified hash as
+ * well, and must not go through login(), which would leave an orphan sessions
+ * row whose plaintext token is discarded.
  */
 export async function verifyCredentials(
   email: string,
@@ -81,10 +81,12 @@ export async function verifyCredentials(
 }
 
 /**
- * verifyCredentials, also returning the password hash that was verified. The
- * OAuth consent passes it on to the code insert, which refuses when the login's
- * hash has moved since (a reset or change committed in between, issue #567).
- * The hash stays in memory on that one path: never log or return it (rule 6).
+ * The single source of the argon2id + timing-equalization step. Returns the
+ * login's id and the password hash that was verified, or undefined for both a
+ * wrong password and an unknown email. The OAuth consent passes the result on
+ * to the code insert, which refuses when the login's hash has moved since (a
+ * reset or change committed in between, issue #567). The hash goes to that
+ * insert and nowhere else: never log it or put it in a response (rule 6).
  */
 export async function verifyLogin(
   email: string,

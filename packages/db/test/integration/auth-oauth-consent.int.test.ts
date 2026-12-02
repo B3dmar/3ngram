@@ -510,6 +510,55 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect(await familyActors(owner, client, true)).toEqual([])
   })
 
+  it('orders a mint for an account against writes to its users row (issue #574)', async () => {
+    const client = await seedClient('subject-lock-client')
+    extraClientIds.push(client)
+    // Stands in for the subject's password reset, which writes this row first.
+    const holder = holdOpen(userB, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${userB} FOR UPDATE`),
+    )
+    await holder.ready
+    const minting = track(seedCode(userB, client, userA))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    await assertPending(minting, 'mint waits on the subject row')
+    await holder.commit()
+    expect((await consumeOauthCode(await minting))?.userId).toBe(userB)
+  })
+
+  it('queues erasure behind disconnect on code rows in id order (#574)', async () => {
+    const owner = await seedUser(`oauth-codes-${randomUUID()}@test.local`)
+    const client = await seedClient('code-order-client')
+    extraClientIds.push(client)
+    await seedCode(owner, client)
+    await seedCode(owner, client)
+    const highest = (
+      await ownerPool.query<{ id: string }>(
+        'SELECT id FROM oauth_codes WHERE user_id = $1 ORDER BY id DESC LIMIT 1',
+        [owner],
+      )
+    ).rows[0]
+    if (!highest) throw new Error('expected seeded oauth_codes rows')
+    const holder = holdOpen(owner, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_codes WHERE id = ${highest.id} FOR UPDATE`),
+    )
+    await holder.ready
+    // Disconnect locks the lower code id and parks on the highest.
+    const disconnecting = track(revokeClientForUser(owner, client))
+    const [disconnectPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    expect(disconnectPid).toBeDefined()
+    // Erasure queues behind it on the lowest code id instead of locking the
+    // highest first.
+    const erasing = track(withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: disconnectPid })
+    await assertPending(disconnecting, 'disconnect waiting on highest code id')
+    await assertPending(erasing, 'erasure queued behind disconnect on lower code id')
+    await holder.commit()
+    expect(await disconnecting).toBe(0)
+    expect((await erasing)?.alreadyErased).toBe(false)
+    const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE user_id = $1', [owner])
+    expect(left.rowCount).toBe(0)
+  })
+
   it("ends one login's grants on an account and nothing else (issue #568)", async () => {
     const other = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
     const { client, code } = await actedCode('withdrawn-client', userA)

@@ -63,13 +63,15 @@ export interface Extension {
    *   deleted or erased gets the same refusal and no code) and nothing else
    *   about it.
    * - Every answer reflects each withdrawal committed before the call: no
-   *   cache, no lagging replica. The consent asks twice, before and after the
-   *   code is minted; a second answer without the account deletes that code.
+   *   cache, no lagging replica. A consent for another account asks twice,
+   *   before and after the code is minted; a second answer without the
+   *   account deletes that code.
    * - The engine does not ask again at refresh. When the deployment withdraws
    *   an account from a login it calls `revokeActorGrant(account, login)`
    *   from `@3ngram/core/auth` after the withdrawal has committed, not inside
-   *   its transaction, and retries it until it succeeds: nothing else ends
-   *   that grant. It ends the login's grants on the account and no others.
+   *   its transaction, and retries it until it succeeds: nothing in the
+   *   engine ends that grant on a withdrawal. The call ends the login's
+   *   grants on the account and no others.
    * - On an internal error, throw: no code reaches the client. An empty
    *   list reads as a withdrawal.
    */
