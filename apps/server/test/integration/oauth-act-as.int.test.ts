@@ -25,6 +25,8 @@ let loginA: string
 let accountB: string
 const outsiderEmail = `act-as-outsider-${crypto.randomUUID()}@test.local`
 const limitsResolvedFor: string[] = []
+/** What the deployment's policy grants login A; nobody else is granted anything. */
+const granted: string[] = []
 
 beforeAll(async () => {
   ;({ ctx, teardown } = await setupConformance({
@@ -32,7 +34,7 @@ beforeAll(async () => {
       capabilities: [],
       register() {},
       resolveActAs: async (login) =>
-        login === loginA ? [{ tenantId: accountB, label: 'Account B' }] : [],
+        login === loginA ? granted.map((tenantId) => ({ tenantId, label: 'Account' })) : [],
       resolveLimits: async (userId) => {
         limitsResolvedFor.push(userId)
         return {}
@@ -44,6 +46,7 @@ beforeAll(async () => {
   ])
   loginA = a.rows[0]?.id as string
   accountB = (await createUser(`act-as-b-${crypto.randomUUID()}@test.local`, PASSWORD)).id
+  granted.push(accountB)
   await createUser(outsiderEmail, PASSWORD)
 })
 
@@ -102,8 +105,7 @@ describe('authorizing a connector for another account (issue #506)', () => {
         name: 'describe_environment',
         arguments: {},
       })) as CallToolResult
-      expect(JSON.stringify(env.structuredContent ?? env.content)).toContain(accountB)
-      expect(JSON.stringify(env.structuredContent ?? env.content)).not.toContain(loginA)
+      expect((env.structuredContent as { account: { id: string } }).account.id).toBe(accountB)
       const written = (await mcp.callTool({
         name: 'remember',
         arguments: { memoryType: 'note', topic: 'act-as', content: 'written through the grant' },
@@ -147,11 +149,29 @@ describe('authorizing a connector for another account (issue #506)', () => {
     const { challenge } = pkcePair()
     const notGranted = await approve(client.client_id, challenge, outsiderEmail, accountB)
     const unknown = await approve(client.client_id, challenge, ctx.email, crypto.randomUUID())
+    // A login that does hold a grant still cannot reach an account outside it.
+    const outsider = await ownerPool.query<{ id: string }>(
+      'SELECT id FROM users WHERE email = $1',
+      [outsiderEmail],
+    )
+    const outside = await approve(client.client_id, challenge, ctx.email, outsider.rows[0]?.id)
+    expect(outside.status).toBe(403)
 
     expect(notGranted.status).toBe(403)
     expect(unknown.status).toBe(403)
     expect(await notGranted.json()).toEqual({ error: 'access_denied' })
     expect(await unknown.json()).toEqual({ error: 'access_denied' })
+    expect(await codeRows(client.client_id)).toBe(0)
+  })
+
+  it('answers a granted account that was deleted like any other refusal', async () => {
+    const gone = (await createUser(`act-as-gone-${crypto.randomUUID()}@test.local`, PASSWORD)).id
+    granted.push(gone)
+    await ownerPool.query('DELETE FROM users WHERE id = $1', [gone])
+    const client = await ctx.registerClient('none')
+    const res = await approve(client.client_id, pkcePair().challenge, ctx.email, gone)
+    expect(res.status).toBe(403)
+    expect(await res.json()).toEqual({ error: 'access_denied' })
     expect(await codeRows(client.client_id)).toBe(0)
   })
 

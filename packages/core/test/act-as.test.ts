@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { resolveConsentSubject } from '../src/auth/act-as.js'
 
 const LOGIN = '11111111-1111-4111-8111-111111111111'
-const TENANT = '22222222-2222-4222-8222-222222222222'
+const TENANT = 'abcdef22-2222-4222-8222-2222222222ef'
 const OTHER = '33333333-3333-4333-8333-333333333333'
 
 const grants = vi.fn(async (loginUserId: string) =>
@@ -27,9 +27,18 @@ describe('resolveConsentSubject', () => {
   })
 
   it('matches a granted account whatever the case of the submitted id', async () => {
-    const upper = TENANT.replace(/2/g, '2').toUpperCase()
+    const upper = TENANT.toUpperCase()
+    expect(upper).not.toBe(TENANT)
     expect(await resolveConsentSubject(LOGIN, upper, grants)).toEqual({
       userId: TENANT,
+      actorUserId: LOGIN,
+    })
+  })
+
+  it('matches when the resolver returns the id in another case, and mints for its id', async () => {
+    const shouting = async () => [{ tenantId: TENANT.toUpperCase(), label: 'Team' }]
+    expect(await resolveConsentSubject(LOGIN, TENANT, shouting)).toEqual({
+      userId: TENANT.toUpperCase(),
       actorUserId: LOGIN,
     })
   })

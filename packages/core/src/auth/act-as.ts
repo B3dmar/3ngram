@@ -13,7 +13,12 @@ export interface ActAsTarget {
   label: string
 }
 
-/** The accounts `loginUserId` may authorize, as the deployment decides. */
+/**
+ * The accounts `loginUserId` may authorize, as the deployment decides. The
+ * resolver owns that policy in full: it must return only accounts that are
+ * live and verified, and a grant made through it is not re-checked at refresh,
+ * so a deployment that withdraws an account must revoke the grant itself.
+ */
 export type ActAsResolver = (loginUserId: string) => Promise<readonly ActAsTarget[]>
 
 /** The code's subject, and the login that authorized it when they differ. */
@@ -37,7 +42,9 @@ export async function resolveConsentSubject(
   if (resolveActAs === undefined) return undefined
   const wanted = account.toLowerCase()
   const targets = await resolveActAs(loginUserId)
-  if (!targets.some((target) => target.tenantId.toLowerCase() === wanted)) return undefined
+  const target = targets.find((candidate) => candidate.tenantId.toLowerCase() === wanted)
+  if (target === undefined) return undefined
   if (wanted === loginUserId.toLowerCase()) return { userId: loginUserId }
-  return { userId: wanted, actorUserId: loginUserId }
+  // The subject is the resolver's own id for the account, never the form value.
+  return { userId: target.tenantId, actorUserId: loginUserId }
 }

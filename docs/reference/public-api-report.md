@@ -1678,7 +1678,7 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `AppOptions` | interface | `dfea1b083f73` |
-| `Extension` | interface | `d2f17b5f34bb` |
+| `Extension` | interface | `b0b6824566c0` |
 | `RESOURCE_LIMITS_ENFORCED` | const | `3a196bd283fc` |
 | `createApp` | function | `b4fbf33cc40e` |
 

@@ -53,7 +53,11 @@ export interface Extension {
    * besides itself (issue #506). createApp threads it into the consent POST,
    * which re-resolves the requested account through it after the credential
    * check. Absent (self-host), or returning nothing, a login authorizes only
-   * itself. Who may act for whom is the extension's data, never the engine's.
+   * itself, and it does that by sending no `account` at all: its own id is
+   * refused unless the hook returns it. The hook returns only live, verified
+   * accounts, and revokes a grant itself when it withdraws an account (the
+   * engine does not ask again at refresh). Who may act for whom is the
+   * extension's data, never the engine's.
    */
   resolveActAs?: ActAsResolver
   /** Attach hosted-only routes/handlers to the server at the composition root. */

@@ -29,6 +29,7 @@
 // Never log credentials, codes, or CSRF tokens.
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { contentDigest, loadOAuthConfig, log } from '@3ngram/config'
+import { AccountDeletedError } from '@3ngram/core'
 import {
   type ActAsResolver,
   type ClientMetadataResolver,
@@ -260,6 +261,15 @@ function logAuthorizeRejection(clientId: unknown, reason: AuthorizeFailure): voi
   )
 }
 
+/** The one answer for an `account` this login cannot authorize: ids-free line, no code. */
+function refuseAccount(res: Response, clientId: string): void {
+  log().info(
+    { client_id_prefix: clientIdPrefix(clientId), outcome: 'access_denied' },
+    'oauth: authorize endpoint',
+  )
+  res.status(403).json({ error: 'access_denied' })
+}
+
 /** GET: validate, then serve the consent form with a fresh CSRF pair. */
 async function handleAuthorizeGet(
   req: Request,
@@ -367,22 +377,23 @@ async function handleConsentPost(
   // authenticated. No resolver, an account it does not grant and an unknown id
   // all get this one refusal, and no code.
   const subject = await resolveConsentSubject(userId, parsed.data.account, resolveActAs)
-  if (subject === undefined) {
-    res.status(403).json({ error: 'access_denied' })
-    return
+  if (subject === undefined) return refuseAccount(res, parsed.data.client_id)
+  const grant = {
+    ...subject,
+    codeChallenge: parsed.data.code_challenge,
+    redirectUri: target.redirectUri,
+    redirectUriSupplied: target.redirectUriSupplied,
+    ...(parsed.data.scope === undefined ? {} : { scopes: parsed.data.scope.split(' ') }),
+    ...(parsed.data.state === undefined ? {} : { state: parsed.data.state }),
   }
-  await createOAuthServerProvider(config).authorize(
-    target.client,
-    {
-      ...subject,
-      codeChallenge: parsed.data.code_challenge,
-      redirectUri: target.redirectUri,
-      redirectUriSupplied: target.redirectUriSupplied,
-      ...(parsed.data.scope === undefined ? {} : { scopes: parsed.data.scope.split(' ') }),
-      ...(parsed.data.state === undefined ? {} : { state: parsed.data.state }),
-    },
-    res,
-  )
+  try {
+    await createOAuthServerProvider(config).authorize(target.client, grant, res)
+  } catch (error) {
+    // A granted account that was deleted meanwhile mints nothing; answer it
+    // like any other account this login cannot authorize, not as a 500.
+    if (subject.actorUserId === undefined || !(error instanceof AccountDeletedError)) throw error
+    refuseAccount(res, parsed.data.client_id)
+  }
 }
 
 /** Build the /oauth/authorize router behind the injected per-IP limiter. */
