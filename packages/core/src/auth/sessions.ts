@@ -99,10 +99,7 @@ export async function verifyLogin(
 }
 
 /**
- * Authenticate a credential pair and mint a session. Returns undefined for
- * BOTH a wrong password and an unknown email — the caller maps either to a
- * uniform 401 (no user enumeration); verifyLogin() owns the timing-safe
- * verify step.
+ * Mint a session for an already-authenticated user; authenticates nothing.
  *
  * `ttlHours` is supplied by the transport (it owns the env contract via
  * loadEnv) so core stays free of a config dependency and the TTL is a single,
@@ -115,6 +112,12 @@ export async function issueSession(userId: string, ttlHours: number): Promise<Se
   return { userId, token, expiresAt }
 }
 
+/**
+ * Authenticate a credential pair and mint a session. Returns undefined for
+ * BOTH a wrong password and an unknown email — the caller maps either to a
+ * uniform 401 (no user enumeration); verifyLogin() owns the timing-safe
+ * verify step.
+ */
 export async function login(
   email: string,
   password: string,

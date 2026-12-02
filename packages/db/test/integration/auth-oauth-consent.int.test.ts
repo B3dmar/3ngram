@@ -532,27 +532,43 @@ describe('the acting login travels with the grant (issue #506)', () => {
     const owner = await seedUser(`oauth-codes-${randomUUID()}@test.local`)
     const client = await seedClient('code-order-client')
     extraClientIds.push(client)
-    const low = await seedCode(owner, client)
-    const high = await seedCode(owner, client)
-    const ids = await ownerPool.query<{ id: string }>(
-      'SELECT id FROM oauth_codes WHERE code_hash = ANY($1) ORDER BY id',
-      [[low, high]],
-    )
-    const [lowId, highId] = ids.rows.map((row) => row.id)
-    /** Rewrite the low row so a table scan meets the high id first. */
-    const lowLast = () =>
-      ownerPool.query('UPDATE oauth_codes SET scope = scope WHERE id = $1', [lowId])
+    /**
+     * Arrange the table so a scan meets another of the owner's codes before
+     * the one with the lowest id, which is what tells id order from scan
+     * order. Where a row lands is the storage layer's choice, so rewrite the
+     * lowest row or add a code until the layout is the one wanted.
+     */
+    const lowestNotFirst = async (): Promise<{ lowest: string; first: string }> => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const { rows } = await ownerPool.query<{ id: string; first: boolean }>(
+          `SELECT id, ctid = min(ctid) OVER () AS first
+             FROM oauth_codes WHERE user_id = $1 ORDER BY id`,
+          [owner],
+        )
+        const lowest = rows[0]?.id
+        const first = rows.find((row) => row.first)?.id
+        if (lowest !== undefined && first !== undefined && first !== lowest) {
+          return { lowest, first }
+        }
+        if (lowest !== undefined && attempt % 2 === 0) {
+          await ownerPool.query('UPDATE oauth_codes SET scope = scope WHERE id = $1', [lowest])
+        } else {
+          await seedCode(owner, client)
+        }
+      }
+      throw new Error('could not place another code before the lowest id')
+    }
     /** While the lowest id is held, the writer must hold no other code row. */
     const waitsHoldingNothing = async (write: () => Promise<unknown>) => {
-      await lowLast()
+      const { lowest, first } = await lowestNotFirst()
       const holder = holdOpen(owner, (tx) =>
-        tx.execute(sql`SELECT 1 FROM oauth_codes WHERE id = ${lowId} FOR UPDATE`),
+        tx.execute(sql`SELECT 1 FROM oauth_codes WHERE id = ${lowest} FOR UPDATE`),
       )
       await holder.ready
       const writing = track(write())
       await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
-      // Scan order would have locked the high id before parking on the low one.
-      await ownerPool.query('SELECT 1 FROM oauth_codes WHERE id = $1 FOR UPDATE NOWAIT', [highId])
+      // Scan order would have locked this row before parking on the lowest id.
+      await ownerPool.query('SELECT 1 FROM oauth_codes WHERE id = $1 FOR UPDATE NOWAIT', [first])
       await holder.commit()
       return writing
     }
