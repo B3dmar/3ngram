@@ -111,7 +111,8 @@ export interface AuthorizeCodeGrant {
    * The login the consent authenticated and the password hash it verified.
    * The code is minted only if that is still the login's hash (issue #567); a
    * reset or change in between throws CredentialChangedError. Required, so no
-   * caller can skip that check by leaving it out.
+   * caller can skip that check by leaving it out: authorize also refuses at
+   * runtime, before minting anything, when it is missing.
    */
   login: VerifiedLogin
   /**
@@ -423,6 +424,12 @@ export function createOAuthServerProvider(
     skipLocalPkceValidation: true,
 
     async authorize(client, params, res) {
+      // The type requires `login`; a caller without types (plain JavaScript)
+      // must not be able to skip the current-password check by omitting it.
+      const login: VerifiedLogin | undefined = params.login
+      if (typeof login?.userId !== 'string' || typeof login.passwordHash !== 'string') {
+        throw new TypeError('authorize requires the verified login')
+      }
       const code = randomBytes(TOKEN_BYTES).toString('base64url')
       const scope =
         params.scopes !== undefined && params.scopes.length > 0

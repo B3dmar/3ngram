@@ -512,7 +512,7 @@ its row here even when its name and kind are unchanged.
 | `ActAsWithdrawnError` | class | `36f534bbe4a3` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `4e6183c4a389` |
+| `AuthorizeCodeGrant` | interface | `f52060dbf3da` |
 | `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |

@@ -112,6 +112,22 @@ describe('authorize', () => {
     expect(insertOauthCode.mock.calls.map((call) => call[2])).toEqual([LOGIN, LOGIN])
   })
 
+  it('mints nothing when the verified login is missing at runtime (#574)', async () => {
+    const grant = {
+      userId: USER_ID,
+      codeChallenge: s256Challenge(VERIFIER),
+      redirectUri: 'https://client.example/cb',
+      redirectUriSupplied: true,
+    }
+    const untyped = provider().authorize as (...args: unknown[]) => Promise<void>
+    for (const login of [undefined, {}, { userId: USER_ID }]) {
+      await expect(untyped(CLIENT, { ...grant, login }, makeRedirectSpy())).rejects.toThrow(
+        TypeError,
+      )
+    }
+    expect(insertOauthCode).not.toHaveBeenCalled()
+  })
+
   it('stores a HASHED single-use code with a 60s TTL and redirects with code+state', async () => {
     insertOauthCode.mockResolvedValue(undefined)
     const res = makeRedirectSpy()

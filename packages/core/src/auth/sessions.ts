@@ -61,8 +61,9 @@ export { CredentialChangedError, LoginDisabledError }
 
 /**
  * Verify a credential pair WITHOUT minting a session. Returns the authenticated
- * subject's user id, or undefined for BOTH a wrong password and an unknown email
- * — the caller maps either to a uniform 401 (no user enumeration). The
+ * subject's user id, or undefined in every case verifyLogin() answers that way
+ * (wrong password, unknown email, sign-in disabled) — the caller maps all of
+ * them to a uniform 401 (no user enumeration). The
  * unknown-user branch still runs an argon2id verify against a dummy hash so the
  * two failure paths are timing-equivalent and the 401 cannot be turned into an
  * enumeration oracle.
@@ -120,9 +121,10 @@ export async function issueSession(userId: string, ttlHours: number): Promise<Se
 }
 
 /**
- * Authenticate a credential pair and mint a session. Returns undefined for
- * BOTH a wrong password and an unknown email — the caller maps either to a
- * uniform 401 (no user enumeration); verifyLogin() owns the timing-safe
+ * Authenticate a credential pair and mint a session. Returns undefined in
+ * every case verifyLogin() answers that way, and when sign-in is disabled
+ * between that check and the session insert — the caller maps all of them to
+ * a uniform 401 (no user enumeration); verifyLogin() owns the timing-safe
  * verify step.
  */
 export async function login(
