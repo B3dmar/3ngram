@@ -89,6 +89,24 @@ describe('authorize', () => {
     return { redirect: vi.fn((_status: number, _url: string) => {}) }
   }
 
+  it('stores the authorizing login on a code minted for another account (issue #506)', async () => {
+    insertOauthCode.mockResolvedValue(undefined)
+    const ACTOR = '22222222-2222-2222-2222-222222222222'
+    const grant = {
+      userId: USER_ID,
+      codeChallenge: s256Challenge(VERIFIER),
+      redirectUri: 'https://client.example/cb',
+      redirectUriSupplied: true,
+    }
+    await provider().authorize(CLIENT, { ...grant, actorUserId: ACTOR }, makeRedirectSpy())
+    await provider().authorize(CLIENT, grant, makeRedirectSpy())
+
+    const rows = insertOauthCode.mock.calls as [string, Record<string, unknown>][]
+    expect(rows[0]?.[0]).toBe(USER_ID)
+    expect(rows[0]?.[1].actorUserId).toBe(ACTOR)
+    expect(rows[1]?.[1].actorUserId).toBeUndefined()
+  })
+
   it('stores a HASHED single-use code with a 60s TTL and redirects with code+state', async () => {
     insertOauthCode.mockResolvedValue(undefined)
     const res = makeRedirectSpy()
@@ -279,6 +297,31 @@ describe('exchangeAuthorizationCode (consume-then-verify)', () => {
     await provider(undefined, onIssued).exchangeRefreshToken(CLIENT, 'refresh-1')
 
     expect(onIssued).toHaveBeenCalledExactlyOnceWith({ userId: USER_ID, actorUserId: null })
+  })
+
+  it('returns the tokens when the issuance observer throws (issue #548)', async () => {
+    const onIssued = vi.fn(() => {
+      throw new Error('observer failed')
+    })
+    consumeOauthCode.mockResolvedValue(consumed)
+    const issued = await provider(undefined, onIssued).exchangeAuthorizationCode(
+      CLIENT,
+      'the-code',
+      VERIFIER,
+    )
+    expect(issued.access_token).toEqual(expect.any(String))
+
+    resolveOauthToken.mockResolvedValue({
+      userId: USER_ID,
+      clientId: CLIENT.client_id,
+      kind: 'refresh',
+      scope: 'memory:read',
+      expiresAt: new Date(Date.now() + 86_400_000),
+    })
+    rotateOauthRefreshToken.mockResolvedValue({ actorUserId: null })
+    const rotated = await provider(undefined, onIssued).exchangeRefreshToken(CLIENT, 'refresh-1')
+    expect(rotated.access_token).toEqual(expect.any(String))
+    expect(onIssued).toHaveBeenCalledTimes(2)
   })
 
   it('validates and forwards the active-client cap on authorization-code issuance', async () => {

@@ -16,6 +16,9 @@
 //   POST 302 to the resolved redirect_uri with code+state on success;
 //        400/403 (schema / CSRF) as above; 401 re-renders the form on wrong
 //        credentials (uniform — no user enumeration, login() handles timing).
+//        403 access_denied, after the credential check, when the optional
+//        `account` field names an account this login may not authorize
+//        (issue #506; one answer for not granted, unknown and no resolver).
 //
 // CSRF (same-site + token): a double-submit pair — the GET mints
 // a CSPRNG token into BOTH a SameSite=Lax HttpOnly cookie and a hidden field;
@@ -27,6 +30,7 @@
 import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { contentDigest, loadOAuthConfig, log } from '@3ngram/config'
 import {
+  type ActAsResolver,
   type ClientMetadataResolver,
   type ClientResolutionFailure,
   createOAuthServerProvider,
@@ -34,6 +38,7 @@ import {
   MEMORY_READ_SCOPE,
   MEMORY_WRITE_SCOPE,
   type OAuthClientInformation,
+  resolveConsentSubject,
   resolveOAuthClient,
   resolveRegisteredRedirectUri,
   verifyCredentials,
@@ -50,6 +55,8 @@ import type { RateLimiterMiddleware } from '../middleware/rate-limit.js'
 export interface OAuthAuthorizeRouterOptions {
   limiter: RateLimiterMiddleware
   clientMetadataResolver: ClientMetadataResolver
+  /** Accounts a login may authorize besides itself (issue #506); absent = none. */
+  resolveActAs?: ActAsResolver | undefined
 }
 
 const CSRF_COOKIE = 'oauth_csrf'
@@ -287,7 +294,7 @@ async function handleAuthorizeGet(
 async function handleConsentPost(
   req: Request,
   res: Response,
-  clientMetadataResolver: ClientMetadataResolver,
+  { clientMetadataResolver, resolveActAs }: OAuthAuthorizeRouterOptions,
 ): Promise<void> {
   const parsed = consentSubmissionSchema.safeParse(req.body)
   if (!parsed.success) {
@@ -356,10 +363,18 @@ async function handleConsentPost(
       )
     return
   }
+  // Issue #506: the requested account is re-resolved for the login that just
+  // authenticated. No resolver, an account it does not grant and an unknown id
+  // all get this one refusal, and no code.
+  const subject = await resolveConsentSubject(userId, parsed.data.account, resolveActAs)
+  if (subject === undefined) {
+    res.status(403).json({ error: 'access_denied' })
+    return
+  }
   await createOAuthServerProvider(config).authorize(
     target.client,
     {
-      userId,
+      ...subject,
       codeChallenge: parsed.data.code_challenge,
       redirectUri: target.redirectUri,
       redirectUriSupplied: target.redirectUriSupplied,
@@ -381,7 +396,7 @@ export function oauthAuthorizeRouter(options: OAuthAuthorizeRouterOptions): Rout
     options.limiter,
     urlencoded({ extended: false }),
     (req, res, next) => {
-      handleConsentPost(req, res, options.clientMetadataResolver).catch(next)
+      handleConsentPost(req, res, options).catch(next)
     },
   )
   return router

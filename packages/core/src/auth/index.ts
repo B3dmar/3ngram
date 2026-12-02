@@ -9,6 +9,12 @@ export {
   ResourceLimitExceededError,
 } from '@3ngram/db'
 export {
+  type ActAsResolver,
+  type ActAsTarget,
+  type ConsentSubject,
+  resolveConsentSubject,
+} from './act-as.js'
+export {
   type ApiKeyMetadata,
   authenticateApiKey,
   hashApiKey,
