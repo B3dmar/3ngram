@@ -117,6 +117,11 @@ export async function peekResetToken(tokenHash: string): Promise<string | undefi
  * default, which no engine role, database or connection in this repository
  * overrides. What depends on it:
  *
+ * (A password change, rotatePasswordAndRevokeOthers in auth-sessions.ts, is
+ * in the reset's position towards a session insert: its `UPDATE users` waits
+ * on the insert's FOR SHARE, and its session delete, a new statement, must
+ * see the session that committed meanwhile.)
+ *
  * - The reset's `UPDATE users` waits on a `users` row that a code mint, an
  *   exchange or a session insert holds FOR SHARE. The reset then deletes that
  *   login's sessions and codes and revokes its tokens. Each statement in the
@@ -128,7 +133,7 @@ export async function peekResetToken(tokenHash: string): Promise<string | undefi
  *   lock, returns the row as the reset committed it. Three cases:
  *   - a code mint or a session insert reading the LOGIN's row compares the
  *     hash it verified with the new one and refuses;
- *   - an exchange compares no hash. Its next statement reads the code again
+ *   - an exchange compares no hash. A later statement reads the code again
  *     on a new snapshot, finds it deleted, and refuses;
  *   - a code mint reading the SUBJECT's row (a reset of the account the code
  *     is for, not of the login) goes ahead: it is a mint made after that

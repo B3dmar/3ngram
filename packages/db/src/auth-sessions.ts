@@ -77,8 +77,9 @@ export async function resolveSession(tokenHash: string): Promise<ResolvedSession
  * hash and mints nothing. Without the read, a sign-in that checked the old
  * password just before a reset committed could insert its session after the
  * reset had revoked sessions, and keep it. This is the code mint's rule
- * (insertOauthCode, issue #567) and has its READ COMMITTED dependency
- * (resetPasswordAtomic). Omit `login` only where no password was checked:
+ * (insertOauthCode, issue #567) and has its READ COMMITTED dependency, for
+ * the reset and for rotatePasswordAndRevokeOthers below alike (see the note
+ * on resetPasswordAtomic). Omit `login` only where no password was checked:
  * email verification mints a session for a link, not for a password.
  *
  * @throws TypeError `login` is for another user than the session.

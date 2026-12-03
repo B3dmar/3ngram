@@ -68,11 +68,13 @@ export { CredentialChangedError, LoginDisabledError }
  * two failure paths are timing-equivalent and the 401 cannot be turned into an
  * enumeration oracle.
  *
- * login() calls this and adds the session INSERT. The argon2id and
- * timing-equalization step itself lives in verifyLogin, which this wraps and
- * which the OAuth consent calls directly: consent needs the verified hash as
- * well, and must not go through login(), which would leave an orphan sessions
- * row whose plaintext token is discarded.
+ * This answers "is this the password", nothing more. The argon2id and
+ * timing-equalization step lives in verifyLogin, which this wraps. A caller
+ * that goes on to mint something for the login (a session, an OAuth code)
+ * must call verifyLogin instead and pass its handle on: the mint compares
+ * the verified hash under a row lock, and an id alone cannot be compared.
+ * login() and the OAuth consent do that (issues #567, #575). Never pair this
+ * with issueSession for a password sign-in.
  */
 export async function verifyCredentials(
   email: string,
