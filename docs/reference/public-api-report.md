@@ -596,6 +596,7 @@ its row here even when its name and kind are unchanged.
 | `oauthClientsStore` | const | `4338ac7db198` |
 | `parseScopes` | function | `aebbd4d86fd9` |
 | `passwordFingerprint` | function | `8b6348e173f1` |
+| `pickerChoiceAccount` | function | `21dd91cf70a0` |
 | `provisionVerifiedAccount` | function | `2bee0b84af8e` |
 | `redeemLoginProof` | function | `0791cc1ee630` |
 | `registerOAuthClient` | function | `93b2787a46ef` |
@@ -606,6 +607,7 @@ its row here even when its name and kind are unchanged.
 | `resetPassword` | function | `3ed4c57d8c44` |
 | `resolveConsentSubject` | function | `71a644eb389a` |
 | `resolveOAuthClient` | function | `e77b9299f759` |
+| `resolvePickerTargets` | function | `f48b00498631` |
 | `resolveRegisteredRedirectUri` | function | `5649537c825e` |
 | `revokeActorGrant` | function | `800edf12d28d` |
 | `revokeApiKey` | function | `44d18e5177c8` |
@@ -895,6 +897,7 @@ its row here even when its name and kind are unchanged.
 | `getMemoryHistory` | function | `459dc80404ab` |
 | `getOpenResolutionProposal` | function | `71b0e818dc73` |
 | `getRetrievalPolicy` | function | `80728d8897ec` |
+| `getSignInPasswordHashById` | function | `2af02c6ce8e0` |
 | `getUserBudget` | function | `e6ac3952f049` |
 | `getUserByEmail` | function | `4ee1ec0002c4` |
 | `getUserIdentityById` | function | `53d8765b14c3` |

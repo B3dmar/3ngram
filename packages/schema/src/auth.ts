@@ -444,8 +444,10 @@ export type AuthorizeRequest = z.infer<typeof authorizeRequestSchema>
  * accounts. That page's POST carries no credentials; it carries the
  * `login_proof` the first POST was answered with, and the chosen `account`.
  * So a submission is one of two shapes, credentials or proof, never neither:
- * a body with both is read as credentials (the proof is dropped), and a body
- * with a proof must name the account.
+ * a body with valid credential fields is read as credentials (a proof beside
+ * them is dropped), any other body is read as a proof, and a body with a
+ * proof must name the account. Which shape a body parses as grants nothing:
+ * the route still verifies the password or the proof.
  */
 const consentCommonSchema = authorizeRequestSchema.extend({
   csrf_token: z.string().min(1).max(256),

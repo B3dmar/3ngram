@@ -41,7 +41,7 @@
 //
 // Never log a proof or any claim value (hard rule 6).
 import { createHash } from 'node:crypto'
-import { getUserPasswordHashById, type VerifiedLogin } from '@3ngram/db'
+import { getSignInPasswordHashById, type VerifiedLogin } from '@3ngram/db'
 import { createLocalJWKSet, importJWK, jwtVerify, SignJWT } from 'jose'
 import { derivePublicJwks, normalizeIssuer, type OAuthVerifyConfig } from './oauth.js'
 
@@ -181,7 +181,9 @@ export async function verifyLoginProof(
  * verified. Only then is the hash passed on, so the mint's own locked
  * comparison covers a change that lands after this read. A proof signed before
  * a password reset or change therefore redeems to nothing (issue #567), and so
- * does a proof whose login no longer exists.
+ * does a proof whose login no longer exists or whose sign-in was disabled
+ * since (issue #529): that login gets the one answer before any account is
+ * resolved for it.
  */
 export async function redeemLoginProof(
   proof: string,
@@ -191,7 +193,7 @@ export async function redeemLoginProof(
 ): Promise<VerifiedLogin | undefined> {
   const verified = await verifyLoginProof(proof, request, config, now)
   if (verified === undefined) return undefined
-  const passwordHash = await getUserPasswordHashById(verified.userId)
+  const passwordHash = await getSignInPasswordHashById(verified.userId)
   if (passwordHash === undefined) return undefined
   if (passwordFingerprint(passwordHash) !== verified.passwordFingerprint) return undefined
   return { userId: verified.userId, passwordHash }

@@ -59,9 +59,11 @@ import {
   LoginDisabledError,
   type LoginProofRequest,
   type OAuthClientInformation,
+  pickerChoiceAccount,
   redeemLoginProof,
   resolveConsentSubject,
   resolveOAuthClient,
+  resolvePickerTargets,
   resolveRegisteredRedirectUri,
   signLoginProof,
   type VerifiedLogin,
@@ -333,8 +335,8 @@ interface AuthenticatedConsent {
 /**
  * Establish the login: from the credentials, or from the login proof the
  * account picker carries in their place (issue #506). Every failure of a
- * proof (bad signature, expired, another request's, a password changed since)
- * gets the wrong-password answer. Answers the request and returns undefined
+ * proof (bad signature, expired, another request's, a password changed or
+ * sign-in disabled since) gets the wrong-password answer. Answers the request and returns undefined
  * when it fails.
  */
 async function authenticateConsent(c: ConsentRequest): Promise<AuthenticatedConsent | undefined> {
@@ -345,10 +347,7 @@ async function authenticateConsent(c: ConsentRequest): Promise<AuthenticatedCons
       rerenderCredentials(c, 401, INVALID_CREDENTIALS)
       return undefined
     }
-    // The picker lists the login's own account under its own id. That choice
-    // is the login authorizing itself, which needs no grant from the resolver.
-    const own = data.account.toLowerCase() === login.userId.toLowerCase()
-    return { login, account: own ? undefined : data.account }
+    return { login, account: pickerChoiceAccount(login.userId, data.account) }
   }
   // Consent only needs to confirm identity, not establish a session — calling
   // verifyLogin (not login) avoids leaving an orphan sessions row whose
@@ -381,11 +380,7 @@ async function offerAccountPicker(
   login: VerifiedLogin,
   email: string,
 ): Promise<boolean> {
-  if (c.resolveActAs === undefined) return false
-  const own = login.userId.toLowerCase()
-  const targets = (await c.resolveActAs(login.userId)).filter(
-    (target) => target.tenantId.toLowerCase() !== own,
-  )
+  const targets = await resolvePickerTargets(login.userId, c.resolveActAs)
   if (targets.length === 0) return false
   const loginProof = await signLoginProof(login, proofRequest(c), c.config)
   const csrfToken = issueCsrfToken(c.req, c.res)

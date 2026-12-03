@@ -71,6 +71,36 @@ export async function resolveConsentSubject(
 }
 
 /**
+ * The other accounts the account picker offers `loginUserId`, in the
+ * resolver's order: its answer without the login itself, which the picker
+ * always lists first on its own. Empty means no picker (no resolver, nothing
+ * granted, or only the login itself): the login authorizes itself in one step.
+ */
+export async function resolvePickerTargets(
+  loginUserId: string,
+  resolveActAs: ActAsResolver | undefined,
+): Promise<readonly ActAsTarget[]> {
+  if (resolveActAs === undefined) return []
+  const own = loginUserId.toLowerCase()
+  return (await resolveActAs(loginUserId)).filter((target) => target.tenantId.toLowerCase() !== own)
+}
+
+/**
+ * The `account` to resolve for a choice made on the account picker:
+ * `undefined` (the login itself) when the choice is the login's own id,
+ * otherwise the choice, which {@link resolveConsentSubject} still has to
+ * accept. The picker lists the login's own account under its own id, and a
+ * login authorizing itself needs no grant from the resolver.
+ *
+ * Only for a picker choice. A consent that names `account` in one step is
+ * resolved as given, so there the login's own id still has to be one the
+ * resolver returns.
+ */
+export function pickerChoiceAccount(loginUserId: string, choice: string): string | undefined {
+  return choice.toLowerCase() === loginUserId.toLowerCase() ? undefined : choice
+}
+
+/**
  * Thrown by the code mint when the deployment stopped granting the account
  * while the consent was in flight (issue #568). The code it minted was
  * deleted again and nothing else was touched: the login's earlier grants on

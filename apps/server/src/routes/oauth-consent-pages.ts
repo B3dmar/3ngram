@@ -119,9 +119,12 @@ function page(view: ConsentView, heading: string, body: string): string {
 
 /** Render the combined credentials + consent page (client name, redirect HOST, scopes). */
 export function renderConsentPage(view: ConsentView): string {
-  // Issue #506: a re-rendered form (wrong password, unverified email, a login
-  // proof that no longer holds) keeps the account the POST asked for, so the
-  // retry cannot fall back to the login's own account. Never on the GET form.
+  // Issue #506: a form re-rendered after a credentials POST (wrong password,
+  // unverified email) keeps the account that POST asked for, so the retry
+  // cannot fall back to the login's own account. Never on the GET form, and
+  // not after a login proof that no longer holds: the route drops the account
+  // there, so signing in again asks the resolver afresh and leads back to the
+  // picker (or, when nothing is granted any more, to the login's own account).
   return page(
     view,
     'Authorize access',

@@ -32,6 +32,8 @@ let selfOnly: string
 const LABEL = 'Team <B> & "co"'
 /** What the deployment grants login A. `selfOnly` is granted only itself. */
 let granted: string[] = []
+let hookCalls = 0
+let hookFails = false
 
 beforeAll(async () => {
   ;({ ctx, teardown } = await setupConformance({
@@ -39,6 +41,8 @@ beforeAll(async () => {
       capabilities: [],
       register() {},
       resolveActAs: async (login) => {
+        hookCalls += 1
+        if (hookFails) throw new Error('resolver down')
         if (login === loginA) return granted.map((tenantId) => ({ tenantId, label: LABEL }))
         if (login === selfOnly) return [{ tenantId: selfOnly.toUpperCase(), label: 'Me' }]
         return []
@@ -357,10 +361,50 @@ describe('the account picker on consent (issue #506)', () => {
     const page = await picker(client.client_id, pkcePair().challenge)
     await ownerPool.query('UPDATE users SET login_disabled_at = now() WHERE id = $1', [loginA])
     try {
-      await expectWrongPasswordAnswer(await choose(page, accountB), client.client_id)
+      // One answer whatever was chosen (granted, not granted, unknown, own),
+      // and the resolver is not asked on behalf of a disabled login.
+      const before = hookCalls
+      for (const account of [accountB, outsider, crypto.randomUUID(), loginA]) {
+        await expectWrongPasswordAnswer(await choose(page, account), client.client_id)
+      }
+      expect(hookCalls).toBe(before)
     } finally {
       await ownerPool.query('UPDATE users SET login_disabled_at = NULL WHERE id = $1', [loginA])
     }
+  })
+
+  it('holds the picker POST to the client, redirect and resource checks', async () => {
+    const client = await ctx.registerClient('none')
+    const page = await picker(client.client_id, pkcePair().challenge)
+    const refusals: [Record<string, string>, number, string][] = [
+      [{ client_id: crypto.randomUUID() }, 400, 'invalid_client'],
+      [{ redirect_uri: 'https://other.example/cb' }, 400, 'invalid_client'],
+      [{ resource: 'https://other.example/mcp' }, 400, 'invalid_target'],
+    ]
+    for (const [overrides, status, error] of refusals) {
+      const res = await choose(page, accountB, overrides)
+      expect(res.status).toBe(status)
+      expect(((await res.json()) as { error: string }).error).toBe(error)
+    }
+    expect(await codes(client.client_id)).toEqual([])
+  })
+
+  it('fails the consent, minting nothing, when the resolver throws', async () => {
+    const client = await ctx.registerClient('none')
+    const page = await picker(client.client_id, pkcePair().challenge)
+    hookFails = true
+    try {
+      // Deciding whether to show the picker: this now fails a consent that
+      // names no account, including one from a login granted nothing.
+      for (const email of [ctx.email, outsiderEmail]) {
+        expect((await signIn(client.client_id, pkcePair().challenge, email)).status).toBe(500)
+      }
+      // Re-resolving the choice.
+      expect((await choose(page, accountB)).status).toBe(500)
+    } finally {
+      hookFails = false
+    }
+    expect(await codes(client.client_id)).toEqual([])
   })
 
   it('holds the picker POST to the CSRF pair and to the schema', async () => {

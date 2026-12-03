@@ -16,7 +16,9 @@ export {
   type ActAsTarget,
   ActAsWithdrawnError,
   type ConsentSubject,
+  pickerChoiceAccount,
   resolveConsentSubject,
+  resolvePickerTargets,
 } from './act-as.js'
 export {
   type ApiKeyMetadata,

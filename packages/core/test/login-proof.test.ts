@@ -14,8 +14,8 @@ const resolveOauthToken = vi.fn(async () => ({
   scope: 'memory:read',
   expiresAt: new Date(Date.now() + 3_600_000),
 }))
-const getUserPasswordHashById = vi.fn<(id: string) => Promise<string | undefined>>()
-vi.mock('@3ngram/db', () => ({ resolveOauthToken, getUserPasswordHashById }))
+const getSignInPasswordHashById = vi.fn<(id: string) => Promise<string | undefined>>()
+vi.mock('@3ngram/db', () => ({ resolveOauthToken, getSignInPasswordHashById }))
 
 const {
   LOGIN_PROOF_TTL_SECONDS,
@@ -239,32 +239,32 @@ describe('login proof', () => {
 
   describe('redeemLoginProof', () => {
     it('returns the login with its stored hash while that hash is the verified one', async () => {
-      getUserPasswordHashById.mockResolvedValue(LOGIN.passwordHash)
+      getSignInPasswordHashById.mockResolvedValue(LOGIN.passwordHash)
       const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
       expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toEqual(LOGIN)
-      expect(getUserPasswordHashById).toHaveBeenCalledWith(LOGIN.userId)
+      expect(getSignInPasswordHashById).toHaveBeenCalledWith(LOGIN.userId)
     })
 
     it('redeems to nothing once the password hash has moved', async () => {
-      getUserPasswordHashById.mockResolvedValue(`${LOGIN.passwordHash}-changed`)
+      getSignInPasswordHashById.mockResolvedValue(`${LOGIN.passwordHash}-changed`)
       const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
       expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toBeUndefined()
     })
 
-    it('redeems to nothing when the login no longer exists', async () => {
-      getUserPasswordHashById.mockResolvedValue(undefined)
+    it('redeems to nothing when the login no longer exists or may not sign in', async () => {
+      getSignInPasswordHashById.mockResolvedValue(undefined)
       const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
       expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toBeUndefined()
     })
 
     it('does not read the user for a proof that fails verification', async () => {
-      getUserPasswordHashById.mockClear()
-      getUserPasswordHashById.mockResolvedValue(LOGIN.passwordHash)
+      getSignInPasswordHashById.mockClear()
+      getSignInPasswordHashById.mockResolvedValue(LOGIN.passwordHash)
       const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
       const other = { ...REQUEST, clientId: 'client-y' }
       expect(await redeemLoginProof(proof, other, config, NOW)).toBeUndefined()
       expect(await redeemLoginProof(proof, REQUEST, config, secondsLater(300))).toBeUndefined()
-      expect(getUserPasswordHashById).not.toHaveBeenCalled()
+      expect(getSignInPasswordHashById).not.toHaveBeenCalled()
     })
   })
 })
