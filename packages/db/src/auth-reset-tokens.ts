@@ -112,20 +112,35 @@ export async function peekResetToken(tokenHash: string): Promise<string | undefi
  * DB; hard rule 6 — never log the hash). The unscoped admin handle calls the
  * function; the function (owned by the migration role) is what bypasses RLS.
  *
- * Isolation (issue #574): the reset, the code mint and the exchange rely on
- * READ COMMITTED, the Postgres default, which no engine role, database or
- * connection in this repository overrides. Two things depend on it:
+ * Isolation (issues #574, #575): the reset, the code mint, the exchange and
+ * the password sign-in's session insert rely on READ COMMITTED, the Postgres
+ * default, which no engine role, database or connection in this repository
+ * overrides. What depends on it:
  *
- * - The reset waits on a `users` row a code mint or an exchange holds FOR
- *   SHARE (its `UPDATE users`), and then deletes that login's codes and
- *   revokes its tokens. Each statement in the function takes a new snapshot,
- *   so those later statements see the code or pair that committed during the
- *   wait. Under REPEATABLE READ they would run on the snapshot from before
- *   the wait and miss it: a code or pair would outlive the reset.
- * - A mint or exchange that waits on the reset's row lock gets, from its
- *   FOR SHARE read, the row as the reset committed it, and refuses on the new
- *   hash. Under REPEATABLE READ that read fails with 40001 instead: nothing
- *   is minted, but the caller sees an error, not the refusal.
+ * (A password change, rotatePasswordAndRevokeOthers in auth-sessions.ts, is
+ * in the reset's position towards a session insert: its `UPDATE users` waits
+ * on the insert's FOR SHARE, and its session delete, a new statement, must
+ * see the session that committed meanwhile.)
+ *
+ * - The reset's `UPDATE users` waits on a `users` row that a code mint, an
+ *   exchange or a session insert holds FOR SHARE. The reset then deletes that
+ *   login's sessions and codes and revokes its tokens. Each statement in the
+ *   function takes a new snapshot, so those later statements see the session,
+ *   code or pair that committed during the wait. Under REPEATABLE READ they
+ *   would run on the snapshot from before the wait and miss it: a session,
+ *   code or pair would outlive the reset.
+ * - The other direction, a FOR SHARE read that waited on the reset's row
+ *   lock, returns the row as the reset committed it. Three cases:
+ *   - a code mint or a session insert reading the LOGIN's row compares the
+ *     hash it verified with the new one and refuses;
+ *   - an exchange compares no hash. A later statement reads the code again
+ *     on a new snapshot, finds it deleted, and refuses;
+ *   - a code mint reading the SUBJECT's row (a reset of the account the code
+ *     is for, not of the login) goes ahead: it is a mint made after that
+ *     reset.
+ *   Under REPEATABLE READ all three reads fail with 40001 instead. Nothing
+ *   leaks, but the caller sees an error where it should see a refusal, and
+ *   the mint that should succeed fails too.
  *
  * Do not run these under a stronger level, and do not set
  * `default_transaction_isolation` on the runtime role or the database. The

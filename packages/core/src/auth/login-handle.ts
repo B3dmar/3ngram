@@ -44,10 +44,10 @@ export function sealLogin(login: VerifiedLogin): LoginHandle {
 }
 
 /**
- * Core only: the verified login behind a handle, for the code mint and the
- * login proof.
+ * Core only: the verified login behind a handle, for the code mint, the
+ * login proof and a password sign-in's session insert.
  *
- * @throws TypeError the value is not a handle this process made. A look-alike
+ * @throws TypeError the value is not a handle this loaded copy of core made. A look-alike
  *   object (`{ userId }`, or the old `{ userId, passwordHash }` shape) is
  *   refused, so nothing a caller assembles can stand in for a credential check.
  */

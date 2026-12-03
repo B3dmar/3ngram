@@ -20,7 +20,7 @@ import {
   resolveSession,
   rotatePasswordAndRevokeOthers,
 } from '@3ngram/db'
-import { type LoginHandle, sealLogin } from './login-handle.js'
+import { type LoginHandle, openLogin, sealLogin } from './login-handle.js'
 import { hashPassword, verifyPassword } from './password.js'
 import { InvalidCurrentPasswordError, verifyCurrentPasswordHash } from './users.js'
 
@@ -68,11 +68,13 @@ export { CredentialChangedError, LoginDisabledError }
  * two failure paths are timing-equivalent and the 401 cannot be turned into an
  * enumeration oracle.
  *
- * login() calls this and adds the session INSERT. The argon2id and
- * timing-equalization step itself lives in verifyLogin, which this wraps and
- * which the OAuth consent calls directly: consent needs the verified hash as
- * well, and must not go through login(), which would leave an orphan sessions
- * row whose plaintext token is discarded.
+ * This answers "is this the password", nothing more. The argon2id and
+ * timing-equalization step lives in verifyLogin, which this wraps. A caller
+ * that goes on to mint something for the login (a session, an OAuth code)
+ * must call verifyLogin instead and pass its handle on: the mint compares
+ * the verified hash under a row lock, and an id alone cannot be compared.
+ * login() and the OAuth consent do that (issues #567, #575). Never pair this
+ * with issueSession for a password sign-in.
  */
 export async function verifyCredentials(
   email: string,
@@ -113,21 +115,37 @@ export async function verifyLogin(
 /**
  * Mint a session for an already-authenticated user; authenticates nothing.
  *
+ * `verified` is the handle verifyLogin returned for a password sign-in. With
+ * it the insert refuses (CredentialChangedError) when the password has been
+ * reset or changed since it was checked (issue #575). Omit it only where no
+ * password was checked (email verification).
+ *
  * `ttlHours` is supplied by the transport (it owns the env contract via
  * loadEnv) so core stays free of a config dependency and the TTL is a single,
  * validated boundary value.
  */
-export async function issueSession(userId: string, ttlHours: number): Promise<SessionGrant> {
+export async function issueSession(
+  userId: string,
+  ttlHours: number,
+  verified?: LoginHandle,
+): Promise<SessionGrant> {
   const token = randomBytes(TOKEN_BYTES).toString('base64url')
   const expiresAt = new Date(Date.now() + ttlHours * MS_PER_HOUR)
-  await insertSession(userId, hashToken(token), expiresAt)
+  await insertSession(
+    userId,
+    hashToken(token),
+    expiresAt,
+    verified === undefined ? undefined : openLogin(verified),
+  )
   return { userId, token, expiresAt }
 }
 
 /**
  * Authenticate a credential pair and mint a session. Returns undefined in
- * every case verifyLogin() answers that way, and when sign-in is disabled
- * between that check and the session insert — the caller maps all of them to
+ * every case verifyLogin() answers that way, and when sign-in is disabled or
+ * the password is reset or changed between that check and the session insert
+ * (the insert compares the verified hash under a row lock, so a session never
+ * outlives a reset it raced) — the caller maps all of them to
  * a uniform 401 (no user enumeration); verifyLogin() owns the timing-safe
  * verify step.
  */
@@ -136,13 +154,17 @@ export async function login(
   password: string,
   ttlHours: number,
 ): Promise<SessionGrant | undefined> {
-  const userId = await verifyCredentials(email, password)
-  if (userId === undefined) return undefined
+  const verified = await verifyLogin(email, password)
+  if (verified === undefined) return undefined
   try {
-    return await issueSession(userId, ttlHours)
+    return await issueSession(verified.userId, ttlHours, verified)
   } catch (error) {
-    // Sign-in was disabled between the check above and the insert (#529).
-    if (error instanceof LoginDisabledError) return undefined
+    // Sign-in was disabled between the check above and the insert (#529), or
+    // the password was reset or changed in between (#575): the password that
+    // was checked is no longer the account's, so this is a wrong password.
+    if (error instanceof LoginDisabledError || error instanceof CredentialChangedError) {
+      return undefined
+    }
     throw error
   }
 }
