@@ -111,7 +111,9 @@ export interface AuthorizeCodeGrant {
    * The login the consent authenticated, as verifyLogin or redeemLoginProof
    * returned it: a handle on the login and the password hash that was verified.
    * The code is minted only if that is still the login's hash (issue #567); a
-   * reset or change in between throws CredentialChangedError. Required, so no
+   * reset or change in between throws CredentialChangedError. It must be the
+   * login approving the grant: `actorUserId` when that is set, otherwise
+   * `userId`; any other handle is refused with a TypeError. Required, so no
    * caller can skip that check by leaving it out: authorize also refuses at
    * runtime, before minting anything, when it is missing.
    */

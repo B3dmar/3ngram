@@ -512,7 +512,7 @@ its row here even when its name and kind are unchanged.
 | `ActAsWithdrawnError` | class | `36f534bbe4a3` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `4c76493e787c` |
+| `AuthorizeCodeGrant` | interface | `98da5bb7443e` |
 | `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
@@ -589,7 +589,7 @@ its row here even when its name and kind are unchanged.
 | `insertAuditLog` | function | `5ab559d1a0ae` |
 | `isPublicClientMetadataAddress` | function | `5b37fb246356` |
 | `issueApiKey` | function | `25c4e7fbc8ad` |
-| `issueSession` | function | `7da3cbb2b3d0` |
+| `issueSession` | function | `ebff31c79b98` |
 | `listApiKeys` | function | `32a72d78eb47` |
 | `listAuthorizedClients` | function | `d01051f1de76` |
 | `login` | function | `35761bd7e5ff` |
@@ -922,7 +922,7 @@ its row here even when its name and kind are unchanged.
 | `insertProposals` | function | `d9da67f8e0da` |
 | `insertResolutionProposals` | function | `a6e1fa5ab1c1` |
 | `insertRetentionProposals` | function | `10d22eed7eea` |
-| `insertSession` | function | `3952aa8da8b9` |
+| `insertSession` | function | `6613970ca9f8` |
 | `insertUnverifiedUserWithEmailVerificationToken` | function | `6891a4ff6db3` |
 | `insertUser` | function | `1526ee55b233` |
 | `listApiKeys` | function | `32a72d78eb47` |

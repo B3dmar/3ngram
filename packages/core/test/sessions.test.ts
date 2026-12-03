@@ -16,13 +16,20 @@ let storedUser: UserRow | undefined
 
 const getUserByEmail = vi.fn(async (_email: string): Promise<UserRow | undefined> => storedUser)
 const insertSession = vi.fn(
-  async (_userId: string, _tokenHash: string, _expiresAt: Date): Promise<void> => {},
+  async (
+    _userId: string,
+    _tokenHash: string,
+    _expiresAt: Date,
+    _login?: { userId: string; passwordHash: string },
+  ): Promise<void> => {},
 )
 const resolveSession = vi.fn(
   async (_tokenHash: string): Promise<ResolvedSession | undefined> => undefined,
 )
 class LoginDisabledError extends Error {}
+class CredentialChangedError extends Error {}
 vi.mock('@3ngram/db', () => ({
+  CredentialChangedError,
   getUserByEmail,
   insertSession,
   LoginDisabledError,
@@ -87,7 +94,16 @@ describe('login reuses the shared verify step', () => {
     expect(grant?.userId).toBe(USER_ID)
     expect(typeof grant?.token).toBe('string')
     expect(insertSession).toHaveBeenCalledTimes(1)
-    expect(insertSession).toHaveBeenCalledWith(USER_ID, expect.any(String), expect.any(Date))
+    // The verified hash goes with it: the insert compares it under a row lock.
+    expect(insertSession).toHaveBeenCalledWith(USER_ID, expect.any(String), expect.any(Date), {
+      userId: USER_ID,
+      passwordHash: storedUser?.passwordHash,
+    })
+  })
+
+  it('answers a password that moved before the session insert like a wrong password (issue #575)', async () => {
+    insertSession.mockRejectedValueOnce(new CredentialChangedError())
+    await expect(login('user@test.local', PASSWORD, 1)).resolves.toBeUndefined()
   })
 
   it('answers a disable that lands before the session insert like a wrong password (issue #529)', async () => {

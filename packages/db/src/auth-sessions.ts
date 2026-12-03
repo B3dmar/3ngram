@@ -15,13 +15,16 @@
 //
 // getAdminDb stays internal to this package (the barrel does not re-export it,
 // audit) — callers get this narrow typed surface only.
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
+import type { VerifiedLogin } from './auth-oauth-codes.js'
 import { getAdminDb, withTenant } from './client.js'
 import {
+  CredentialChangedError,
   guardCredentialIssuance,
   LoginDisabledError,
   userIsLiveForIssuance,
 } from './credential-guard.js'
+import { users } from './schema/identity.js'
 
 /** A resolved, non-expired session: identity + its expiry. */
 export interface ResolvedSession {
@@ -64,18 +67,47 @@ export async function resolveSession(tokenHash: string): Promise<ResolvedSession
  * every such path passes; the flag is read under the lifecycle lock
  * disableLogin holds, so a sign-in either committed before the disable or is
  * refused.
+ *
+ * `login` is the password sign-in's verified login (issue #575). With it, the
+ * user's row is read FOR SHARE and the session is refused with
+ * CredentialChangedError unless the stored hash is still the one that was
+ * verified. A reset or a password change writes that row before it revokes
+ * sessions, so it either waits for this insert and then revokes the new
+ * session with the rest, or has committed, and then this insert sees the new
+ * hash and mints nothing. Without the read, a sign-in that checked the old
+ * password just before a reset committed could insert its session after the
+ * reset had revoked sessions, and keep it. This is the code mint's rule
+ * (insertOauthCode, issue #567) and has its READ COMMITTED dependency
+ * (resetPasswordAtomic). Omit `login` only where no password was checked:
+ * email verification mints a session for a link, not for a password.
+ *
+ * @throws TypeError `login` is for another user than the session.
  */
 export async function insertSession(
   userId: string,
   tokenHash: string,
   expiresAt: Date,
+  login?: VerifiedLogin,
 ): Promise<void> {
+  if (login !== undefined && login.userId.toLowerCase() !== userId.toLowerCase()) {
+    throw new TypeError('the verified login is not the session user')
+  }
   await withTenant(userId, async (tx) => {
     await guardCredentialIssuance(tx, userId)
-    const disabled = await tx.execute(
-      sql`SELECT 1 FROM users WHERE id = ${userId} AND login_disabled_at IS NOT NULL`,
-    )
-    if (disabled.rows.length > 0) throw new LoginDisabledError()
+    if (login === undefined) {
+      const disabled = await tx.execute(
+        sql`SELECT 1 FROM users WHERE id = ${userId} AND login_disabled_at IS NOT NULL`,
+      )
+      if (disabled.rows.length > 0) throw new LoginDisabledError()
+    } else {
+      const [current] = await tx
+        .select({ passwordHash: users.passwordHash, loginDisabledAt: users.loginDisabledAt })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('share')
+      if (current?.passwordHash !== login.passwordHash) throw new CredentialChangedError()
+      if (current.loginDisabledAt !== null) throw new LoginDisabledError()
+    }
     await tx.execute(
       sql`INSERT INTO user_sessions (user_id, token_hash, expires_at)
           VALUES (${userId}, ${tokenHash}, ${expiresAt.toISOString()})`,

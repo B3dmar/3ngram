@@ -244,7 +244,13 @@ describe('verifyEmail', () => {
     expect(verifyEmailTokenAtomic.mock.calls[0]?.[1]).toBe(
       peekEmailVerificationToken.mock.calls[0]?.[1],
     )
-    expect(insertSession).toHaveBeenCalledWith(USER_ID, expect.any(String), expect.any(Date))
+    // No verified login: a link is not a password check (issue #575).
+    expect(insertSession).toHaveBeenCalledWith(
+      USER_ID,
+      expect.any(String),
+      expect.any(Date),
+      undefined,
+    )
   })
 
   it('threads resource limits into fire-and-forget welcome provisioning', async () => {
