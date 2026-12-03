@@ -111,6 +111,27 @@ export async function peekResetToken(tokenHash: string): Promise<string | undefi
  * by core BEFORE this call; only the hash is passed (plaintext never reaches the
  * DB; hard rule 6 — never log the hash). The unscoped admin handle calls the
  * function; the function (owned by the migration role) is what bypasses RLS.
+ *
+ * Isolation (issue #574): the reset, the code mint and the exchange rely on
+ * READ COMMITTED, the Postgres default, which no engine role, database or
+ * connection in this repository overrides. Two things depend on it:
+ *
+ * - The reset waits on a `users` row a code mint or an exchange holds FOR
+ *   SHARE (its `UPDATE users`), and then deletes that login's codes and
+ *   revokes its tokens. Each statement in the function takes a new snapshot,
+ *   so those later statements see the code or pair that committed during the
+ *   wait. Under REPEATABLE READ they would run on the snapshot from before
+ *   the wait and miss it: a code or pair would outlive the reset.
+ * - A mint or exchange that waits on the reset's row lock gets, from its
+ *   FOR SHARE read, the row as the reset committed it, and refuses on the new
+ *   hash. Under REPEATABLE READ that read fails with 40001 instead: nothing
+ *   is minted, but the caller sees an error, not the refusal.
+ *
+ * Do not run these under a stronger level, and do not set
+ * `default_transaction_isolation` on the runtime role or the database. The
+ * integration suite asserts the level and the absence of such a setting for
+ * the database and role it runs as (auth-reset-actor-grants.int.test.ts); it
+ * cannot see a setting made only on a production database or pooler.
  */
 export async function resetPasswordAtomic(
   tokenHash: string,

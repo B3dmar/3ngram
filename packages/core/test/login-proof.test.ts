@@ -25,6 +25,7 @@ const {
   verifyLoginProof,
 } = await import('../src/auth/login-proof.js')
 const { signAccessToken, verifyAccessToken } = await import('../src/auth/oauth.js')
+const { openLogin, sealLogin } = await import('../src/auth/login-handle.js')
 
 const ISSUER = 'https://api.3ngram.test/'
 const RESOURCE = 'https://api.3ngram.test/mcp'
@@ -34,6 +35,8 @@ const LOGIN = {
   userId: '11111111-1111-1111-1111-111111111111',
   passwordHash: '$argon2id$v=19$m=19456,t=2,p=1$c2FsdHNhbHQ$aGFzaGhhc2hoYXNoaGFzaA',
 }
+/** LOGIN as the credential check hands it on: the handle a transport holds. */
+const HANDLE = sealLogin(LOGIN)
 const REQUEST: LoginProofRequest = {
   clientId: 'client-x',
   redirectUri: 'https://client.test/callback',
@@ -90,7 +93,7 @@ async function forge(
     exp?: number
   } = {},
 ): Promise<string> {
-  const real = decodeJwt(await signLoginProof(LOGIN, REQUEST, config, NOW))
+  const real = decodeJwt(await signLoginProof(HANDLE, REQUEST, config, NOW))
   const key = overrides.key ?? current
   const iat = overrides.iat ?? Math.floor(NOW.getTime() / 1000)
   const signer = new SignJWT({ pwf: real.pwf, req: real.req, ...overrides.claims })
@@ -114,7 +117,7 @@ async function forge(
 
 describe('login proof', () => {
   it('round-trips the login and the fingerprint of its password hash', async () => {
-    const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+    const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
     expect(await verifyLoginProof(proof, REQUEST, config, NOW)).toEqual({
       userId: LOGIN.userId,
       passwordFingerprint: passwordFingerprint(LOGIN.passwordHash),
@@ -126,7 +129,7 @@ describe('login proof', () => {
   })
 
   it('never carries the password hash, and the fingerprint follows the hash', async () => {
-    const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+    const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
     expect(JSON.stringify(decodeJwt(proof))).not.toContain(LOGIN.passwordHash)
     expect(passwordFingerprint(LOGIN.passwordHash)).not.toBe(
       passwordFingerprint(`${LOGIN.passwordHash}x`),
@@ -136,13 +139,13 @@ describe('login proof', () => {
 
   it('lives five minutes: accepted in its last second, refused at expiry', async () => {
     expect(LOGIN_PROOF_TTL_SECONDS).toBe(300)
-    const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+    const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
     expect(await verifyLoginProof(proof, REQUEST, config, secondsLater(299))).toBeDefined()
     expect(await verifyLoginProof(proof, REQUEST, config, secondsLater(300))).toBeUndefined()
   })
 
   it('refuses a proof issued in the future', async () => {
-    const proof = await signLoginProof(LOGIN, REQUEST, config, secondsLater(60))
+    const proof = await signLoginProof(HANDLE, REQUEST, config, secondsLater(60))
     expect(await verifyLoginProof(proof, REQUEST, config, NOW)).toBeUndefined()
   })
 
@@ -164,13 +167,13 @@ describe('login proof', () => {
     ['state dropped', { ...REQUEST, state: undefined }],
   ]
   it.each(moved)('refuses a proof presented with another %s', async (_name, other) => {
-    const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+    const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
     expect(await verifyLoginProof(proof, other, config, NOW)).toBeUndefined()
   })
 
   it('keeps an absent scope or state apart from an empty one, and fields apart from each other', async () => {
     const bare = { ...REQUEST, scope: undefined, state: undefined }
-    const proof = await signLoginProof(LOGIN, bare, config, NOW)
+    const proof = await signLoginProof(HANDLE, bare, config, NOW)
     expect(await verifyLoginProof(proof, bare, config, NOW)).toBeDefined()
     expect(await verifyLoginProof(proof, { ...bare, scope: '' }, config, NOW)).toBeUndefined()
     expect(await verifyLoginProof(proof, { ...bare, state: '' }, config, NOW)).toBeUndefined()
@@ -180,7 +183,7 @@ describe('login proof', () => {
   })
 
   it('verifies a proof signed with a key that has since rotated to second place', async () => {
-    const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+    const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
     const rotated = { ...config, keys: [foreign.jwk, current.jwk] }
     expect(await verifyLoginProof(proof, REQUEST, rotated, NOW)).toBeDefined()
   })
@@ -189,7 +192,7 @@ describe('login proof', () => {
     expect(
       await verifyLoginProof(await forge({ key: foreign }), REQUEST, config, NOW),
     ).toBeUndefined()
-    const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+    const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
     const [header, payload, signature] = proof.split('.') as [string, string, string]
     const other = Buffer.from(
       JSON.stringify({ ...decodeJwt(proof), sub: '22222222-2222-2222-2222-222222222222' }),
@@ -225,14 +228,14 @@ describe('login proof', () => {
     expect(await verifyLoginProof(access, REQUEST, config)).toBeUndefined()
     // The resolver is stubbed to say "live access grant", so only the JWT
     // checks stand between a proof and the resource server.
-    const proof = await signLoginProof(LOGIN, REQUEST, config)
+    const proof = await signLoginProof(HANDLE, REQUEST, config)
     expect(await verifyLoginProof(proof, REQUEST, config)).toBeDefined()
     expect(await verifyAccessToken(proof, config)).toEqual({ ok: false, reason: 'invalid_token' })
     expect((await verifyAccessToken(access, config)).ok).toBe(true)
   })
 
   it('refuses to sign without a key', async () => {
-    await expect(signLoginProof(LOGIN, REQUEST, { ...config, keys: [] }, NOW)).rejects.toThrow(
+    await expect(signLoginProof(HANDLE, REQUEST, { ...config, keys: [] }, NOW)).rejects.toThrow(
       'OAUTH_JWKS has no signing key',
     )
   })
@@ -240,27 +243,30 @@ describe('login proof', () => {
   describe('redeemLoginProof', () => {
     it('returns the login with its stored hash while that hash is the verified one', async () => {
       getSignInPasswordHashById.mockResolvedValue(LOGIN.passwordHash)
-      const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
-      expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toEqual(LOGIN)
+      const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
+      const redeemed = await redeemLoginProof(proof, REQUEST, config, NOW)
+      // A handle: it shows the id only, and core opens it to the stored hash.
+      expect(redeemed).toEqual({ userId: LOGIN.userId })
+      expect(openLogin(redeemed as NonNullable<typeof redeemed>)).toEqual(LOGIN)
       expect(getSignInPasswordHashById).toHaveBeenCalledWith(LOGIN.userId)
     })
 
     it('redeems to nothing once the password hash has moved', async () => {
       getSignInPasswordHashById.mockResolvedValue(`${LOGIN.passwordHash}-changed`)
-      const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+      const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
       expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toBeUndefined()
     })
 
     it('redeems to nothing when the login no longer exists or may not sign in', async () => {
       getSignInPasswordHashById.mockResolvedValue(undefined)
-      const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+      const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
       expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toBeUndefined()
     })
 
     it('does not read the user for a proof that fails verification', async () => {
       getSignInPasswordHashById.mockClear()
       getSignInPasswordHashById.mockResolvedValue(LOGIN.passwordHash)
-      const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+      const proof = await signLoginProof(HANDLE, REQUEST, config, NOW)
       const other = { ...REQUEST, clientId: 'client-y' }
       expect(await redeemLoginProof(proof, other, config, NOW)).toBeUndefined()
       expect(await redeemLoginProof(proof, REQUEST, config, secondsLater(300))).toBeUndefined()

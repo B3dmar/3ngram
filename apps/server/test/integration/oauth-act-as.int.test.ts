@@ -316,9 +316,11 @@ describe('authorizing a connector for another account (issue #506)', () => {
     // A reset or change commits between the credential check and the mint.
     duringResolve = () =>
       ownerPool.query("UPDATE users SET password_hash = 'moved' WHERE id = $1", [loginA])
+    const { challenge } = pkcePair()
+    let changed: Response
     try {
-      const res = await approve(client.client_id, pkcePair().challenge, ctx.email, accountB)
-      expect(res.status).toBe(401)
+      changed = await approve(client.client_id, challenge, ctx.email, accountB)
+      expect(changed.status).toBe(401)
       expect(await codeRows(client.client_id)).toBe(0)
     } finally {
       duringResolve = async () => undefined
@@ -327,6 +329,25 @@ describe('authorizing a connector for another account (issue #506)', () => {
         loginA,
       ])
     }
+    // Issue #574: the answer is the wrong-password one, byte for byte apart
+    // from the per-request CSRF value, so it reveals nothing about the change.
+    const page = await ctx.getConsentPage({
+      client_id: client.client_id,
+      redirect_uri: REDIRECT_URI,
+      response_type: 'code',
+      code_challenge: challenge,
+      code_challenge_method: 'S256',
+    })
+    const wrong = await ctx.submitConsent(
+      { ...page.hiddenFields, email: ctx.email, password: 'wrong-password', account: accountB },
+      page.csrfCookie as string,
+    )
+    expect(wrong.status).toBe(401)
+    const stripCsrf = (html: string) => html.replace(/name="csrf_token" value="[^"]*"/, '')
+    const changedHtml = stripCsrf(await changed.text())
+    expect(changedHtml).toContain('Invalid email or password.')
+    expect(changedHtml).toBe(stripCsrf(await wrong.text()))
+    expect(changed.headers.get('content-type')).toBe(wrong.headers.get('content-type'))
   })
 
   it('checks the credentials before the account, so a wrong password learns nothing', async () => {

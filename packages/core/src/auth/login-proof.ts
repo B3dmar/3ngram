@@ -30,19 +30,20 @@
 //   - verify against the RESOLVED request, never raw form fields;
 //   - the login is the proof's `sub`, never a form field. It is NOT the
 //     code's subject when the login authorizes another account;
-//   - the password comparison: read the LOGIN's stored hash, refuse unless
-//     its fingerprint equals `passwordFingerprint`, and only then hand that
-//     same hash to the mint, whose locked read covers a change after this
-//     one. Passing the current hash on WITHOUT comparing fingerprints makes
-//     the mint compare the row with itself, and a proof then outlives a
-//     password change. redeemLoginProof does exactly this: use it;
+//   - the password comparison: use redeemLoginProof, which is the only way
+//     from a proof to a login the code grant accepts (it takes a LoginHandle,
+//     and only core makes one). It reads the LOGIN's stored hash, refuses
+//     unless its fingerprint equals `passwordFingerprint`, and only then
+//     seals that same hash for the mint, whose locked comparison covers a
+//     change after this read. verifyLoginProof alone compares nothing;
 //   - one answer for every failure, the one a wrong password gets;
 //   - the proof travels in a POST body only, on a page served `no-store`.
 //
 // Never log a proof or any claim value (hard rule 6).
 import { createHash } from 'node:crypto'
-import { getSignInPasswordHashById, type VerifiedLogin } from '@3ngram/db'
+import { getSignInPasswordHashById } from '@3ngram/db'
 import { createLocalJWKSet, importJWK, jwtVerify, SignJWT } from 'jose'
+import { type LoginHandle, openLogin, sealLogin } from './login-handle.js'
 import { derivePublicJwks, normalizeIssuer, type OAuthVerifyConfig } from './oauth.js'
 
 const RS256 = 'RS256' as const
@@ -113,23 +114,24 @@ function requestDigest(request: LoginProofRequest): string {
  * first key signs, as for access tokens. `now` exists for tests.
  */
 export async function signLoginProof(
-  login: VerifiedLogin,
+  login: LoginHandle,
   request: LoginProofRequest,
   config: OAuthVerifyConfig,
   now: Date = new Date(),
 ): Promise<string> {
+  const { userId, passwordHash } = openLogin(login)
   const key = config.keys[0]
   if (key === undefined) throw new Error('OAUTH_JWKS has no signing key')
   const privateKey = await importJWK({ ...key, alg: RS256 }, RS256)
   const issuedAt = Math.floor(now.getTime() / 1000)
   return new SignJWT({
-    pwf: passwordFingerprint(login.passwordHash),
+    pwf: passwordFingerprint(passwordHash),
     req: requestDigest(request),
   })
     .setProtectedHeader({ alg: RS256, kid: key.kid, typ: LOGIN_PROOF_TYP })
     .setIssuer(config.issuer)
     .setAudience(loginProofAudience(config))
-    .setSubject(login.userId)
+    .setSubject(userId)
     .setIssuedAt(issuedAt)
     .setExpirationTime(issuedAt + LOGIN_PROOF_TTL_SECONDS)
     .sign(privateKey)
@@ -190,11 +192,11 @@ export async function redeemLoginProof(
   request: LoginProofRequest,
   config: OAuthVerifyConfig,
   now: Date = new Date(),
-): Promise<VerifiedLogin | undefined> {
+): Promise<LoginHandle | undefined> {
   const verified = await verifyLoginProof(proof, request, config, now)
   if (verified === undefined) return undefined
   const passwordHash = await getSignInPasswordHashById(verified.userId)
   if (passwordHash === undefined) return undefined
   if (passwordFingerprint(passwordHash) !== verified.passwordFingerprint) return undefined
-  return { userId: verified.userId, passwordHash }
+  return sealLogin({ userId: verified.userId, passwordHash })
 }

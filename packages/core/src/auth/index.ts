@@ -132,9 +132,9 @@ export {
   EmailNotVerifiedError,
   issueSession,
   LoginDisabledError,
+  type LoginHandle,
   login,
   type SessionGrant,
-  type VerifiedLogin,
   verifyCredentials,
   verifyLogin,
 } from './sessions.js'

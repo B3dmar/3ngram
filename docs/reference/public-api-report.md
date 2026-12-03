@@ -512,7 +512,7 @@ its row here even when its name and kind are unchanged.
 | `ActAsWithdrawnError` | class | `36f534bbe4a3` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `f52060dbf3da` |
+| `AuthorizeCodeGrant` | interface | `4c76493e787c` |
 | `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
@@ -538,6 +538,7 @@ its row here even when its name and kind are unchanged.
 | `IssuedOAuthGrant` | interface | `5dc9c3b167b9` |
 | `LOGIN_PROOF_TTL_SECONDS` | const | `d771abe3c365` |
 | `LoginDisabledError` | class | `6023eab77fcd` |
+| `LoginHandle` | interface | `00d15391201d` |
 | `LoginProofRequest` | interface | `1ff56eb0227f` |
 | `MEMORY_READ_SCOPE` | const | `913fe923c5f3` |
 | `MEMORY_WRITE_SCOPE` | const | `04b43c418c36` |
@@ -561,7 +562,6 @@ its row here even when its name and kind are unchanged.
 | `SessionGrant` | interface | `20d3fa63d5b2` |
 | `SignAccessTokenParams` | interface | `5918aa31e118` |
 | `VerifiedAccessToken` | interface | `930e292f3be0` |
-| `VerifiedLogin` | interface | `17fc82c32761` |
 | `VerifiedLoginProof` | interface | `38e7af34ca54` |
 | `VerifiedTokenInfo` | interface | `ff43521f1679` |
 | `VerifyFailure` | type | `cc954976ac02` |
@@ -598,7 +598,7 @@ its row here even when its name and kind are unchanged.
 | `passwordFingerprint` | function | `8b6348e173f1` |
 | `pickerChoiceAccount` | function | `21dd91cf70a0` |
 | `provisionVerifiedAccount` | function | `2bee0b84af8e` |
-| `redeemLoginProof` | function | `0791cc1ee630` |
+| `redeemLoginProof` | function | `1341299fb133` |
 | `registerOAuthClient` | function | `93b2787a46ef` |
 | `requestEmailVerification` | function | `f3ca4e09b8c8` |
 | `requestPasswordReset` | function | `69ae384e1e8c` |
@@ -615,7 +615,7 @@ its row here even when its name and kind are unchanged.
 | `rotateKeyArray` | function | `3d5fc90639b4` |
 | `setUserProfile` | function | `2b97d024e444` |
 | `signAccessToken` | function | `bb3edd7e26f6` |
-| `signLoginProof` | function | `93aa6d6a6d75` |
+| `signLoginProof` | function | `fd2e0953f37a` |
 | `supportsAuthorizationResponseIssuer` | function | `ce0ba58b95ba` |
 | `touchApiKeyLastUsed` | function | `cb5ad9547735` |
 | `touchClientLastUsed` | function | `7f0719a4b4df` |
@@ -623,7 +623,7 @@ its row here even when its name and kind are unchanged.
 | `verifyCredentials` | function | `59ef08ab01c8` |
 | `verifyCurrentPasswordHash` | function | `85beb501a326` |
 | `verifyEmail` | function | `ac0dc0ba703f` |
-| `verifyLogin` | function | `33368813a2d6` |
+| `verifyLogin` | function | `2ddbcaa82b9e` |
 | `verifyLoginProof` | function | `393874172206` |
 | `verifyPassword` | function | `ff7837e2e5df` |
 

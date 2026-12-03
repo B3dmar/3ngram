@@ -10,7 +10,7 @@
 // nothing; and the one-step POST that already names an account is unchanged.
 
 import { loadOAuthConfig } from '@3ngram/config'
-import { createUser, signLoginProof } from '@3ngram/core/auth'
+import { createUser, type LoginHandle, signLoginProof, verifyLogin } from '@3ngram/core/auth'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   type OAuthConformanceContext,
@@ -311,11 +311,15 @@ describe('the account picker on consent (issue #506)', () => {
     const client = await ctx.registerClient('none')
     const { challenge } = pkcePair()
     const page = await picker(client.client_id, challenge)
-    const row = await ownerPool.query<{ password_hash: string }>(
+    // The only way to a login a proof can be signed for: the credential check.
+    // A look-alike built from the stored hash is refused (issue #574).
+    const login = (await verifyLogin(ctx.email, PASSWORD)) as LoginHandle
+    expect(Object.keys(login)).toEqual(['userId'])
+    const stored = await ownerPool.query<{ password_hash: string }>(
       'SELECT password_hash FROM users WHERE id = $1',
       [loginA],
     )
-    const login = { userId: loginA, passwordHash: row.rows[0]?.password_hash as string }
+    const lookAlike = { userId: loginA, passwordHash: stored.rows[0]?.password_hash as string }
     const request = {
       clientId: client.client_id,
       redirectUri: REDIRECT_URI,
@@ -325,6 +329,9 @@ describe('the account picker on consent (issue #506)', () => {
       state: undefined,
     }
     const config = loadOAuthConfig()
+    await expect(
+      signLoginProof(lookAlike as unknown as LoginHandle, request, config),
+    ).rejects.toThrow('not a verified login')
     const expired = await signLoginProof(login, request, config, new Date(Date.now() - 301_000))
     await expectWrongPasswordAnswer(
       await choose(page, accountB, { login_proof: expired }),
