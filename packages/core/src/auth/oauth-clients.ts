@@ -320,7 +320,9 @@ export async function listAuthorizedClients(userId: string): Promise<AuthorizedC
 /**
  * Revoke the caller's grant for one client: kills the caller's live tokens for
  * it (the client can no longer exchange/refresh for THIS user) without touching
- * the global client row or any other user's grant. Returns true when a live
+ * the global client row or any other user's grant. The caller's authorization
+ * codes for the client are deleted as well, so a code exchange that was under
+ * way gets no tokens after the disconnect (issue #573). Returns true when a live
  * grant was closed, false when none matched (unknown client, not-authorized, or
  * already revoked) so the route maps both to an idempotent outcome.
  */
