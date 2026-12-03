@@ -31,11 +31,11 @@ import {
   type NewOauthToken,
   resolveOauthToken,
   rotateOauthRefreshToken,
-  type VerifiedLogin,
 } from '@3ngram/db'
 import { hasForbiddenUriCharacter } from '@3ngram/schema'
 import { type LimitsResolver, resolveResourceLimits } from '../budget/index.js'
 import { ActAsWithdrawnError } from './act-as.js'
+import { type LoginHandle, openLogin } from './login-handle.js'
 import {
   MEMORY_READ_SCOPE,
   MEMORY_WRITE_SCOPE,
@@ -108,13 +108,14 @@ export interface AuthorizeCodeGrant {
    */
   actorUserId?: string | undefined
   /**
-   * The login the consent authenticated and the password hash it verified.
+   * The login the consent authenticated, as verifyLogin or redeemLoginProof
+   * returned it: a handle on the login and the password hash that was verified.
    * The code is minted only if that is still the login's hash (issue #567); a
    * reset or change in between throws CredentialChangedError. Required, so no
    * caller can skip that check by leaving it out: authorize also refuses at
    * runtime, before minting anything, when it is missing.
    */
-  login: VerifiedLogin
+  login: LoginHandle
   /**
    * Asked once more AFTER the code is committed, for a grant made as actor:
    * does the deployment still grant this login the account? The first answer
@@ -426,10 +427,12 @@ export function createOAuthServerProvider(
     async authorize(client, params, res) {
       // The type requires `login`; a caller without types (plain JavaScript)
       // must not be able to skip the current-password check by omitting it.
-      const login: VerifiedLogin | undefined = params.login
-      if (typeof login?.userId !== 'string' || typeof login.passwordHash !== 'string') {
+      // openLogin also refuses anything that is not a handle core made, so a
+      // look-alike object cannot stand in for a credential check (issue #574).
+      if (params.login === undefined || params.login === null) {
         throw new TypeError('authorize requires the verified login')
       }
+      const login = openLogin(params.login)
       const code = randomBytes(TOKEN_BYTES).toString('base64url')
       const scope =
         params.scopes !== undefined && params.scopes.length > 0
@@ -445,7 +448,7 @@ export function createOAuthServerProvider(
         expiresAt: new Date(Date.now() + CODE_TTL_MS),
         actorUserId: params.actorUserId,
       }
-      await insertOauthCode(params.userId, row, params.login)
+      await insertOauthCode(params.userId, row, login)
       if (
         params.actorUserId !== undefined &&
         params.stillGranted !== undefined &&

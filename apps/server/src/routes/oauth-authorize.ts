@@ -57,6 +57,7 @@ import {
   createOAuthServerProvider,
   EmailNotVerifiedError,
   LoginDisabledError,
+  type LoginHandle,
   type LoginProofRequest,
   type OAuthClientInformation,
   pickerChoiceAccount,
@@ -66,7 +67,6 @@ import {
   resolvePickerTargets,
   resolveRegisteredRedirectUri,
   signLoginProof,
-  type VerifiedLogin,
   verifyLogin,
 } from '@3ngram/core/auth'
 import {
@@ -326,7 +326,7 @@ function proofRequest(c: ConsentRequest): LoginProofRequest {
 
 /** Who a consent POST is from, and the account it asks for (undefined = its own). */
 interface AuthenticatedConsent {
-  login: VerifiedLogin
+  login: LoginHandle
   account: string | undefined
   /** Set on a credentials POST that names no account: the picker may apply. */
   pickerEmail?: string
@@ -352,7 +352,7 @@ async function authenticateConsent(c: ConsentRequest): Promise<AuthenticatedCons
   // Consent only needs to confirm identity, not establish a session — calling
   // verifyLogin (not login) avoids leaving an orphan sessions row whose
   // plaintext token would be discarded.
-  let login: VerifiedLogin | undefined
+  let login: LoginHandle | undefined
   try {
     login = await verifyLogin(data.email, data.password)
   } catch (error) {
@@ -377,7 +377,7 @@ async function authenticateConsent(c: ConsentRequest): Promise<AuthenticatedCons
  */
 async function offerAccountPicker(
   c: ConsentRequest,
-  login: VerifiedLogin,
+  login: LoginHandle,
   email: string,
 ): Promise<boolean> {
   const targets = await resolvePickerTargets(login.userId, c.resolveActAs)
@@ -405,7 +405,7 @@ async function offerAccountPicker(
 /** Mint the code for `account` (undefined = the login itself) and 302 back. */
 async function mintConsentCode(
   c: ConsentRequest,
-  login: VerifiedLogin,
+  login: LoginHandle,
   account: string | undefined,
 ): Promise<void> {
   const { res, data, target, resolveActAs } = c

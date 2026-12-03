@@ -41,8 +41,9 @@
 //
 // Never log a proof or any claim value (hard rule 6).
 import { createHash } from 'node:crypto'
-import { getSignInPasswordHashById, type VerifiedLogin } from '@3ngram/db'
+import { getSignInPasswordHashById } from '@3ngram/db'
 import { createLocalJWKSet, importJWK, jwtVerify, SignJWT } from 'jose'
+import { type LoginHandle, openLogin, sealLogin } from './login-handle.js'
 import { derivePublicJwks, normalizeIssuer, type OAuthVerifyConfig } from './oauth.js'
 
 const RS256 = 'RS256' as const
@@ -113,23 +114,24 @@ function requestDigest(request: LoginProofRequest): string {
  * first key signs, as for access tokens. `now` exists for tests.
  */
 export async function signLoginProof(
-  login: VerifiedLogin,
+  login: LoginHandle,
   request: LoginProofRequest,
   config: OAuthVerifyConfig,
   now: Date = new Date(),
 ): Promise<string> {
+  const { userId, passwordHash } = openLogin(login)
   const key = config.keys[0]
   if (key === undefined) throw new Error('OAUTH_JWKS has no signing key')
   const privateKey = await importJWK({ ...key, alg: RS256 }, RS256)
   const issuedAt = Math.floor(now.getTime() / 1000)
   return new SignJWT({
-    pwf: passwordFingerprint(login.passwordHash),
+    pwf: passwordFingerprint(passwordHash),
     req: requestDigest(request),
   })
     .setProtectedHeader({ alg: RS256, kid: key.kid, typ: LOGIN_PROOF_TYP })
     .setIssuer(config.issuer)
     .setAudience(loginProofAudience(config))
-    .setSubject(login.userId)
+    .setSubject(userId)
     .setIssuedAt(issuedAt)
     .setExpirationTime(issuedAt + LOGIN_PROOF_TTL_SECONDS)
     .sign(privateKey)
@@ -190,11 +192,11 @@ export async function redeemLoginProof(
   request: LoginProofRequest,
   config: OAuthVerifyConfig,
   now: Date = new Date(),
-): Promise<VerifiedLogin | undefined> {
+): Promise<LoginHandle | undefined> {
   const verified = await verifyLoginProof(proof, request, config, now)
   if (verified === undefined) return undefined
   const passwordHash = await getSignInPasswordHashById(verified.userId)
   if (passwordHash === undefined) return undefined
   if (passwordFingerprint(passwordHash) !== verified.passwordFingerprint) return undefined
-  return { userId: verified.userId, passwordHash }
+  return sealLogin({ userId: verified.userId, passwordHash })
 }

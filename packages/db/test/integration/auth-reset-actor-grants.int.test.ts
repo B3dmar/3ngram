@@ -12,7 +12,7 @@ import { registerClient } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
 import { insertOauthTokenPair } from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
-import { closeDb } from '../../src/client.js'
+import { closeDb, getAdminDb, withTenant } from '../../src/client.js'
 import { CredentialChangedError, LoginDisabledError } from '../../src/credential-guard.js'
 import { disableLogin, enableLogin } from '../../src/login-disabled.js'
 import {
@@ -286,16 +286,71 @@ describe('password reset and grants made for other accounts (issue #567)', () =>
     expect(left.rows).toEqual([{ user_id: actor }])
   })
 
-  it('refuses a consent that verified the old password while the reset was running', async () => {
-    const verified = { userId: actor, passwordHash: await passwordHash(actor) }
-    const parked = await parkedReset(actor)
-    const minting = track(insertOauthCode(tenant, codeRow(actor), verified))
-    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: parked.pid })
-    await assertPending(minting, 'code insert waits for the reset to commit')
-    await parked.holder.commit()
-    expect(await parked.resetting).toBe(actor)
-    await expect(minting).rejects.toBeInstanceOf(CredentialChangedError)
-    const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
-    expect(left.rowCount).toBe(0)
+  // Issue #574, item 7: both directions of the consent/reset race, for a
+  // grant made as actor and for the login's own.
+  for (const [label, subject, by] of [
+    ['a grant made as actor', () => tenant, () => actor],
+    ["the login's own grant", () => actor, () => undefined],
+  ] as const) {
+    it(`refuses a consent for ${label} that verified the old password while the reset was running`, async () => {
+      const verified = { userId: actor, passwordHash: await passwordHash(actor) }
+      const parked = await parkedReset(actor)
+      const minting = track(insertOauthCode(subject(), codeRow(by()), verified))
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: parked.pid })
+      await assertPending(minting, 'code insert waits for the reset to commit')
+      await parked.holder.commit()
+      expect(await parked.resetting).toBe(actor)
+      await expect(minting).rejects.toBeInstanceOf(CredentialChangedError)
+      const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
+      expect(left.rowCount).toBe(0)
+    })
+
+    it(`makes the reset wait for a consent for ${label} in flight, then deletes its code`, async () => {
+      const verified = { userId: actor, passwordHash: await passwordHash(actor) }
+      // The reset link exists before the consent starts (minting one takes the
+      // lifecycle lock a login's own code mint holds, which is not the wait
+      // under test).
+      const resetToken = createHash('sha256').update(randomUUID()).digest('hex')
+      await insertPasswordResetToken(actor, { tokenHash: resetToken, expiresAt: hour() })
+      // Park the mint at its insert: by then it has read the login's users
+      // row FOR SHARE with the still-current hash, and holds that row.
+      const holder = holdOpen(subject(), (tx) =>
+        tx.execute(sql`SELECT 1 FROM oauth_clients WHERE client_id = ${client} FOR UPDATE`),
+      )
+      await holder.ready
+      const minting = track(insertOauthCode(subject(), codeRow(by()), verified))
+      const [mintPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+      // The reset stops on the users row the mint holds: it cannot commit a
+      // new password between the mint's check and the mint's insert.
+      const resetting = track(resetPasswordAtomic(resetToken, `new-hash-${randomUUID()}`))
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: mintPid })
+      await assertPending(resetting, 'reset waits for the code insert to commit')
+
+      await holder.commit()
+      // The mint was first, with a password that was current, so it succeeds.
+      await minting
+      // The reset then sees the committed code and deletes it with the rest.
+      expect(await resetting).toBe(actor)
+      const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
+      expect(left.rowCount).toBe(0)
+      expect(await passwordHash(actor)).not.toBe(verified.passwordHash)
+    })
+  }
+
+  // Issue #574, item 8. The tests above pass only because a statement that
+  // waited on a lock then reads what the other transaction committed. That is
+  // READ COMMITTED; nothing else in the engine states the dependency.
+  it('runs tenant and admin statements at READ COMMITTED', async () => {
+    const level = sql`SELECT current_setting('transaction_isolation') AS level,
+      current_setting('default_transaction_isolation') AS fallback`
+    const expected = [{ level: 'read committed', fallback: 'read committed' }]
+    expect((await withTenant(actor, (tx) => tx.execute(level))).rows).toEqual(expected)
+    expect((await getAdminDb().execute(level)).rows).toEqual(expected)
+    // Neither the runtime role nor the database overrides the server default.
+    const overrides = await ownerPool.query<{ setconfig: string[] }>(
+      `SELECT s.setconfig FROM pg_db_role_setting s
+        WHERE EXISTS (SELECT 1 FROM unnest(s.setconfig) c WHERE c LIKE '%transaction_isolation%')`,
+    )
+    expect(overrides.rows).toEqual([])
   })
 })

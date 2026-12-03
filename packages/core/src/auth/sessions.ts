@@ -19,8 +19,8 @@ import {
   LoginDisabledError,
   resolveSession,
   rotatePasswordAndRevokeOthers,
-  type VerifiedLogin,
 } from '@3ngram/db'
+import { type LoginHandle, sealLogin } from './login-handle.js'
 import { hashPassword, verifyPassword } from './password.js'
 import { InvalidCurrentPasswordError, verifyCurrentPasswordHash } from './users.js'
 
@@ -56,7 +56,7 @@ function hashToken(token: string): string {
   return createHash('sha256').update(token).digest('hex')
 }
 
-export type { VerifiedLogin }
+export type { LoginHandle }
 export { CredentialChangedError, LoginDisabledError }
 
 /**
@@ -82,21 +82,23 @@ export async function verifyCredentials(
 }
 
 /**
- * The single source of the argon2id + timing-equalization step. Returns the
- * login's id and the password hash that was verified, or undefined for a
+ * The single source of the argon2id + timing-equalization step. Returns a
+ * handle on the login that was verified (its id; the password hash that was
+ * verified stays inside core, issue #574), or undefined for a
  * wrong password, an unknown email and a login whose direct sign-in is
  * disabled (issue #529), all three alike. Correct credentials on an
  * unverified account throw EmailNotVerifiedError. The OAuth consent passes the result on
  * to the code insert, which refuses when the login's hash has moved since (a
  * reset or change committed in between, issue #567). The hash goes to that
- * insert and nowhere else: never log it or put it in a response (rule 6).
+ * insert and nowhere else: the handle does not expose it, so a transport
+ * cannot log it or put it in a response (rule 6).
  * The consent's account picker (issue #506) sends the browser a SHA-256
  * fingerprint of it inside a signed login proof, never the hash itself.
  */
 export async function verifyLogin(
   email: string,
   password: string,
-): Promise<VerifiedLogin | undefined> {
+): Promise<LoginHandle | undefined> {
   const user = await getUserByEmail(email)
   const ok = await verifyPassword(user?.passwordHash ?? DUMMY_HASH, password)
   if (!user || !ok) return undefined
@@ -105,7 +107,7 @@ export async function verifyLogin(
   // the unverified-email answer so the flag reveals nothing about the account.
   if (user.loginDisabledAt !== null) return undefined
   if (user.emailVerifiedAt === null) throw new EmailNotVerifiedError()
-  return { userId: user.id, passwordHash: user.passwordHash }
+  return sealLogin({ userId: user.id, passwordHash: user.passwordHash })
 }
 
 /**

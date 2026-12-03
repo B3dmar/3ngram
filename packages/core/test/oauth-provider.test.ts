@@ -35,12 +35,15 @@ const { authenticateClientCredentials, hashClientSecret } = await import(
   '../src/auth/oauth-clients.js'
 )
 const { verifyAccessToken } = await import('../src/auth/oauth.js')
+const { sealLogin } = await import('../src/auth/login-handle.js')
 
 const ISSUER = 'https://api.3ngram.test/'
 const RESOURCE = 'https://api.3ngram.test/mcp'
 const USER_ID = '11111111-1111-1111-1111-111111111111'
 /** The login a consent verified; the mint re-checks its hash (issue #567). */
 const LOGIN = { userId: USER_ID, passwordHash: 'verified-hash' }
+/** The same login as a transport holds it: an opaque handle (issue #574). */
+const HANDLE = sealLogin(LOGIN)
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
 const s256Challenge = (verifier: string): string =>
@@ -96,7 +99,7 @@ describe('authorize', () => {
     const ACTOR = '22222222-2222-2222-2222-222222222222'
     const grant = {
       userId: USER_ID,
-      login: LOGIN,
+      login: HANDLE,
       codeChallenge: s256Challenge(VERIFIER),
       redirectUri: 'https://client.example/cb',
       redirectUriSupplied: true,
@@ -120,7 +123,8 @@ describe('authorize', () => {
       redirectUriSupplied: true,
     }
     const untyped = provider().authorize as (...args: unknown[]) => Promise<void>
-    for (const login of [undefined, {}, { userId: USER_ID }]) {
+    // Missing, or a look-alike a caller assembled: only a handle core made opens.
+    for (const login of [undefined, null, {}, { userId: USER_ID }, { ...LOGIN }, { ...HANDLE }]) {
       await expect(untyped(CLIENT, { ...grant, login }, makeRedirectSpy())).rejects.toThrow(
         TypeError,
       )
@@ -136,7 +140,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
-        login: LOGIN,
+        login: HANDLE,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: 'https://client.example/cb',
         redirectUriSupplied: true,
@@ -175,7 +179,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
-        login: LOGIN,
+        login: HANDLE,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: CLIENT.redirect_uris[0] as string,
         redirectUriSupplied: false,
@@ -199,7 +203,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
-        login: LOGIN,
+        login: HANDLE,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: CLIENT.redirect_uris[0] as string,
         redirectUriSupplied: false,
@@ -807,7 +811,7 @@ describe('resolveRegisteredRedirectUri (RFC 8252 loopback ports)', () => {
       client,
       {
         userId: USER_ID,
-        login: LOGIN,
+        login: HANDLE,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: ported,
         redirectUriSupplied: true,
