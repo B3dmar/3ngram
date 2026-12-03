@@ -10,7 +10,8 @@
 // login authorizes for the account through the act-as seam. With the flag
 // cleared, sign-in works again.
 
-import { createUser, disableLogin, enableLogin } from '@3ngram/core/auth'
+import { createHash } from 'node:crypto'
+import { createUser, disableLogin, enableLogin, requestEmailVerification } from '@3ngram/core/auth'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import {
   type OAuthConformanceContext,
@@ -156,5 +157,108 @@ describe('direct sign-in disabled for an account (issue #529)', () => {
     expect((await signIn(ctx.email, PASSWORD)).status).toBe(200)
     const client = await ctx.registerClient('none')
     expect((await approve(client.client_id, ctx.email, PASSWORD)).status).toBe(302)
+  })
+})
+
+// Issue #580: the verification link of an account that never verified its
+// email, over HTTP. Verifying mints a session, so a disabled account must not
+// verify its way to one.
+describe('POST /auth/verify-email for a disabled account (issue #580)', () => {
+  const PROOF = 'browser-held-proof'
+  const proofHash = createHash('sha256').update(PROOF).digest('hex')
+  const created: string[] = []
+
+  async function unverified(): Promise<string> {
+    const user = await createUser(`verify-disabled-${crypto.randomUUID()}@test.local`, PASSWORD)
+    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [user.id])
+    created.push(user.id)
+    return user.id
+  }
+
+  async function verify(token: string): Promise<{ status: number; body: unknown }> {
+    const res = await fetch(`${ctx.baseUrl}/auth/verify-email`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ token, clientProof: PROOF }),
+    })
+    return { status: res.status, body: await res.json() }
+  }
+
+  const state = async (id: string) =>
+    (
+      await ownerPool.query<{ verified: boolean; sessions: number; links: number }>(
+        `SELECT u.email_verified_at IS NOT NULL AS verified,
+                (SELECT count(*)::int FROM user_sessions s WHERE s.user_id = u.id) AS sessions,
+                (SELECT count(*)::int FROM email_verification_tokens t
+                  WHERE t.user_id = u.id AND t.consumed_at IS NULL) AS links
+           FROM users u WHERE u.id = $1`,
+        [id],
+      )
+    ).rows[0]
+
+  afterAll(async () => {
+    await ownerPool.query(
+      "DELETE FROM audit_log WHERE user_id = ANY($1) AND action LIKE 'login.%'",
+      [created],
+    )
+    await ownerPool.query('DELETE FROM users WHERE id = ANY($1)', [created])
+  })
+
+  it('verifies and signs in an account that is not disabled (control)', async () => {
+    const id = await unverified()
+    const res = await verify(await requestEmailVerification(id, proofHash, 60))
+    expect(res.status).toBe(200)
+    expect(res.body).toMatchObject({ token: expect.any(String) })
+    expect(await state(id)).toEqual({ verified: true, sessions: 1, links: 0 })
+  })
+
+  it('answers a link issued before the disable as an invalid token', async () => {
+    const id = await unverified()
+    const token = await requestEmailVerification(id, proofHash, 60)
+    expect(await disableLogin(id)).toBe(true)
+    expect(await verify(token)).toEqual({ status: 401, body: { error: 'invalid_token' } })
+    expect(await state(id)).toEqual({ verified: false, sessions: 0, links: 0 })
+  })
+
+  /** A link on a disabled account, which no engine path issues: written as the owner. */
+  async function leftoverLink(id: string): Promise<string> {
+    const token = `leftover-${crypto.randomUUID()}`
+    await ownerPool.query(
+      `INSERT INTO email_verification_tokens (user_id, token_hash, client_proof_hash, expires_at)
+       VALUES ($1, $2, $3, now() + interval '1 hour')`,
+      [id, createHash('sha256').update(token).digest('hex'), proofHash],
+    )
+    return token
+  }
+
+  it('issues no link while the flag is set', async () => {
+    const id = await unverified()
+    expect(await disableLogin(id)).toBe(true)
+    await expect(requestEmailVerification(id, proofHash, 60)).rejects.toThrow('login_disabled')
+    expect((await state(id))?.links).toBe(0)
+  })
+
+  it('mints no session for a link that exists despite the flag', async () => {
+    const id = await unverified()
+    expect(await disableLogin(id)).toBe(true)
+    const token = await leftoverLink(id)
+    expect(await verify(token)).toEqual({ status: 401, body: { error: 'invalid_token' } })
+    expect((await state(id))?.sessions).toBe(0)
+  })
+
+  it('removes a link that exists despite the flag on a second disable', async () => {
+    const id = await unverified()
+    expect(await disableLogin(id)).toBe(true)
+    const token = await leftoverLink(id)
+    expect((await state(id))?.links).toBe(1)
+
+    expect(await disableLogin(id)).toBe(false)
+    const rows = await ownerPool.query(
+      'SELECT 1 FROM email_verification_tokens WHERE user_id = $1',
+      [id],
+    )
+    expect(rows.rowCount).toBe(0)
+    expect(await verify(token)).toEqual({ status: 401, body: { error: 'invalid_token' } })
+    expect(await state(id)).toEqual({ verified: false, sessions: 0, links: 0 })
   })
 })

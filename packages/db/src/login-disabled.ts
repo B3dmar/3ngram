@@ -8,7 +8,12 @@
 // and grants another login makes for the account keep working. The engine
 // stores and enforces the flag; who sets it, and why, is the caller's business.
 import { and, eq, isNotNull, isNull, sql } from 'drizzle-orm'
-import { lockAccountLifecycle, lockPasswordReset, withTenant } from './client.js'
+import {
+  lockAccountLifecycle,
+  lockEmailVerification,
+  lockPasswordReset,
+  withTenant,
+} from './client.js'
 import { AccountDeletedError, userIsLiveForIssuance } from './credential-guard.js'
 import { emailVerificationTokens, passwordResetTokens, users } from './schema/identity.js'
 import { auditLog } from './schema/ops.js'
@@ -23,15 +28,23 @@ import { auditLog } from './schema/ops.js'
  * connectors are meant to keep working, so none may survive, and none is
  * minted while the flag is set (insertPasswordResetToken checks it).
  *
- * Locks: account-lifecycle, then password-reset, the erasure's order. The
- * first serializes this against reset-token minting, the second against a
- * reset in flight: that reset either committed before this (and happened
- * first) or waits and finds its token burned.
+ * Locks: account-lifecycle, then password-reset (the erasure's order), then
+ * email-verification. The first serializes this against reset-token minting,
+ * the second against a reset in flight: that reset either committed before
+ * this (and happened first) or waits and finds its token burned. The third
+ * orders this against the SQL functions that touch the verification links
+ * (issue #580). Redeeming a link locks a token row and then `users`, the
+ * reverse of this function's writes, so without the lock the two could
+ * deadlock. A signup retry and a resend cannot deadlock with this; they need
+ * the order so that a link one of them inserts cannot survive the delete here.
  *
  * An account that never verified its email also loses its verification links
- * (as in erasure): verifying one mints a session. While the flag is set a
- * signup retry or a resend mints no new link (core checks the flag), and
- * insertSession refuses whatever slips past that check in a race.
+ * (as in erasure): verifying one mints a session. While the flag is set no
+ * link is issued: a signup retry reads the flag under that same lock
+ * (migration 0053), a resend needs a live link, which this removed, and
+ * insertEmailVerificationToken reads the flag under the lifecycle lock. One
+ * that ran first has its link deleted here. The links are removed on every
+ * call, also when the flag was already set.
  *
  * The audit row carries ids only and commits with the change.
  *
@@ -41,18 +54,21 @@ export async function disableLogin(userId: string): Promise<boolean> {
   return withTenant(userId, async (tx) => {
     await lockAccountLifecycle(tx, userId)
     await lockPasswordReset(tx, userId)
+    await lockEmailVerification(tx, userId)
     if (!(await userIsLiveForIssuance(tx, userId))) throw new AccountDeletedError()
     const changed = await tx
       .update(users)
       .set({ loginDisabledAt: sql`now()` })
       .where(and(eq(users.id, userId), isNull(users.loginDisabledAt)))
       .returning({ id: users.id })
+    // Before the early return: a call on an already disabled account still
+    // removes a link left by anything that slipped past the flag (issue #580).
+    await tx.delete(emailVerificationTokens).where(eq(emailVerificationTokens.userId, userId))
     if (changed.length === 0) return false
     await tx
       .update(passwordResetTokens)
       .set({ consumedAt: sql`now()` })
       .where(and(eq(passwordResetTokens.userId, userId), isNull(passwordResetTokens.consumedAt)))
-    await tx.delete(emailVerificationTokens).where(eq(emailVerificationTokens.userId, userId))
     await tx.insert(auditLog).values({ userId, actorKind: 'system', action: 'login.disable' })
     return true
   })

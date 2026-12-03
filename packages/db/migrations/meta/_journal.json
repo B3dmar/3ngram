@@ -372,6 +372,13 @@
       "when": 1796229154269,
       "tag": "0052_login_disabled_at",
       "breakpoints": true
+    },
+    {
+      "idx": 53,
+      "version": "7",
+      "when": 1796298934968,
+      "tag": "0053_signup_retry_refuses_disabled_login",
+      "breakpoints": true
     }
   ]
 }

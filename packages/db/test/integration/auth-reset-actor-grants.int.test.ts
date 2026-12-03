@@ -237,6 +237,29 @@ describe('password reset and grants made for other accounts (issue #567)', () =>
     expect(left.rowCount).toBe(1)
   })
 
+  it('makes a code mint wait for a disable in flight, and then refuses it (issue #580)', async () => {
+    const verified = { userId: actor, passwordHash: await passwordHash(actor) }
+    // A disable of the login, parked before commit: it has written the row.
+    const disabling = holdOpen(actor, (tx) =>
+      tx.execute(sql`UPDATE users SET login_disabled_at = now() WHERE id = ${actor}`),
+    )
+    await disabling.ready
+    try {
+      // A consent whose password check passed before the disable: its locked
+      // read of the login's row waits for the disable instead of missing it.
+      const minting = track(insertOauthCode(tenant, codeRow(actor), verified))
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: disabling.pid })
+      await assertPending(minting, 'insertOauthCode')
+      await disabling.commit()
+      await expect(minting).rejects.toBeInstanceOf(LoginDisabledError)
+    } finally {
+      await releaseHeld()
+      await ownerPool.query('UPDATE users SET login_disabled_at = NULL WHERE id = $1', [actor])
+    }
+    const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
+    expect(left.rowCount).toBe(0)
+  })
+
   it('mints no code for a login disabled since its password check (issue #529)', async () => {
     const verified = { userId: actor, passwordHash: await passwordHash(actor) }
     await disableLogin(actor)

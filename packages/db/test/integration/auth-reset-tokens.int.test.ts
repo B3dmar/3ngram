@@ -8,7 +8,8 @@
 // effect; the sibling — whether a late-arriving link or a near-simultaneous race
 // — is dead. A second user's token MUST be untouched (the purge is tenant-scoped).
 import { createHash, randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { sql } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { eraseAccountData } from '../../src/account-delete.js'
 import { insertEmailVerificationToken } from '../../src/auth-email-verification.js'
 import {
@@ -17,8 +18,16 @@ import {
   resetPasswordAtomic,
 } from '../../src/auth-reset-tokens.js'
 import { insertSession } from '../../src/auth-sessions.js'
-import { closeDb, withTenant } from '../../src/client.js'
+import {
+  closeDb,
+  getAdminDb,
+  lockAccountLifecycle,
+  lockEmailVerification,
+  lockPasswordReset,
+  withTenant,
+} from '../../src/client.js'
 import { disableLogin, enableLogin } from '../../src/login-disabled.js'
+import { assertPending, holdOpen, releaseHeld, track, waitForLockWait } from './concurrency.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
@@ -290,5 +299,193 @@ describe('direct sign-in disabled for an account (issue #529)', () => {
     }
     expect(await stamp(erased)).toBeNull()
     await ownerPool.query('DELETE FROM users WHERE id = $1', [erased])
+  })
+})
+
+// Issue #580: disableLogin against the email-verification paths, with real
+// concurrent transactions. The verify resolver locks a token row and then
+// `users`; the signup retry locks `users` and then the tokens. disableLogin
+// writes both tables, so it takes their advisory lock first and never meets
+// either one row by row.
+describe('disableLogin against email verification (issue #580)', () => {
+  let pending: string
+
+  const stamp = async (userId: string) =>
+    (await ownerPool.query('SELECT login_disabled_at FROM users WHERE id = $1', [userId])).rows[0]
+      ?.login_disabled_at as Date | null
+  const links = async (unconsumedOnly = false) =>
+    (
+      await ownerPool.query(
+        `SELECT 1 FROM email_verification_tokens WHERE user_id = $1
+          AND ($2::boolean IS FALSE OR consumed_at IS NULL)`,
+        [pending, unconsumedOnly],
+      )
+    ).rowCount
+  const link = () => ({
+    tokenHash: hash(randomUUID()),
+    clientProofHash: hash(randomUUID()),
+    expiresAt: inAnHour(),
+  })
+  const retry = (expected: string, next: string) => {
+    const t = link()
+    return sql`SELECT auth_retry_unverified_signup(${pending}, ${expected}, ${next},
+      ${t.tokenHash}, ${t.clientProofHash}, ${t.expiresAt}) AS retried`
+  }
+
+  beforeEach(async () => {
+    pending = await seedUser(`disable-verify-${randomUUID()}@test.local`)
+    await ownerPool.query(
+      "UPDATE users SET email_verified_at = NULL, password_hash = 'H0' WHERE id = $1",
+      [pending],
+    )
+  })
+
+  afterEach(async () => {
+    await releaseHeld()
+    await ownerPool.query("DELETE FROM audit_log WHERE user_id = $1 AND action LIKE 'login.%'", [
+      pending,
+    ])
+    await ownerPool.query('DELETE FROM users WHERE id = $1', [pending])
+  })
+
+  it('waits for a verification in flight on the advisory lock, then disables', async () => {
+    const t = link()
+    await insertEmailVerificationToken(pending, t)
+    // The REAL resolver, parked before commit: it holds the token row, the
+    // advisory lock and the users row.
+    const verifying = holdOpen(pending, (tx) =>
+      tx.execute(sql`SELECT user_id FROM auth_verify_email(${t.tokenHash}, ${t.clientProofHash})`),
+    )
+    expect((await verifying.ready).rows).toEqual([{ user_id: pending }])
+
+    const disabling = track(disableLogin(pending))
+    // On the advisory lock, so before it wrote `users`: it holds no row the
+    // resolver could still need. (Without the lock it waits on the users ROW,
+    // holding nothing yet here, but in the other order that is the deadlock.)
+    await waitForLockWait({ locktype: 'advisory', blockedBy: verifying.pid })
+    await assertPending(disabling, 'disableLogin')
+
+    await verifying.commit()
+    expect(await disabling).toBe(true)
+    // The verification happened first and stands; the account is disabled.
+    const row = await ownerPool.query<{ verified: boolean; disabled: boolean }>(
+      `SELECT email_verified_at IS NOT NULL AS verified, login_disabled_at IS NOT NULL AS disabled
+         FROM users WHERE id = $1`,
+      [pending],
+    )
+    expect(row.rows).toEqual([{ verified: true, disabled: true }])
+    expect(await links()).toBe(0)
+  })
+
+  it('waits for a signup retry in flight, then removes the link it minted', async () => {
+    // The REAL retry, parked before commit: users row written, link minted.
+    const retrying = holdOpen(pending, (tx) => tx.execute(retry('H0', 'H1')))
+    expect((await retrying.ready).rows).toEqual([{ retried: true }])
+
+    const disabling = track(disableLogin(pending))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: retrying.pid })
+    await assertPending(disabling, 'disableLogin')
+
+    await retrying.commit()
+    expect(await disabling).toBe(true)
+    expect(await currentHash(pending)).toBe('H1')
+    expect(await links()).toBe(0)
+  })
+
+  it('makes a signup retry wait, and then refuses it: no password change, no link', async () => {
+    // disableLogin's own writes, parked before commit, under its three locks.
+    const disabling = holdOpen(pending, async (tx) => {
+      await lockAccountLifecycle(tx, pending)
+      await lockPasswordReset(tx, pending)
+      await lockEmailVerification(tx, pending)
+      await tx.execute(sql`UPDATE users SET login_disabled_at = now() WHERE id = ${pending}`)
+    })
+    await disabling.ready
+    // A retry whose caller read the flag before the disable: it runs anyway.
+    const retrying = track(getAdminDb().execute<{ retried: boolean }>(retry('H0', 'H1')))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: disabling.pid })
+    await disabling.commit()
+
+    expect((await retrying).rows).toEqual([{ retried: false }])
+    expect(await currentHash(pending)).toBe('H0')
+    expect(await links()).toBe(0)
+  })
+
+  it('makes a session mint wait for a disable in flight, and then refuses it (issue #529)', async () => {
+    const disabling = holdOpen(pending, async (tx) => {
+      await lockAccountLifecycle(tx, pending)
+      await lockPasswordReset(tx, pending)
+      await lockEmailVerification(tx, pending)
+      await tx.execute(sql`UPDATE users SET login_disabled_at = now() WHERE id = ${pending}`)
+    })
+    await disabling.ready
+    // A sign-in whose password check passed before the disable.
+    const minting = track(insertSession(pending, hash(randomUUID()), inAnHour()))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: disabling.pid })
+    await assertPending(minting, 'insertSession')
+    await disabling.commit()
+
+    await expect(minting).rejects.toThrow('login_disabled')
+    const sessions = await ownerPool.query('SELECT 1 FROM user_sessions WHERE user_id = $1', [
+      pending,
+    ])
+    expect(sessions.rowCount).toBe(0)
+  })
+
+  it('makes a link mint wait for a disable in flight, and then refuses it', async () => {
+    const disabling = holdOpen(pending, async (tx) => {
+      await lockAccountLifecycle(tx, pending)
+      await lockPasswordReset(tx, pending)
+      await lockEmailVerification(tx, pending)
+      await tx.execute(sql`UPDATE users SET login_disabled_at = now() WHERE id = ${pending}`)
+    })
+    await disabling.ready
+    const minting = track(insertEmailVerificationToken(pending, link()))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: disabling.pid })
+    await assertPending(minting, 'insertEmailVerificationToken')
+    await disabling.commit()
+
+    await expect(minting).rejects.toThrow('login_disabled')
+    expect(await links()).toBe(0)
+    // Allowed again once the flag is cleared.
+    await ownerPool.query('UPDATE users SET login_disabled_at = NULL WHERE id = $1', [pending])
+    await insertEmailVerificationToken(pending, link())
+    expect(await links()).toBe(1)
+  })
+
+  it('refuses a signup retry on a disabled account, and still retries after re-enabling', async () => {
+    expect(await disableLogin(pending)).toBe(true)
+    const refused = await getAdminDb().execute<{ retried: boolean }>(retry('H0', 'H1'))
+    expect(refused.rows).toEqual([{ retried: false }])
+    expect(await currentHash(pending)).toBe('H0')
+    expect(await links()).toBe(0)
+
+    expect(await enableLogin(pending)).toBe(true)
+    const retried = await getAdminDb().execute<{ retried: boolean }>(retry('H0', 'H1'))
+    expect(retried.rows).toEqual([{ retried: true }])
+    expect(await currentHash(pending)).toBe('H1')
+    expect(await links(true)).toBe(1)
+  })
+
+  it('removes a leftover link when called on an already disabled account', async () => {
+    expect(await disableLogin(pending)).toBe(true)
+    // What a race before this fix could leave behind.
+    await ownerPool.query(
+      `INSERT INTO email_verification_tokens (user_id, token_hash, client_proof_hash, expires_at)
+       VALUES ($1, $2, $3, now() + interval '1 hour')`,
+      [pending, hash(randomUUID()), hash(randomUUID())],
+    )
+    expect(await links()).toBe(1)
+    const before = await stamp(pending)
+
+    expect(await disableLogin(pending)).toBe(false)
+    expect(await links()).toBe(0)
+    // Still idempotent: the first timestamp stands and no second audit row.
+    expect(await stamp(pending)).toEqual(before)
+    const audit = await ownerPool.query(
+      "SELECT 1 FROM audit_log WHERE user_id = $1 AND action = 'login.disable'",
+      [pending],
+    )
+    expect(audit.rowCount).toBe(1)
   })
 })
