@@ -411,3 +411,28 @@ export async function deleteClients(clientIds: string[]): Promise<number> {
     .returning({ clientId: oauthClients.clientId })
   return deleted.length
 }
+
+/** Most codes one {@link purgeExpiredOauthCodes} call asks the database to take. */
+export const OAUTH_CODE_PURGE_BATCH = 1000
+
+/**
+ * Delete up to `limit` authorization codes that expired more than a day ago
+ * (issue #572), through `auth_purge_expired_oauth_codes` (migration 0055).
+ * Nothing else removes a used or an abandoned code, so the table otherwise
+ * only grows. The one-day margin is fixed in the function: a caller cannot
+ * reach a code that could still be exchanged. Rows another transaction holds
+ * are skipped, so this never waits on, and cannot deadlock with, a reset, an
+ * erasure or a disconnect; a later call takes them.
+ *
+ * Runs on the admin path with no tenant bound, like the client GC that calls
+ * it: codes are RLS rows, and the definer is what sees them. Not a memory
+ * write path (hard rule 1): codes are short-lived credentials. Returns the
+ * number deleted; a result below `limit` means nothing eligible was left
+ * unlocked.
+ */
+export async function purgeExpiredOauthCodes(limit = OAUTH_CODE_PURGE_BATCH): Promise<number> {
+  const result = await getAdminDb().execute<{ n: number }>(
+    sql`SELECT auth_purge_expired_oauth_codes(${limit}::integer) AS n`,
+  )
+  return Number(result.rows[0]?.n ?? 0)
+}

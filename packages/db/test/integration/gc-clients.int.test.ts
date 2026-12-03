@@ -5,15 +5,18 @@
 // and a recently-registered never-used client are KEPT. The owner pool back-dates
 // created_at so the age gate is deterministic without waiting 30 days.
 import { randomUUID } from 'node:crypto'
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { sql } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import {
   deleteClients,
   getClientByClientId,
   listGarbageCollectableClients,
+  purgeExpiredOauthCodes,
   registerClient,
   updateLastUsedAt,
 } from '../../src/auth-oauth-clients.js'
 import { closeDb } from '../../src/client.js'
+import { holdOpen, releaseHeld } from './concurrency.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
 
 const CUTOFF = new Date('2026-06-01T00:00:00.000Z')
@@ -171,5 +174,116 @@ describe('oauth client GC (admin path, real DB)', () => {
     } finally {
       await ownerPool.query('DELETE FROM oauth_clients WHERE client_id = $1', [racedId])
     }
+  })
+})
+
+// Issue #572: nothing else removes a used or an abandoned code. The purge is
+// global (it runs with no tenant bound), so these tests assert on their own
+// rows by hash and never on an exact total.
+describe('expired authorization code purge (issue #572)', () => {
+  let purgeClient: string
+  const seeded: string[] = []
+
+  /** A code for the purge client; `expires` is an interval relative to now. */
+  async function seedCodeRow(expires: string, used = false): Promise<string> {
+    const hash = `gc-purge-${randomUUID()}`
+    await ownerPool.query(
+      `INSERT INTO oauth_codes
+         (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, expires_at, used_at)
+       VALUES ($1, $2, $3, 'https://cb', 'chal', 'mcp', now() + $4::interval,
+               CASE WHEN $5 THEN now() + $4::interval ELSE NULL END)`,
+      [hash, purgeClient, codeUserId, expires, used],
+    )
+    seeded.push(hash)
+    return hash
+  }
+
+  const remaining = async (hashes: string[]) =>
+    (
+      await ownerPool.query<{ code_hash: string }>(
+        'SELECT code_hash FROM oauth_codes WHERE code_hash = ANY($1)',
+        [hashes],
+      )
+    ).rows.map((r) => r.code_hash)
+
+  /** Purge until a short batch: every eligible, unlocked code is gone. */
+  async function purgeAll(): Promise<void> {
+    while ((await purgeExpiredOauthCodes(100)) === 100) {
+      // keep going
+    }
+  }
+
+  beforeAll(async () => {
+    purgeClient = await seedClient('purge-codes', FRESH)
+  })
+
+  afterEach(async () => {
+    await releaseHeld()
+    await ownerPool.query('DELETE FROM oauth_codes WHERE code_hash = ANY($1)', [seeded])
+  })
+
+  afterAll(async () => {
+    await ownerPool.query('DELETE FROM oauth_clients WHERE client_id = $1', [purgeClient])
+  })
+
+  it('deletes codes expired more than a day ago, used or not, and nothing newer', async () => {
+    const oldUnused = await seedCodeRow('-2 days')
+    const oldUsed = await seedCodeRow('-3 days', true)
+    const recentlyExpired = await seedCodeRow('-23 hours')
+    const live = await seedCodeRow('5 minutes')
+
+    await purgeAll()
+
+    expect((await remaining([oldUnused, oldUsed, recentlyExpired, live])).sort()).toEqual(
+      [recentlyExpired, live].sort(),
+    )
+  })
+
+  it('takes at most the limit per call', async () => {
+    const old = [
+      await seedCodeRow('-2 days'),
+      await seedCodeRow('-2 days'),
+      await seedCodeRow('-2 days'),
+    ]
+    // At least three are eligible, so a limit of two deletes exactly two.
+    expect(await purgeExpiredOauthCodes(2)).toBe(2)
+    await purgeAll()
+    expect(await remaining(old)).toEqual([])
+  })
+
+  it('skips a code another transaction holds and takes it on a later pass', async () => {
+    const held = await seedCodeRow('-2 days')
+    const free = await seedCodeRow('-2 days')
+    const holder = holdOpen(codeUserId, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_codes WHERE code_hash = ${held} FOR UPDATE`),
+    )
+    await holder.ready
+
+    // Returns without waiting on the held row: no lock wait, so no deadlock.
+    await purgeAll()
+    expect(await remaining([held, free])).toEqual([held])
+
+    await holder.commit()
+    await purgeAll()
+    expect(await remaining([held])).toEqual([])
+  })
+
+  it('refuses a limit outside 1 to 10000', async () => {
+    const live = await seedCodeRow('5 minutes')
+    for (const limit of [0, -1, 10_001]) {
+      await expect(purgeExpiredOauthCodes(limit)).rejects.toThrow()
+    }
+    expect(await remaining([live])).toEqual([live])
+  })
+
+  it('indexes the account and actor lookups', async () => {
+    const indexes = await ownerPool.query<{ indexname: string; indexdef: string }>(
+      "SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'oauth_codes' ORDER BY indexname",
+    )
+    const byName = new Map(indexes.rows.map((r) => [r.indexname, r.indexdef]))
+    expect(byName.get('oauth_codes_user_id_idx')).toMatch(/\(user_id\)$/)
+    expect(byName.get('oauth_codes_actor_user_id_idx')).toMatch(
+      /\(actor_user_id\) WHERE \(actor_user_id IS NOT NULL\)$/,
+    )
   })
 })

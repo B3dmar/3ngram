@@ -303,9 +303,11 @@ its row here even when its name and kind are unchanged.
 | `FullBriefing` | interface | `2b54af8c1c89` |
 | `FusionWeights` | interface | `43b9b636ce4c` |
 | `GC_CLIENT_IDLE_DAYS` | const | `e8106689e10e` |
+| `GC_CODE_PURGE_BATCH` | const | `12e11e1f62aa` |
+| `GC_CODE_PURGE_MAX_BATCHES` | const | `09cfd31f28e9` |
 | `GcClientsOptions` | interface | `3918b0c6398d` |
-| `GcClientsRepo` | interface | `6d64083be252` |
-| `GcClientsResult` | interface | `40da9c3e8756` |
+| `GcClientsRepo` | interface | `a308319549e0` |
+| `GcClientsResult` | interface | `09c428c2197d` |
 | `GetMemoriesOptions` | interface | `8a59510bca4a` |
 | `Handoff` | interface | `3e9461dd6bae` |
 | `HandoffCommitment` | interface | `8ac891c45f15` |
@@ -769,6 +771,7 @@ its row here even when its name and kind are unchanged.
 | `NewerNeighbour` | interface | `90c8231632f3` |
 | `NewerNeighboursOptions` | interface | `aa8b5d1da21e` |
 | `NotCommitmentMemoryError` | class | `49766470a113` |
+| `OAUTH_CODE_PURGE_BATCH` | const | `493f7e76990d` |
 | `OAuthClientRow` | interface | `1a2affe71574` |
 | `OpenSessionResult` | interface | `8bc9849332ff` |
 | `PostgresRateLimiterOptions` | interface | `47b744d8a434` |
@@ -961,6 +964,7 @@ its row here even when its name and kind are unchanged.
 | `peekEmailVerificationToken` | function | `12dd669b9f76` |
 | `peekResetToken` | function | `2536f5228240` |
 | `planTiers` | const | `4a0f287afe02` |
+| `purgeExpiredOauthCodes` | function | `833270a3aeab` |
 | `rateLimits` | const | `62564cfadee3` |
 | `readAgentSession` | function | `6cbc302058a4` |
 | `readAgentSessionRun` | function | `be8d5c8a688e` |

@@ -85,6 +85,8 @@ export {
   type ForgettingUsage,
   forgetAllTenants,
   GC_CLIENT_IDLE_DAYS,
+  GC_CODE_PURGE_BATCH,
+  GC_CODE_PURGE_MAX_BATCHES,
   type GcClientsOptions,
   type GcClientsRepo,
   type GcClientsResult,
