@@ -32,16 +32,19 @@ import { auditLog } from './schema/ops.js'
  * email-verification. The first serializes this against reset-token minting,
  * the second against a reset in flight: that reset either committed before
  * this (and happened first) or waits and finds its token burned. The third
- * orders this against a verification link being redeemed, a signup retry and
- * a resend, which lock the token rows and `users` in opposite orders (issue
- * #580): without it, one of the two deadlocks.
+ * orders this against the SQL functions that touch the verification links
+ * (issue #580). Redeeming a link locks a token row and then `users`, the
+ * reverse of this function's writes, so without the lock the two could
+ * deadlock. A signup retry and a resend cannot deadlock with this; they need
+ * the order so that a link one of them inserts cannot survive the delete here.
  *
  * An account that never verified its email also loses its verification links
  * (as in erasure): verifying one mints a session. While the flag is set no
  * link is issued: a signup retry reads the flag under that same lock
- * (migration 0053), and a resend needs a live link, which this removed. A
- * retry or resend that ran first has its link deleted here. The links are
- * removed on every call, also when the flag was already set.
+ * (migration 0053), a resend needs a live link, which this removed, and
+ * insertEmailVerificationToken reads the flag under the lifecycle lock. One
+ * that ran first has its link deleted here. The links are removed on every
+ * call, also when the flag was already set.
  *
  * The audit row carries ids only and commits with the change.
  *

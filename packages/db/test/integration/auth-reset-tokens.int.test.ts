@@ -432,6 +432,27 @@ describe('disableLogin against email verification (issue #580)', () => {
     expect(sessions.rowCount).toBe(0)
   })
 
+  it('makes a link mint wait for a disable in flight, and then refuses it', async () => {
+    const disabling = holdOpen(pending, async (tx) => {
+      await lockAccountLifecycle(tx, pending)
+      await lockPasswordReset(tx, pending)
+      await lockEmailVerification(tx, pending)
+      await tx.execute(sql`UPDATE users SET login_disabled_at = now() WHERE id = ${pending}`)
+    })
+    await disabling.ready
+    const minting = track(insertEmailVerificationToken(pending, link()))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: disabling.pid })
+    await assertPending(minting, 'insertEmailVerificationToken')
+    await disabling.commit()
+
+    await expect(minting).rejects.toThrow('login_disabled')
+    expect(await links()).toBe(0)
+    // Allowed again once the flag is cleared.
+    await ownerPool.query('UPDATE users SET login_disabled_at = NULL WHERE id = $1', [pending])
+    await insertEmailVerificationToken(pending, link())
+    expect(await links()).toBe(1)
+  })
+
   it('refuses a signup retry on a disabled account, and still retries after re-enabling', async () => {
     expect(await disableLogin(pending)).toBe(true)
     const refused = await getAdminDb().execute<{ retried: boolean }>(retry('H0', 'H1'))

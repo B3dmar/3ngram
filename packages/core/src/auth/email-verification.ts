@@ -65,6 +65,13 @@ function mintEmailVerificationToken(
   }
 }
 
+/**
+ * Mint a verification link for an existing account and return its plaintext.
+ *
+ * @throws AccountDeletedError the account is missing or erased.
+ * @throws LoginDisabledError sign-in is disabled for the account (issue #529):
+ *   no link is issued while that flag is set.
+ */
 export async function requestEmailVerification(
   userId: string,
   clientProofHash: string,

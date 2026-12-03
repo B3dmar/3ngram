@@ -220,18 +220,45 @@ describe('POST /auth/verify-email for a disabled account (issue #580)', () => {
     expect(await state(id)).toEqual({ verified: false, sessions: 0, links: 0 })
   })
 
-  it('mints no session for a link that exists despite the flag; a second disable removes it', async () => {
+  /** A link on a disabled account, which no engine path issues: written as the owner. */
+  async function leftoverLink(id: string): Promise<string> {
+    const token = `leftover-${crypto.randomUUID()}`
+    await ownerPool.query(
+      `INSERT INTO email_verification_tokens (user_id, token_hash, client_proof_hash, expires_at)
+       VALUES ($1, $2, $3, now() + interval '1 hour')`,
+      [id, createHash('sha256').update(token).digest('hex'), proofHash],
+    )
+    return token
+  }
+
+  it('issues no link while the flag is set', async () => {
     const id = await unverified()
     expect(await disableLogin(id)).toBe(true)
-    // Links on a disabled account: what a race could leave before this fix.
-    const leftover = await requestEmailVerification(id, proofHash, 60)
-    const second = await requestEmailVerification(id, proofHash, 60)
-    expect(await verify(leftover)).toEqual({ status: 401, body: { error: 'invalid_token' } })
+    await expect(requestEmailVerification(id, proofHash, 60)).rejects.toThrow('login_disabled')
+    expect((await state(id))?.links).toBe(0)
+  })
+
+  it('mints no session for a link that exists despite the flag', async () => {
+    const id = await unverified()
+    expect(await disableLogin(id)).toBe(true)
+    const token = await leftoverLink(id)
+    expect(await verify(token)).toEqual({ status: 401, body: { error: 'invalid_token' } })
     expect((await state(id))?.sessions).toBe(0)
+  })
+
+  it('removes a link that exists despite the flag on a second disable', async () => {
+    const id = await unverified()
+    expect(await disableLogin(id)).toBe(true)
+    const token = await leftoverLink(id)
+    expect((await state(id))?.links).toBe(1)
 
     expect(await disableLogin(id)).toBe(false)
-    expect((await state(id))?.links).toBe(0)
-    expect(await verify(second)).toEqual({ status: 401, body: { error: 'invalid_token' } })
-    expect((await state(id))?.sessions).toBe(0)
+    const rows = await ownerPool.query(
+      'SELECT 1 FROM email_verification_tokens WHERE user_id = $1',
+      [id],
+    )
+    expect(rows.rowCount).toBe(0)
+    expect(await verify(token)).toEqual({ status: 401, body: { error: 'invalid_token' } })
+    expect(await state(id)).toEqual({ verified: false, sessions: 0, links: 0 })
   })
 })
