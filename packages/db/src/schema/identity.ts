@@ -160,7 +160,14 @@ export const oauthCodes = pgTable(
     actorUserId: uuid('actor_user_id').references(() => users.id, { onDelete: 'cascade' }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
-  (t) => [index('oauth_codes_expires_idx').on(t.expiresAt), tenantPolicy()],
+  (t) => [
+    index('oauth_codes_expires_idx').on(t.expiresAt),
+    // Erasure, disconnect, the reset and the password-change revoke find an
+    // account's codes by user_id, and the last two also by actor (issue #572).
+    index('oauth_codes_user_id_idx').on(t.userId),
+    index('oauth_codes_actor_user_id_idx').on(t.actorUserId).where(sql`actor_user_id IS NOT NULL`),
+    tenantPolicy(),
+  ],
 )
 
 // Single-use forgotten-password reset tokens. Mirrors oauth_codes:

@@ -40,7 +40,8 @@ export const QUEUE_NAME = 'admin-maintenance'
  *   - consolidation: hourly at minute 0 (similarity scan is the heavier pass).
  *   - surfacing: every 15 minutes (keeps overdue/stale briefing sections fresh).
  *   - gc-clients: once daily at 03:10 (deletes 30-day-idle never-used OAuth
- *     clients; the 30-day threshold makes a daily cadence ample, and the
+ *     clients and authorization codes that expired more than a day ago;
+ *     the 30-day threshold makes a daily cadence ample, and the
  *     off-peak hour keeps it clear of the hourly consolidation tick).
  */
 export const CONSOLIDATION_CRON = '0 0 * * * *'

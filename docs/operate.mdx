@@ -46,6 +46,10 @@ Run one worker mode per database; both at once double-runs every pass.
 | `session-sweep` | `5,25,45 * * * *` (only while `SESSION_CLOSER_ENABLED=true`) |
 | `forgetting-pass` | `30 4 * * *` (only while `FORGETTING_PASS_ENABLED=true`) |
 
+`gc-clients` deletes OAuth clients that registered and never exchanged a token
+within 30 days, and authorization codes that expired more than a day ago (at
+most 20,000 a pass; a larger backlog drains over the following days).
+
 Set the scheduler's retry limit to 3 (it replaces BullMQ's attempts) and each
 execution timeout below the job's cadence as the overlap guard: advisory locks
 are not safe on a transaction-mode pooler such as Neon's. Passes are idempotent.
