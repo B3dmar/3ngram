@@ -24,8 +24,9 @@ CREATE INDEX "oauth_codes_actor_user_id_idx" ON "oauth_codes" USING btree ("acto
 -- It cannot deadlock with the paths that lock codes in id order (reset,
 -- erasure, disconnect, revokeActorGrantsOnAccount, the password change): rows
 -- another transaction holds are skipped (SKIP LOCKED) and taken by a later
--- pass. It also empties the set the idle-client cascade would otherwise
--- delete in scan order.
+-- pass. It also narrows what the idle-client cascade deletes in scan order to
+-- codes that expired within the last day (and any backlog past a pass's cap),
+-- so that cascade's rare deadlock with a disconnect gets rarer, not impossible.
 -- SECURITY DEFINER with a pinned search_path like the auth resolvers (0003,
 -- 0020). EXECUTE is revoked from PUBLIC; the app_user grant lives in
 -- provision-roles.sql, like every other resolver's.

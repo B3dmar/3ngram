@@ -97,8 +97,9 @@ export async function garbageCollectClients(
   const idleDays = options.idleDays ?? GC_CLIENT_IDLE_DAYS
   const now = options.now ?? new Date()
   const cutoff = new Date(now.getTime() - idleDays * MS_PER_DAY)
-  // Codes first: it empties what a collected client's cascade would otherwise
-  // delete, and it does not depend on any client being collectable.
+  // Codes first: it narrows what a collected client's cascade still deletes to
+  // codes that expired within the last day, and it does not depend on any
+  // client being collectable. A purge failure fails the whole pass.
   let purgedCodes = 0
   for (let batch = 0; batch < GC_CODE_PURGE_MAX_BATCHES; batch += 1) {
     const purged = await repo.purgeExpiredOauthCodes(GC_CODE_PURGE_BATCH)

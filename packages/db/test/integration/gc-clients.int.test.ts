@@ -121,7 +121,7 @@ describe('oauth client GC (admin path, real DB)', () => {
     // Stale with only a LIVE pending code (mid-flight authorize): KEPT.
     expect(candidates).not.toContain(liveCodeStaleId)
     // Stale with only an EXPIRED, unused code (abandoned authorize, never
-    // exchanged, no cleanup job removes it): collectable — a dead code must not
+    // exchanged, not yet a day old, so the purge has not removed it): collectable — a dead code must not
     // pin a client out of GC forever.
     expect(candidates).toContain(expiredCodeStaleId)
   })
@@ -271,7 +271,9 @@ describe('expired authorization code purge (issue #572)', () => {
   it('refuses a limit outside 1 to 10000', async () => {
     const live = await seedCodeRow('5 minutes')
     for (const limit of [0, -1, 10_001]) {
-      await expect(purgeExpiredOauthCodes(limit)).rejects.toThrow()
+      await expect(purgeExpiredOauthCodes(limit)).rejects.toMatchObject({
+        cause: { code: '22023' },
+      })
     }
     expect(await remaining([live])).toEqual([live])
   })
