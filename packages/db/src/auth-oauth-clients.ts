@@ -14,9 +14,9 @@
 // listClientsAuthorizedByUser / revokeClientForUser run through withTenant()
 // (hard rule 3): RLS scopes the JOIN/UPDATE to the caller's tokens, so user A
 // can never see or revoke user B's grants. revoke = stamp the caller's live
-// tokens revoked_at AND burn the caller's live unused codes (append-and-
-// supersede, hard rule 1) — it NEVER deletes the global client row, which other
-// users' grants still reference.
+// tokens revoked_at (tokens are never deleted) AND delete the caller's codes
+// for the client, consumed or not (issue #573) — it NEVER deletes the global
+// client row, which other users' grants still reference.
 //
 // SECRET DISCIPLINE (hard rule 6): only the SHA-256 hash of a confidential
 // client's secret ever reaches this layer — core mints and hashes; the
@@ -207,23 +207,36 @@ export async function listClientsAuthorizedByUser(userId: string): Promise<Autho
 /**
  * Revoke the caller's grant for a client: stamp revoked_at on EVERY live token
  * (access + refresh) the caller holds for it (append-and-supersede, hard rule 1
- * — never DELETE, never touch the global client row), AND burn any LIVE unused
- * authorization code the caller still holds for it. The code burn closes a
- * revoke-bypass (P2): a concurrent/previous /authorize can leave a live,
- * unused oauth_code that consumeOauthCode would otherwise exchange into FRESH
- * tokens AFTER the user disconnected. Stamping used_at = now() mirrors single-
- * use consumption (auth_consume_oauth_code), so the resolver's
- * `WHERE used_at IS NULL` finds no winner and the exchange fails.
+ * — tokens are never deleted, and the global client row is never touched), AND
+ * delete every authorization code the caller holds for it, consumed or not.
  *
- * Both writes run in the SAME withTenant(userId) transaction: oauth_tokens and
- * oauth_codes both carry user_id + tenantPolicy() RLS, so the UPDATE/burn can
- * only ever touch the CALLER'S rows — user B's grant (and B's live code) for
- * the same client survive untouched (hard rule 3, no tenant-isolation weakening).
- * Returns the count of tokens revoked (0 = no live token grant; a code-only
- * grant is still burned).
+ * Deleting the codes is what ends a grant still on its way (issue #573). A
+ * pending code can no longer be consumed. A code that was consumed just before
+ * has no pair yet: the exchange (insertOauthTokenPair) reads its code row again
+ * before it inserts the pair and refuses when the row is gone. Marking the
+ * code used, as this function did before, changed nothing for that exchange.
+ *
+ * The account-lifecycle lock comes first, in exclusive mode, as in
+ * revokeActorGrantsOnAccount. The exchange, a refresh rotation and a code
+ * mint for the account take it too, so each either committed before this
+ * (its pair or code is revoked or deleted here) or runs after it (the
+ * exchange finds its code gone, the rotation its predecessor revoked; a code
+ * minted after a disconnect is a new consent). Then tokens in id order, then
+ * codes in id order: the reset's and the erasure's order.
+ *
+ * All of it runs in ONE withTenant(userId) transaction: oauth_tokens and
+ * oauth_codes both carry user_id + tenantPolicy() RLS, so it can only ever
+ * touch the CALLER'S rows — user B's grant (and B's code) for the same client
+ * survive untouched (hard rule 3, no tenant-isolation weakening). A code
+ * another login minted for the caller's account is the account's row and goes
+ * with the rest; a code the caller minted for ANOTHER account is that
+ * account's and stays.
+ * Returns the count of tokens revoked (0 = no live token grant; the codes are
+ * still deleted).
  */
 export async function revokeClientForUser(userId: string, clientId: string): Promise<number> {
   return withTenant(userId, async (tx) => {
+    await lockAccountLifecycle(tx, userId)
     const live = and(
       eq(oauthTokens.userId, userId),
       eq(oauthTokens.clientId, clientId),
@@ -242,24 +255,19 @@ export async function revokeClientForUser(userId: string, clientId: string): Pro
       .set({ revokedAt: sql`now()` })
       .where(live)
       .returning({ id: oauthTokens.id })
-    // Burn the caller's LIVE (unused, unexpired) codes for this client so a
-    // pending authorization code cannot be exchanged post-revoke. Lock them in
-    // id order first, as the reset, the erasure and revokeActorGrantsOnAccount
-    // do: an UPDATE alone locks in scan order and could deadlock with one of
-    // them over two shared code rows (issue #574).
-    const pending = and(
-      eq(oauthCodes.userId, userId),
-      eq(oauthCodes.clientId, clientId),
-      isNull(oauthCodes.usedAt),
-      sql`${oauthCodes.expiresAt} > now()`,
-    )
+    // Every code, not only the unused ones: a consumed code whose pair is not
+    // inserted yet is the one an exchange in flight still depends on. Locked
+    // in id order first, as the reset, the erasure and
+    // revokeActorGrantsOnAccount do: a DELETE alone locks in scan order and
+    // could deadlock with one of them over two shared code rows (issue #574).
+    const codes = and(eq(oauthCodes.userId, userId), eq(oauthCodes.clientId, clientId))
     await tx
       .select({ id: oauthCodes.id })
       .from(oauthCodes)
-      .where(pending)
+      .where(codes)
       .orderBy(asc(oauthCodes.id))
       .for('update')
-    await tx.update(oauthCodes).set({ usedAt: sql`now()` }).where(pending)
+    await tx.delete(oauthCodes).where(codes)
     return revoked.length
   })
 }

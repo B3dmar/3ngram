@@ -18,7 +18,11 @@ import {
   revokeClientForUser,
 } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, deleteOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
-import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
+import {
+  insertOauthTokenPair,
+  type NewOauthToken,
+  rotateOauthRefreshToken,
+} from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
 import { closeDb, withTenant } from '../../src/client.js'
 import {
@@ -200,10 +204,10 @@ describe('auth-oauth consent (runtime role, real withTenant + RLS)', () => {
     expect(ids).toContain(liveClient)
   })
 
-  // BUG 2: revoke must also burn the caller's LIVE unused codes for the
-  // client, so a pending /authorize code cannot be exchanged post-revoke —
-  // while another user's code for the SAME client stays exchangeable.
-  it('burns the caller live code on revoke but leaves another user code exchangeable', async () => {
+  // BUG 2: revoke must also delete the caller's codes for the client, so a
+  // pending /authorize code cannot be exchanged post-revoke — while another
+  // user's code for the SAME client stays exchangeable.
+  it('deletes the caller live code on revoke but leaves another user code exchangeable', async () => {
     const client = await seedClient('code-burn-client')
     extraClientIds.push(client)
     await grant(userA, client)
@@ -218,6 +222,129 @@ describe('auth-oauth consent (runtime role, real withTenant + RLS)', () => {
     const bGrant = await consumeOauthCode(bCode)
     expect(bGrant?.userId).toBe(userB)
     expect(bGrant?.clientId).toBe(client)
+  })
+})
+
+// Issue #573: a disconnect also ends a grant that is between its code's
+// consume and its pair insert. The codes are deleted, and the pair insert
+// refuses when its code row is gone.
+describe('a disconnect against a code exchange in flight (issue #573)', () => {
+  afterEach(releaseHeld)
+  const pair = (clientId: string) =>
+    (['access', 'refresh'] as const).map((kind) => ({
+      tokenHash: `${kind}-${randomUUID()}`,
+      kind,
+      clientId,
+      scope: 'memory:read',
+      expiresAt: hour(),
+    })) as [NewOauthToken, NewOauthToken]
+  const exchange = (userId: string, clientId: string, codeHash: string) => {
+    const [access, refresh] = pair(clientId)
+    return insertOauthTokenPair(userId, access, refresh, undefined, codeHash)
+  }
+  const liveTokens = async (userId: string, clientId: string) =>
+    (
+      await ownerPool.query(
+        'SELECT 1 FROM oauth_tokens WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL',
+        [userId, clientId],
+      )
+    ).rowCount
+  const codeOwners = async (clientId: string) =>
+    (
+      await ownerPool.query<{ user_id: string }>(
+        'SELECT user_id FROM oauth_codes WHERE client_id = $1 ORDER BY user_id',
+        [clientId],
+      )
+    ).rows.map((r) => r.user_id)
+
+  it('refuses the pair of a code consumed just before the disconnect', async () => {
+    const client = await seedClient('disconnect-consumed-client')
+    extraClientIds.push(client)
+    const code = await seedCode(userA, client)
+    expect((await consumeOauthCode(code))?.userId).toBe(userA)
+
+    // No live token yet, so nothing to count; the consumed code still goes.
+    expect(await revokeClientForUser(userA, client)).toBe(0)
+
+    expect(await exchange(userA, client, code)).toBeUndefined()
+    expect(await liveTokens(userA, client)).toBe(0)
+  })
+
+  it("deletes the account's codes for the client, used or not, and no one else's", async () => {
+    const client = await seedClient('disconnect-codes-client')
+    const otherClient = await seedClient('disconnect-other-client')
+    extraClientIds.push(client, otherClient)
+    const used = await seedCode(userA, client)
+    await consumeOauthCode(used)
+    await seedCode(userA, client)
+    // A code another login minted for A's account is A's row.
+    await seedCode(userA, client, userB)
+    // Not A's: B's own code, and one A minted for B's account.
+    await seedCode(userB, client)
+    await seedCode(userB, client, userA)
+    // A's code for another client.
+    const kept = await seedCode(userA, otherClient)
+
+    await revokeClientForUser(userA, client)
+
+    expect(await codeOwners(client)).toEqual([userB, userB])
+    expect((await consumeOauthCode(kept))?.clientId).toBe(otherClient)
+  })
+
+  it('waits for an exchange in flight, then revokes the pair it committed', async () => {
+    const client = await seedClient('disconnect-wait-client')
+    extraClientIds.push(client)
+    const code = await seedCode(userA, client)
+    await consumeOauthCode(code)
+    // Park the exchange at its read of the users row: by then it holds the
+    // account-lifecycle lock. FOR UPDATE stands in for nothing in production;
+    // it only stops the exchange's FOR SHARE.
+    const holder = holdOpen(userB, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${userA} FOR UPDATE`),
+    )
+    await holder.ready
+    const exchanging = track(exchange(userA, client, code))
+    const [exchangePid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    if (exchangePid === undefined) throw new Error('exchange did not park on the users row')
+
+    const disconnecting = track(revokeClientForUser(userA, client))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: exchangePid })
+    await assertPending(disconnecting, 'disconnect waits for the exchange to commit')
+
+    await holder.commit()
+    // The exchange was first: it gets its pair, and the disconnect revokes it.
+    expect(await exchanging).toEqual({ actorUserId: null })
+    expect(await disconnecting).toBe(2)
+    expect(await liveTokens(userA, client)).toBe(0)
+    expect(await codeOwners(client)).toEqual([])
+  })
+
+  it('makes an exchange wait for a disconnect in flight, then refuses its pair', async () => {
+    const client = await seedClient('disconnect-first-client')
+    extraClientIds.push(client)
+    await grant(userA, client)
+    const code = await seedCode(userA, client)
+    await consumeOauthCode(code)
+    // Park the disconnect on a live token row: it holds the lifecycle lock.
+    const holder = holdOpen(userA, (tx) =>
+      tx.execute(
+        sql`SELECT 1 FROM oauth_tokens WHERE user_id = ${userA} AND client_id = ${client} FOR UPDATE`,
+      ),
+    )
+    await holder.ready
+    const disconnecting = track(revokeClientForUser(userA, client))
+    const [disconnectPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    if (disconnectPid === undefined) throw new Error('disconnect did not park on the token row')
+
+    const exchanging = track(exchange(userA, client, code))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: disconnectPid })
+    await assertPending(exchanging, 'exchange waits for the disconnect to commit')
+
+    await holder.commit()
+    expect(await disconnecting).toBe(2)
+    // The disconnect deleted the consumed code, so there is no pair.
+    expect(await exchanging).toBeUndefined()
+    expect(await liveTokens(userA, client)).toBe(0)
   })
 })
 
@@ -395,20 +522,28 @@ describe('the acting login travels with the grant (issue #506)', () => {
     const client = await seedClient('disconnect-client')
     extraClientIds.push(client)
     await grant(owner, client)
-    await seedCode(owner, client) // a live, unused code the disconnect burns
+    await seedCode(owner, client) // a live, unused code
     // Park the erasure at its tombstone UPDATE: every statement before it has run.
     const holder = holdOpen(owner, (tx) =>
       tx.execute(sql`SELECT 1 FROM users WHERE id = ${owner} FOR SHARE`),
     )
     await holder.ready
     const erasing = track(withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())))
-    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
-    // Disconnect locks tokens, then codes. The parked erasure must hold neither
-    // yet, or it would deadlock with this once it resumes.
-    expect(await revokeClientForUser(owner, client)).toBe(2)
+    const [erasurePid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    if (erasurePid === undefined) throw new Error('erasure did not park on the users row')
+    // Disconnect takes the account-lifecycle lock first (issue #573), which
+    // the erasure holds: it queues behind the erasure before it touches a
+    // token or a code, so the two cannot deadlock over those rows.
+    const disconnecting = track(revokeClientForUser(owner, client))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: erasurePid })
+    await assertPending(disconnecting, 'disconnect waits for the erasure to commit')
     await holder.commit()
     expect((await erasing)?.alreadyErased).toBe(false)
+    // The erasure revoked the tokens and deleted the codes; nothing is left.
+    expect(await disconnecting).toBe(0)
     expect(await familyActors(owner, client, true)).toEqual([])
+    const codes = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE user_id = $1', [owner])
+    expect(codes.rowCount).toBe(0)
   })
 
   it('the revocation function refuses a live actor and another tenant', async () => {
