@@ -34,10 +34,14 @@ const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/)
  * hash, and a wrong value is a uniform 401, never a 400 (no length-hint leak).
  * `newPassword` carries the provisioning floor (min 12) so a logged-in user can
  * never downgrade below userCredentialsSchema's strength minimum.
+ * `revokeOauthGrants` (issue #571) is optional and must be a boolean when
+ * present: true also disconnects every connected app the login authorized,
+ * absent or false leaves them connected.
  */
 export const changePasswordInputSchema = z.object({
   currentPassword: z.string().min(1).max(1024),
   newPassword: z.string().min(12).max(1024),
+  revokeOauthGrants: z.boolean().optional(),
 })
 export type ChangePasswordInput = z.infer<typeof changePasswordInputSchema>
 

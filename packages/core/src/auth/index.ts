@@ -127,6 +127,7 @@ export {
 } from './reset-tokens.js'
 export {
   authenticateToken,
+  type ChangePasswordOptions,
   CredentialChangedError,
   changePasswordAndRevokeOthers,
   EmailNotVerifiedError,

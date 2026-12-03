@@ -12,6 +12,7 @@ import { registerClient } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
 import { insertOauthTokenPair } from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
+import { rotatePasswordAndRevokeOthers } from '../../src/auth-sessions.js'
 import { closeDb, withTenant } from '../../src/client.js'
 import { CredentialChangedError, LoginDisabledError } from '../../src/credential-guard.js'
 import { disableLogin, enableLogin } from '../../src/login-disabled.js'
@@ -359,5 +360,106 @@ describe('password reset and grants made for other accounts (issue #567)', () =>
       [role],
     )
     expect(overrides.rows).toEqual([])
+  })
+})
+
+// Issue #571: a password change ends the login's OAuth grants only on request.
+// With the flag it does what the reset does to tokens and codes; without it,
+// nothing changes for connected apps.
+describe('password change that also revokes OAuth grants (issue #571)', () => {
+  const change = async (userId: string, revokeOauthGrants?: boolean) =>
+    rotatePasswordAndRevokeOthers(
+      userId,
+      await passwordHash(userId),
+      `changed-${randomUUID()}`,
+      undefined,
+      revokeOauthGrants,
+    )
+
+  it('leaves every grant and code alone by default', async () => {
+    await grant(tenant, actor)
+    await grant(actor)
+    const minted = await code(tenant, actor)
+    const own = await code(actor)
+
+    expect(await change(actor)).toBe(true)
+
+    expect(await liveActors(tenant)).toEqual([actor, actor])
+    expect(await liveActors(actor)).toEqual([null, null])
+    expect((await consumeOauthCode(minted))?.userId).toBe(tenant)
+    expect((await consumeOauthCode(own))?.userId).toBe(actor)
+  })
+
+  it('on request revokes what the login authorized, its own and elsewhere, and only that', async () => {
+    await grant(tenant, actor)
+    await grant(tenant, other)
+    await grant(tenant)
+    await grant(actor)
+    await grant(actor, other)
+    const minted = await code(tenant, actor)
+    const own = await code(actor)
+    const untouched = await code(tenant, other)
+    // A code already consumed and not exchanged yet.
+    const consumed = await code(tenant, actor)
+    await consumeOauthCode(consumed)
+
+    expect(await change(actor, true)).toBe(true)
+
+    // The tenant keeps its own grant and the one another login authorized.
+    expect(await liveActors(tenant)).toEqual([other, other, null, null])
+    // Everything on the login's own account goes, whoever authorized it.
+    expect(await liveActors(actor)).toEqual([])
+    expect(await consumeOauthCode(minted)).toBeUndefined()
+    expect(await consumeOauthCode(own)).toBeUndefined()
+    expect(
+      await insertOauthTokenPair(tenant, token('access'), token('refresh'), undefined, consumed),
+    ).toBeUndefined()
+    expect((await consumeOauthCode(untouched))?.userId).toBe(tenant)
+  })
+
+  it('revokes nothing when the current password is stale', async () => {
+    await grant(tenant, actor)
+    await grant(actor)
+    const stale = rotatePasswordAndRevokeOthers(actor, 'not-the-hash', 'never-set', undefined, true)
+    expect(await stale).toBe(false)
+    expect(await liveActors(tenant)).toEqual([actor, actor])
+    expect(await liveActors(actor)).toEqual([null, null])
+  })
+
+  it('the revoke function acts only for the login the transaction is bound to', async () => {
+    await grant(tenant, actor)
+    // Its own refusal, not a missing EXECUTE grant (same SQLSTATE).
+    const refused = (e: Error) =>
+      /caller is not the login/.test(String((e as { cause?: Error }).cause?.message))
+    const revoke = (boundTo: string, login: string) =>
+      withTenant(boundTo, (tx) => tx.execute(sql`SELECT auth_revoke_login_grants(${login}::uuid)`))
+    await expect(revoke(other, actor)).rejects.toSatisfy(refused)
+    await expect(revoke(tenant, actor)).rejects.toSatisfy(refused)
+    // An unbound caller (the owner connection) is refused too.
+    await expect(
+      ownerPool.query('SELECT auth_revoke_login_grants($1::uuid)', [actor]),
+    ).rejects.toThrow(/caller is not the login/)
+    expect(await liveActors(tenant)).toEqual([actor, actor])
+  })
+
+  it('revokes a pair whose exchange was in flight when the change started', async () => {
+    const pending = await code(tenant, actor)
+    await consumeOauthCode(pending)
+    // Park the exchange at its insert: it already holds the actor's users row.
+    const holder = holdOpen(tenant, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_clients WHERE client_id = ${client} FOR UPDATE`),
+    )
+    await holder.ready
+    const exchanging = track(
+      insertOauthTokenPair(tenant, token('access'), token('refresh'), undefined, pending),
+    )
+    const [exchangePid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    const changing = track(change(actor, true))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: exchangePid })
+    await assertPending(changing, 'password change waits for the exchange to commit')
+    await holder.commit()
+    expect(await exchanging).toEqual({ actorUserId: actor })
+    expect(await changing).toBe(true)
+    expect(await liveActors(tenant)).toEqual([])
   })
 })

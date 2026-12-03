@@ -179,6 +179,17 @@ export async function authenticateToken(token: string): Promise<string | undefin
   return session?.userId
 }
 
+/** What a password change does beyond the password and the other sessions. */
+export interface ChangePasswordOptions {
+  /**
+   * Also end every OAuth grant the login made (issue #571): revoke its live
+   * tokens and delete its codes, its own and those it authorized for other
+   * accounts, as a password reset always does. Default false: a routine
+   * change keeps connected apps connected. API keys are not touched.
+   */
+  revokeOauthGrants?: boolean | undefined
+}
+
 /**
  * Rotate an authenticated user's password AND revoke every OTHER live session,
  * keeping the one that made the request. Orchestration lives here,
@@ -198,6 +209,10 @@ export async function authenticateToken(token: string): Promise<string | undefin
  * that already moved the hash matches zero rows, so the tx rolls back and we
  * throw the same uniform error (TOCTOU-safe, revoking nothing).
  *
+ * `options.revokeOauthGrants` (issue #571) also ends, in that same
+ * transaction, every OAuth grant the login made: see
+ * {@link ChangePasswordOptions}.
+ *
  * Never log the token, its hash, or either password (hard rule 6).
  */
 export async function changePasswordAndRevokeOthers(
@@ -205,6 +220,7 @@ export async function changePasswordAndRevokeOthers(
   currentPassword: string,
   newPassword: string,
   currentToken: string,
+  options: ChangePasswordOptions = {},
 ): Promise<void> {
   const storedHash = await verifyCurrentPasswordHash(userId, currentPassword)
   const newHash = await hashPassword(newPassword)
@@ -213,6 +229,7 @@ export async function changePasswordAndRevokeOthers(
     storedHash,
     newHash,
     hashToken(currentToken),
+    options.revokeOauthGrants === true,
   )
   if (!rotated) throw new InvalidCurrentPasswordError()
 }

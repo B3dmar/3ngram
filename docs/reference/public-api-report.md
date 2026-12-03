@@ -515,6 +515,7 @@ its row here even when its name and kind are unchanged.
 | `AuthorizeCodeGrant` | interface | `98da5bb7443e` |
 | `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
+| `ChangePasswordOptions` | interface | `68578a6aeb81` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
 | `ClientMetadataDocumentFetcher` | type | `7b26585110f8` |
 | `ClientMetadataError` | class | `2cd2bface5ee` |
@@ -573,7 +574,7 @@ its row here even when its name and kind are unchanged.
 | `authenticateToken` | function | `90f169dd73aa` |
 | `buildAuthorizationResponseUrl` | function | `79b5c5075e5c` |
 | `changePassword` | function | `e49da8433a5d` |
-| `changePasswordAndRevokeOthers` | function | `65a34e77818d` |
+| `changePasswordAndRevokeOthers` | function | `0c21d65d2b02` |
 | `createOAuthServerProvider` | function | `4007f28ffd00` |
 | `createUnverifiedUser` | function | `5fab292071f6` |
 | `createUser` | function | `41cb089db439` |
@@ -994,7 +995,7 @@ its row here even when its name and kind are unchanged.
 | `revokeApiKey` | function | `44d18e5177c8` |
 | `revokeClientForUser` | function | `0bfff611c5c1` |
 | `rotateOauthRefreshToken` | function | `3be9be25cfac` |
-| `rotatePasswordAndRevokeOthers` | function | `4bb29e0952cd` |
+| `rotatePasswordAndRevokeOthers` | function | `00a2caacad4c` |
 | `scopes` | const | `971e64c37e1a` |
 | `searchFts` | function | `df9180821f9c` |
 | `searchFused` | function | `052d36664507` |
@@ -1477,7 +1478,7 @@ its row here even when its name and kind are unchanged.
 | `capabilityDescriptorSchema` | const | `64ebc3cf1323` |
 | `capabilityDocumentSchema` | const | `0e3b76f5e371` |
 | `capabilityKindSchema` | const | `179f17e35f36` |
-| `changePasswordInputSchema` | const | `2d6c31c6971a` |
+| `changePasswordInputSchema` | const | `80c20fb45906` |
 | `clientIdMetadataDocumentSchema` | const | `f0799df3b49b` |
 | `clientIdMetadataUrlSchema` | const | `79e646e23b7f` |
 | `clientRegistrationInputSchema` | const | `ad6b01b9e266` |
