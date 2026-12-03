@@ -14,9 +14,9 @@
 // listClientsAuthorizedByUser / revokeClientForUser run through withTenant()
 // (hard rule 3): RLS scopes the JOIN/UPDATE to the caller's tokens, so user A
 // can never see or revoke user B's grants. revoke = stamp the caller's live
-// tokens revoked_at AND burn the caller's live unused codes (append-and-
-// supersede, hard rule 1) — it NEVER deletes the global client row, which other
-// users' grants still reference.
+// tokens revoked_at (tokens are never deleted) AND delete the caller's codes
+// for the client, consumed or not (issue #573) — it NEVER deletes the global
+// client row, which other users' grants still reference.
 //
 // SECRET DISCIPLINE (hard rule 6): only the SHA-256 hash of a confidential
 // client's secret ever reaches this layer — core mints and hashes; the

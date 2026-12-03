@@ -204,10 +204,10 @@ describe('auth-oauth consent (runtime role, real withTenant + RLS)', () => {
     expect(ids).toContain(liveClient)
   })
 
-  // BUG 2: revoke must also burn the caller's LIVE unused codes for the
-  // client, so a pending /authorize code cannot be exchanged post-revoke —
-  // while another user's code for the SAME client stays exchangeable.
-  it('burns the caller live code on revoke but leaves another user code exchangeable', async () => {
+  // BUG 2: revoke must also delete the caller's codes for the client, so a
+  // pending /authorize code cannot be exchanged post-revoke — while another
+  // user's code for the SAME client stays exchangeable.
+  it('deletes the caller live code on revoke but leaves another user code exchangeable', async () => {
     const client = await seedClient('code-burn-client')
     extraClientIds.push(client)
     await grant(userA, client)
