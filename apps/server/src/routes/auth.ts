@@ -239,7 +239,9 @@ export function authRouter(options: AuthRouterOptions): Router {
   // password is wrong, so the web action can redirect a stale session (401) yet
   // show an inline error for a wrong password (403). No enumeration concern —
   // this is the logged-in user rotating their own password. Neither
-  // password nor the token is ever logged.
+  // password nor the token is ever logged. An optional boolean
+  // `revokeOauthGrants` in the body also ends every OAuth grant the login made
+  // (issue #571); without it connected apps stay connected.
   router.post(
     '/auth/change-password',
     options.limiter,
@@ -256,8 +258,10 @@ export function authRouter(options: AuthRouterOptions): Router {
       // preserving this one.
       const userId = req.userId as string
       const currentToken = readBearerToken(req.header('authorization')) as string
-      const { currentPassword, newPassword } = parsed.data
-      changePasswordAndRevokeOthers(userId, currentPassword, newPassword, currentToken)
+      const { currentPassword, newPassword, revokeOauthGrants } = parsed.data
+      changePasswordAndRevokeOthers(userId, currentPassword, newPassword, currentToken, {
+        revokeOauthGrants,
+      })
         .then(() => {
           res.status(204).end()
         })

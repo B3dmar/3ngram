@@ -175,6 +175,13 @@ export async function deleteOtherSessions(userId: string, keepTokenHash?: string
  * to this user's own rows (the explicit user_id predicate is belt-and-suspenders).
  * This mirrors the reset path, where auth_reset_password (migration 0016) burns
  * the same siblings — both password-mutation paths now converge on a clean slate.
+ *
+ * `revokeOauthGrants` (issue #571, default false) also ends every OAuth grant
+ * the login made, in the same transaction: its own live tokens and its codes,
+ * and those it authorized for other accounts (auth_revoke_login_grants,
+ * migration 0054). A password reset always does this; a change does it only
+ * when the user asks, so a routine change keeps connectors connected. Nothing
+ * is revoked when the compare-and-swap misses. API keys are not touched.
  * Returns true when exactly one user row was rewritten, false otherwise.
  * Never log either hash or the token (hard rule 6).
  */
@@ -183,6 +190,7 @@ export async function rotatePasswordAndRevokeOthers(
   expectedHash: string,
   newPasswordHash: string,
   keepTokenHash?: string,
+  revokeOauthGrants = false,
 ): Promise<boolean> {
   return withTenant(userId, async (tx) => {
     // Serialize against a concurrent forgotten-password reset for this user. The
@@ -220,6 +228,11 @@ export async function rotatePasswordAndRevokeOthers(
             WHERE user_id = ${userId} AND token_hash <> ${keepTokenHash}`,
       )
     }
+    // On request, end every OAuth grant the login made as well (issue #571):
+    // its own tokens and codes and those it authorized for other accounts,
+    // which only the definer can reach. After the users row and the sessions
+    // and before the reset tokens: the reset's order (auth_reset_password).
+    if (revokeOauthGrants) await tx.execute(sql`SELECT auth_revoke_login_grants(${userId}::uuid)`)
     // Invalidate any outstanding reset links so a password change leaves no
     // stale takeover credential (full-delta review P2). RLS + explicit user_id.
     await tx.execute(
