@@ -2,7 +2,11 @@
 // resolveConsentSubject (issue #506): which account a consent approval mints
 // its code for. Pure: the resolver is the deployment's policy, injected.
 import { describe, expect, it, vi } from 'vitest'
-import { resolveConsentSubject } from '../src/auth/act-as.js'
+import {
+  pickerChoiceAccount,
+  resolveConsentSubject,
+  resolvePickerTargets,
+} from '../src/auth/act-as.js'
 
 const LOGIN = '11111111-1111-4111-8111-111111111111'
 const TENANT = 'abcdef22-2222-4222-8222-2222222222ef'
@@ -63,5 +67,45 @@ describe('resolveConsentSubject', () => {
       throw new Error('policy store down')
     }
     await expect(resolveConsentSubject(LOGIN, TENANT, broken)).rejects.toThrow('policy store down')
+  })
+})
+
+describe('resolvePickerTargets', () => {
+  it('offers the granted accounts, in the resolver order, without the login itself', async () => {
+    const mixed = async () => [
+      { tenantId: TENANT, label: 'Team' },
+      { tenantId: LOGIN.toUpperCase(), label: 'Me' },
+      { tenantId: OTHER, label: 'Other' },
+    ]
+    expect(await resolvePickerTargets(LOGIN, mixed)).toEqual([
+      { tenantId: TENANT, label: 'Team' },
+      { tenantId: OTHER, label: 'Other' },
+    ])
+  })
+
+  it('offers nothing with no resolver, no grants, or only the login itself', async () => {
+    const self = async () => [{ tenantId: LOGIN, label: 'Me' }]
+    expect(await resolvePickerTargets(LOGIN, undefined)).toEqual([])
+    expect(await resolvePickerTargets(OTHER, grants)).toEqual([])
+    expect(await resolvePickerTargets(LOGIN, self)).toEqual([])
+  })
+
+  it('lets a resolver failure propagate', async () => {
+    const broken = async () => {
+      throw new Error('policy store down')
+    }
+    await expect(resolvePickerTargets(LOGIN, broken)).rejects.toThrow('policy store down')
+  })
+})
+
+describe('pickerChoiceAccount', () => {
+  it('reads the own id, in any case, as the login itself', () => {
+    expect(pickerChoiceAccount(LOGIN, LOGIN)).toBeUndefined()
+    expect(pickerChoiceAccount(LOGIN, LOGIN.toUpperCase())).toBeUndefined()
+  })
+
+  it('passes any other choice on unchanged, still to be resolved', () => {
+    expect(pickerChoiceAccount(LOGIN, TENANT)).toBe(TENANT)
+    expect(pickerChoiceAccount(LOGIN, OTHER)).toBe(OTHER)
   })
 })

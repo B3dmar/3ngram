@@ -15,6 +15,7 @@ export {
 export { type AuditLogEntry, auditLogEntryExists, insertAuditLog } from './audit-log.js'
 export {
   DuplicateEmailError,
+  getSignInPasswordHashById,
   getUserByEmail,
   getUserPasswordHashById,
   insertUnverifiedUserWithEmailVerificationToken,

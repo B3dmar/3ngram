@@ -16,7 +16,9 @@ export {
   type ActAsTarget,
   ActAsWithdrawnError,
   type ConsentSubject,
+  pickerChoiceAccount,
   resolveConsentSubject,
+  resolvePickerTargets,
 } from './act-as.js'
 export {
   type ApiKeyMetadata,
@@ -54,6 +56,7 @@ export {
   LOGIN_PROOF_TTL_SECONDS,
   type LoginProofRequest,
   passwordFingerprint,
+  redeemLoginProof,
   signLoginProof,
   type VerifiedLoginProof,
   verifyLoginProof,

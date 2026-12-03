@@ -28,19 +28,20 @@
 //     client and redirect resolution, CSRF pair, resource, rate limit) and
 //     after it (the account's grant, the sign-in flag);
 //   - verify against the RESOLVED request, never raw form fields;
-//   - the login is the proof's subject, never a form field;
-//   - the password comparison: read the subject's stored hash, refuse unless
+//   - the login is the proof's `sub`, never a form field. It is NOT the
+//     code's subject when the login authorizes another account;
+//   - the password comparison: read the LOGIN's stored hash, refuse unless
 //     its fingerprint equals `passwordFingerprint`, and only then hand that
 //     same hash to the mint, whose locked read covers a change after this
 //     one. Passing the current hash on WITHOUT comparing fingerprints makes
 //     the mint compare the row with itself, and a proof then outlives a
-//     password change;
+//     password change. redeemLoginProof does exactly this: use it;
 //   - one answer for every failure, the one a wrong password gets;
 //   - the proof travels in a POST body only, on a page served `no-store`.
 //
 // Never log a proof or any claim value (hard rule 6).
 import { createHash } from 'node:crypto'
-import type { VerifiedLogin } from '@3ngram/db'
+import { getSignInPasswordHashById, type VerifiedLogin } from '@3ngram/db'
 import { createLocalJWKSet, importJWK, jwtVerify, SignJWT } from 'jose'
 import { derivePublicJwks, normalizeIssuer, type OAuthVerifyConfig } from './oauth.js'
 
@@ -170,4 +171,30 @@ export async function verifyLoginProof(
   if (typeof pwf !== 'string' || pwf.length === 0) return undefined
   if (req !== requestDigest(request)) return undefined
   return { userId: sub, passwordFingerprint: pwf }
+}
+
+/**
+ * Turn a presented login proof into the login the code mint takes, or
+ * `undefined`. This is the one way a transport should use a proof: it verifies
+ * it against the request, reads the login's stored password hash, and
+ * refuses unless that hash's fingerprint is the one the credential check
+ * verified. Only then is the hash passed on, so the mint's own locked
+ * comparison covers a change that lands after this read. A proof signed before
+ * a password reset or change therefore redeems to nothing (issue #567), and so
+ * does a proof whose login no longer exists or whose sign-in was disabled
+ * since (issue #529): that login gets the one answer before any account is
+ * resolved for it.
+ */
+export async function redeemLoginProof(
+  proof: string,
+  request: LoginProofRequest,
+  config: OAuthVerifyConfig,
+  now: Date = new Date(),
+): Promise<VerifiedLogin | undefined> {
+  const verified = await verifyLoginProof(proof, request, config, now)
+  if (verified === undefined) return undefined
+  const passwordHash = await getSignInPasswordHashById(verified.userId)
+  if (passwordHash === undefined) return undefined
+  if (passwordFingerprint(passwordHash) !== verified.passwordFingerprint) return undefined
+  return { userId: verified.userId, passwordHash }
 }
