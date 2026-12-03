@@ -21,7 +21,13 @@ declare const sealed: unique symbol
  * was redeemed (redeemLoginProof). Opaque: it shows the login's id; the
  * password hash that was verified stays inside core. Pass it on to
  * signLoginProof or to the code grant's `login`. A handle is only valid in
- * the process that made it; it cannot be built from, or turned into, data.
+ * the loaded copy of this package that made it (so: one process, and one
+ * copy of core in it; a handle from another copy is refused). It cannot be
+ * built from, or turned into, data.
+ *
+ * This keeps the hash out of a transport's reach by accident: it cannot end
+ * up in a log line or a response. It is not a boundary against hostile code
+ * in the same process, which JavaScript does not offer.
  */
 export interface LoginHandle {
   readonly userId: string

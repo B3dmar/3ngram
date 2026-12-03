@@ -104,7 +104,13 @@ describe('authorize', () => {
       redirectUri: 'https://client.example/cb',
       redirectUriSupplied: true,
     }
-    await provider().authorize(CLIENT, { ...grant, actorUserId: ACTOR }, makeRedirectSpy())
+    // The login that approves a grant for another account is the actor.
+    const ACTOR_LOGIN = { userId: ACTOR, passwordHash: 'actor-hash' }
+    await provider().authorize(
+      CLIENT,
+      { ...grant, actorUserId: ACTOR, login: sealLogin(ACTOR_LOGIN) },
+      makeRedirectSpy(),
+    )
     await provider().authorize(CLIENT, grant, makeRedirectSpy())
 
     const rows = insertOauthCode.mock.calls as [string, Record<string, unknown>][]
@@ -112,7 +118,39 @@ describe('authorize', () => {
     expect(rows[0]?.[1].actorUserId).toBe(ACTOR)
     expect(rows[1]?.[1].actorUserId).toBeUndefined()
     // The verified login always reaches the insert, which re-checks its hash.
-    expect(insertOauthCode.mock.calls.map((call) => call[2])).toEqual([LOGIN, LOGIN])
+    expect(insertOauthCode.mock.calls.map((call) => call[2])).toEqual([ACTOR_LOGIN, LOGIN])
+  })
+
+  it('mints nothing when the verified login is not the one approving the grant', async () => {
+    const ACTOR = '22222222-2222-2222-2222-222222222222'
+    const grant = {
+      codeChallenge: s256Challenge(VERIFIER),
+      redirectUri: 'https://client.example/cb',
+      redirectUriSupplied: true,
+    }
+    const other = sealLogin({ userId: ACTOR, passwordHash: 'actor-hash' })
+    const mispaired = [
+      // Another login's handle on a login's own grant.
+      { ...grant, userId: USER_ID, login: other },
+      // The subject's handle on a grant that names a different actor.
+      { ...grant, userId: USER_ID, actorUserId: ACTOR, login: HANDLE },
+      // The actor's handle, but for a grant it does not name itself on.
+      { ...grant, userId: ACTOR, actorUserId: USER_ID, login: other },
+    ]
+    for (const params of mispaired) {
+      await expect(provider().authorize(CLIENT, params, makeRedirectSpy())).rejects.toThrow(
+        'the verified login is not the one approving this grant',
+      )
+    }
+    expect(insertOauthCode).not.toHaveBeenCalled()
+    // Ids compare without regard to case, as everywhere else.
+    insertOauthCode.mockResolvedValue(undefined)
+    await provider().authorize(
+      CLIENT,
+      { ...grant, userId: USER_ID, actorUserId: ACTOR.toUpperCase(), login: other },
+      makeRedirectSpy(),
+    )
+    expect(insertOauthCode).toHaveBeenCalledTimes(1)
   })
 
   it('mints nothing when the verified login is missing at runtime (#574)', async () => {

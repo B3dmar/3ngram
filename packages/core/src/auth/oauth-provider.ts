@@ -433,6 +433,13 @@ export function createOAuthServerProvider(
         throw new TypeError('authorize requires the verified login')
       }
       const login = openLogin(params.login)
+      // The verified login must be the one approving this grant: the actor
+      // when it authorizes another account, otherwise the subject itself. A
+      // handle is proof of one login's password, so it mints for nobody else.
+      const approver = params.actorUserId ?? params.userId
+      if (login.userId.toLowerCase() !== approver.toLowerCase()) {
+        throw new TypeError('the verified login is not the one approving this grant')
+      }
       const code = randomBytes(TOKEN_BYTES).toString('base64url')
       const scope =
         params.scopes !== undefined && params.scopes.length > 0

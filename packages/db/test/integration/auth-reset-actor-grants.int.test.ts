@@ -12,7 +12,7 @@ import { registerClient } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
 import { insertOauthTokenPair } from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
-import { closeDb, getAdminDb, withTenant } from '../../src/client.js'
+import { closeDb, withTenant } from '../../src/client.js'
 import { CredentialChangedError, LoginDisabledError } from '../../src/credential-guard.js'
 import { disableLogin, enableLogin } from '../../src/login-disabled.js'
 import {
@@ -340,16 +340,23 @@ describe('password reset and grants made for other accounts (issue #567)', () =>
   // Issue #574, item 8. The tests above pass only because a statement that
   // waited on a lock then reads what the other transaction committed. That is
   // READ COMMITTED; nothing else in the engine states the dependency.
-  it('runs tenant and admin statements at READ COMMITTED', async () => {
-    const level = sql`SELECT current_setting('transaction_isolation') AS level,
-      current_setting('default_transaction_isolation') AS fallback`
-    const expected = [{ level: 'read committed', fallback: 'read committed' }]
-    expect((await withTenant(actor, (tx) => tx.execute(level))).rows).toEqual(expected)
-    expect((await getAdminDb().execute(level)).rows).toEqual(expected)
-    // Neither the runtime role nor the database overrides the server default.
+  it('runs the runtime connection at READ COMMITTED', async () => {
+    // One pool serves withTenant and the admin handle, so one read covers both.
+    const runtime = await withTenant(actor, (tx) =>
+      tx.execute(sql`SELECT current_setting('transaction_isolation') AS level,
+        current_setting('default_transaction_isolation') AS fallback,
+        current_user AS role`),
+    )
+    expect(runtime.rows).toMatchObject([{ level: 'read committed', fallback: 'read committed' }])
+    // No setting on THIS database or the runtime role overrides the default
+    // (rows for another database or role on a shared cluster are not ours).
+    const role = (runtime.rows[0] as { role: string }).role
     const overrides = await ownerPool.query<{ setconfig: string[] }>(
       `SELECT s.setconfig FROM pg_db_role_setting s
-        WHERE EXISTS (SELECT 1 FROM unnest(s.setconfig) c WHERE c LIKE '%transaction_isolation%')`,
+        WHERE s.setdatabase IN (0, (SELECT oid FROM pg_database WHERE datname = current_database()))
+          AND s.setrole IN (0, (SELECT oid FROM pg_roles WHERE rolname = $1))
+          AND EXISTS (SELECT 1 FROM unnest(s.setconfig) c WHERE c LIKE '%transaction_isolation%')`,
+      [role],
     )
     expect(overrides.rows).toEqual([])
   })

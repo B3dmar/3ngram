@@ -30,12 +30,12 @@
 //   - verify against the RESOLVED request, never raw form fields;
 //   - the login is the proof's `sub`, never a form field. It is NOT the
 //     code's subject when the login authorizes another account;
-//   - the password comparison: read the LOGIN's stored hash, refuse unless
-//     its fingerprint equals `passwordFingerprint`, and only then hand that
-//     same hash to the mint, whose locked read covers a change after this
-//     one. Passing the current hash on WITHOUT comparing fingerprints makes
-//     the mint compare the row with itself, and a proof then outlives a
-//     password change. redeemLoginProof does exactly this: use it;
+//   - the password comparison: use redeemLoginProof, which is the only way
+//     from a proof to a login the code grant accepts (it takes a LoginHandle,
+//     and only core makes one). It reads the LOGIN's stored hash, refuses
+//     unless its fingerprint equals `passwordFingerprint`, and only then
+//     seals that same hash for the mint, whose locked comparison covers a
+//     change after this read. verifyLoginProof alone compares nothing;
 //   - one answer for every failure, the one a wrong password gets;
 //   - the proof travels in a POST body only, on a page served `no-store`.
 //
