@@ -90,6 +90,8 @@ export async function verifyCredentials(
  * to the code insert, which refuses when the login's hash has moved since (a
  * reset or change committed in between, issue #567). The hash goes to that
  * insert and nowhere else: never log it or put it in a response (rule 6).
+ * The consent's account picker (issue #506) sends the browser a SHA-256
+ * fingerprint of it inside a signed login proof, never the hash itself.
  */
 export async function verifyLogin(
   email: string,

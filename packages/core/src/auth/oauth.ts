@@ -112,10 +112,12 @@ function hashToken(token: string): string {
 }
 
 /**
- * Normalize an issuer for comparison: collapse a single trailing slash so the
+ * Normalize an issuer for comparison: strip EVERY trailing slash so the
  * trailing-slash variants compare equal (the SDK mints `iss` via
  * `new URL().href`, which keeps a trailing slash; a strict string compare would
  * otherwise reject an equivalent issuer). Applied to BOTH sides before compare.
+ * The login proof's audience is built on this too (login-proof.ts), so
+ * stripping fewer slashes would change that audience.
  */
 export function normalizeIssuer(value: string): string {
   let end = value.length

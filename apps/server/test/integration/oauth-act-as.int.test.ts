@@ -160,14 +160,18 @@ describe('authorizing a connector for another account (issue #506)', () => {
   })
 
   it('leaves a login approving for itself without an actor', async () => {
+    // A login the hook grants nothing: one step, as with no hook. (Login A,
+    // which may authorize B, gets the account picker here instead; that path
+    // is oauth-account-picker.int.test.ts.)
     const client = await ctx.registerClient('none')
     const { challenge } = pkcePair()
-    expect((await approve(client.client_id, challenge, ctx.email)).status).toBe(302)
-    const codes = await ownerPool.query<{ user_id: string; actor_user_id: string | null }>(
-      'SELECT user_id, actor_user_id FROM oauth_codes WHERE client_id = $1',
+    expect((await approve(client.client_id, challenge, outsiderEmail)).status).toBe(302)
+    const codes = await ownerPool.query<{ email: string; actor_user_id: string | null }>(
+      `SELECT u.email, c.actor_user_id FROM oauth_codes c JOIN users u ON u.id = c.user_id
+       WHERE c.client_id = $1`,
       [client.client_id],
     )
-    expect(codes.rows).toEqual([{ user_id: loginA, actor_user_id: null }])
+    expect(codes.rows).toEqual([{ email: outsiderEmail, actor_user_id: null }])
   })
 
   it('gives one refusal and no code for an account the login may not authorize', async () => {

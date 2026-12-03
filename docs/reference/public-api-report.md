@@ -597,6 +597,7 @@ its row here even when its name and kind are unchanged.
 | `parseScopes` | function | `aebbd4d86fd9` |
 | `passwordFingerprint` | function | `8b6348e173f1` |
 | `provisionVerifiedAccount` | function | `2bee0b84af8e` |
+| `redeemLoginProof` | function | `0791cc1ee630` |
 | `registerOAuthClient` | function | `93b2787a46ef` |
 | `requestEmailVerification` | function | `f3ca4e09b8c8` |
 | `requestPasswordReset` | function | `69ae384e1e8c` |
@@ -1488,7 +1489,7 @@ its row here even when its name and kind are unchanged.
 | `configureScopeOutputV3Schema` | const | `327948ab3907` |
 | `configureScopeRegisterOutputShape` | const | `cee79f2a600f` |
 | `configureScopeRegisterShape` | const | `304d7d8668d5` |
-| `consentSubmissionSchema` | const | `000d85f045d6` |
+| `consentSubmissionSchema` | const | `508dea1f89ca` |
 | `cursorPayloadSchema` | const | `d6a77993c9c7` |
 | `cursorPayloadV2Schema` | const | `039f52dd86d5` |
 | `cursorPayloadV3Schema` | const | `5c5cd33b0753` |

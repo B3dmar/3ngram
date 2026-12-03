@@ -3,7 +3,16 @@
 // (authorizeRequestSchema / consentSubmissionSchema), delegate redirect-URI
 // matching + code issuance to packages/core, render the combined
 // credentials+consent form (ONE server-rendered form, no separate
-// session/cookie infra; consent persistence is deferred).
+// session/cookie infra; consent persistence is deferred). The pages
+// themselves are in oauth-consent-pages.ts.
+//
+// Two pages when the login may authorize other accounts (issue #506): a
+// credentials POST that names no `account` is answered with an account picker
+// instead of a code. The picker's POST carries a short-lived signed login
+// proof in place of the credentials (packages/core login-proof.ts) and the
+// chosen account; it passes every check the credentials POST passes, the
+// password check excepted, which the proof stands in for. A credentials POST
+// that already names an `account` stays one step.
 //
 // Status contract:
 //   GET  200 the consent form; 400 for a schema-invalid request, an unknown
@@ -14,11 +23,16 @@
 //        normalizes them, and localhost/127.0.0.1/[::1] never cross-match —
 //        matches ignoring the port a native client bound).
 //   POST 302 to the resolved redirect_uri with code+state on success;
+//        200 the account picker (Cache-Control: no-store), with no code
+//        minted, for correct credentials, no `account`, and a login that may
+//        authorize other accounts;
 //        400/403 (schema / CSRF) as above; 401 re-renders the form on wrong
 //        credentials (uniform — no user enumeration, verifyLogin() handles
 //        timing), and the same 401 when the password was reset or changed
 //        (issue #567), or the login's direct sign-in was disabled (issue
-//        #529), between the credential check and the code mint.
+//        #529), between the credential check and the code mint; the same 401
+//        again for a login proof that does not hold (forged, expired, signed
+//        for another request, or older than a password change).
 //        403 access_denied, after the credential check, when the optional
 //        `account` field names an account this login may not authorize
 //        (issue #506; one answer for not granted, unknown, no resolver,
@@ -43,22 +57,25 @@ import {
   createOAuthServerProvider,
   EmailNotVerifiedError,
   LoginDisabledError,
-  MEMORY_READ_SCOPE,
-  MEMORY_WRITE_SCOPE,
+  type LoginProofRequest,
   type OAuthClientInformation,
+  redeemLoginProof,
   resolveConsentSubject,
   resolveOAuthClient,
   resolveRegisteredRedirectUri,
+  signLoginProof,
   type VerifiedLogin,
   verifyLogin,
 } from '@3ngram/core/auth'
 import {
   type AuthorizeRequest,
   authorizeRequestSchema,
+  type ConsentSubmission,
   consentSubmissionSchema,
 } from '@3ngram/schema'
 import { type Request, type Response, Router, urlencoded } from 'express'
 import type { RateLimiterMiddleware } from '../middleware/rate-limit.js'
+import { renderAccountPickerPage, renderConsentPage } from './oauth-consent-pages.js'
 
 /** Options the boot wiring injects: the per-IP rate limiter seam. */
 export interface OAuthAuthorizeRouterOptions {
@@ -100,107 +117,6 @@ function issueCsrfToken(req: Request, res: Response): string {
     path: '/oauth/authorize',
   })
   return token
-}
-
-/** Escape a value for interpolation into HTML text or a double-quoted attribute. */
-function escapeHtml(value: string): string {
-  const map: Record<string, string> = {
-    '&': '&amp;',
-    '<': '&lt;',
-    '>': '&gt;',
-    '"': '&quot;',
-    "'": '&#39;',
-  }
-  return value.replace(/[&<>"']/g, (c) => map[c] as string)
-}
-
-/** Serialize the OAuth request params as hidden fields (escaped; absent = omitted). */
-function hiddenFields(
-  params: ConsentParams,
-  redirectUri: string,
-  redirectUriSupplied: boolean,
-  csrfToken: string,
-): string {
-  const fields: Record<string, string | undefined> = {
-    client_id: params.client_id,
-    redirect_uri: redirectUri,
-    // RFC 6749 §4.1.3: the redirect_uri field above carries the
-    // RESOLVED URI, so its presence in the POST cannot reveal whether the client
-    // SUPPLIED redirect_uri at /authorize. Mint that fact here, GET-time, into a
-    // distinct field the POST reads back (see resolveConsentTarget).
-    redirect_uri_was_supplied: redirectUriSupplied ? '1' : undefined,
-    response_type: params.response_type,
-    code_challenge: params.code_challenge,
-    code_challenge_method: params.code_challenge_method,
-    scope: params.scope,
-    state: params.state,
-    resource: params.resource,
-    // Issue #506: a re-rendered form (wrong password, unverified email) keeps
-    // the account the POST asked for, so the retry cannot fall back to the
-    // login's own account. Never present on the GET form.
-    account: params.account,
-    csrf_token: csrfToken,
-  }
-  return Object.entries(fields)
-    .filter((entry): entry is [string, string] => entry[1] !== undefined)
-    .map(([name, value]) => `<input type="hidden" name="${name}" value="${escapeHtml(value)}">`)
-    .join('\n      ')
-}
-
-/** The authorize params, plus the account a consent POST asked for (re-renders only). */
-type ConsentParams = AuthorizeRequest & { account?: string | undefined }
-
-interface ConsentView {
-  client: OAuthClientInformation
-  params: ConsentParams
-  redirectUri: string
-  redirectUriSupplied: boolean
-  csrfToken: string
-  error?: string
-}
-
-function clientMetadataHost(clientId: string): string | undefined {
-  try {
-    const url = new URL(clientId)
-    return url.protocol === 'https:' ? url.host : undefined
-  } catch {
-    return undefined
-  }
-}
-
-/** Render the combined credentials + consent page (client name, redirect HOST, scopes). */
-function renderConsentPage(view: ConsentView): string {
-  const scopes = view.params.scope ?? `${MEMORY_READ_SCOPE} ${MEMORY_WRITE_SCOPE}`
-  const scopeItems = scopes
-    .split(' ')
-    .map((s) => `<li><code>${escapeHtml(s)}</code></li>`)
-    .join('')
-  const errorLine = view.error === undefined ? '' : `<p class="error">${escapeHtml(view.error)}</p>`
-  const metadataHost = clientMetadataHost(view.client.client_id)
-  const clientIdentity =
-    metadataHost === undefined ? '' : `metadata from ${escapeHtml(metadataHost)}; `
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Authorize ${escapeHtml(view.client.client_name)} — 3ngram</title>
-<style>body{font-family:system-ui,sans-serif;max-width:26rem;margin:4rem auto;padding:0 1rem;color:#1a1a1a}
-label{display:block;margin:.75rem 0 .25rem}input{width:100%;padding:.5rem;box-sizing:border-box}
-button{margin-top:1rem;padding:.6rem 1.2rem;cursor:pointer}.host{color:#555}.error{color:#b00020}</style></head>
-<body>
-  <h1>Authorize access</h1>
-  <p><strong>${escapeHtml(view.client.client_name)}</strong>
-  <span class="host">(${clientIdentity}redirects to ${escapeHtml(new URL(view.redirectUri).host)})</span>
-  is requesting access to your 3ngram memory:</p>
-  <ul>${scopeItems}</ul>
-  ${errorLine}
-  <form method="post" action="/oauth/authorize">
-      ${hiddenFields(view.params, view.redirectUri, view.redirectUriSupplied, view.csrfToken)}
-      <label for="email">Email</label>
-      <input id="email" name="email" type="email" autocomplete="username" required>
-      <label for="password">Password</label>
-      <input id="password" name="password" type="password" autocomplete="current-password" required>
-      <button type="submit">Sign in &amp; approve</button>
-  </form>
-</body></html>`
 }
 
 interface ConsentTarget {
@@ -325,16 +241,32 @@ async function handleAuthorizeGet(
     .send(renderConsentPage({ ...result.target, params: parsed.data, csrfToken }))
 }
 
-/** POST: CSRF + credentials, then issue the code and 302 back with state. */
-async function handleConsentPost(
+/** A consent POST that passed the schema, client, redirect, CSRF and resource checks. */
+interface ConsentRequest {
+  req: Request
+  res: Response
+  data: ConsentSubmission
+  target: ConsentTarget
+  config: ReturnType<typeof loadOAuthConfig>
+  resolveActAs: ActAsResolver | undefined
+}
+
+const INVALID_CREDENTIALS = 'Invalid email or password.'
+
+/**
+ * Every check a consent POST runs before it looks at credentials or a login
+ * proof; both shapes of the submission pass through all of them. Answers the
+ * request itself and returns undefined when one fails.
+ */
+async function validateConsentPost(
   req: Request,
   res: Response,
   { clientMetadataResolver, resolveActAs }: OAuthAuthorizeRouterOptions,
-): Promise<void> {
+): Promise<ConsentRequest | undefined> {
   const parsed = consentSubmissionSchema.safeParse(req.body)
   if (!parsed.success) {
     res.status(400).json({ error: 'invalid_request' })
-    return
+    return undefined
   }
   // Read supplied-ness from the GET-time hidden field — NOT from the POST's
   // redirect_uri, which always carries the resolved URI.
@@ -346,12 +278,11 @@ async function handleConsentPost(
   if (!result.ok) {
     logAuthorizeRejection(parsed.data.client_id, result.reason)
     res.status(400).json({ error: 'invalid_client' })
-    return
+    return undefined
   }
-  const target = result.target
   if (!csrfMatches(readCsrfCookie(req.header('cookie')), parsed.data.csrf_token)) {
     res.status(403).json({ error: 'invalid_request' })
-    return
+    return undefined
   }
   const config = loadOAuthConfig()
   if (
@@ -359,66 +290,182 @@ async function handleConsentPost(
     new URL(parsed.data.resource).href !== config.resource
   ) {
     res.status(400).json({ error: 'invalid_target' })
-    return
+    return undefined
+  }
+  return { req, res, data: parsed.data, target: result.target, config, resolveActAs }
+}
+
+/**
+ * Re-render the credential form with an error. After a credentials POST it
+ * keeps the account that POST asked for; after a login-proof POST it drops the
+ * account, so signing in again leads back to the picker. The proof itself is
+ * never written back.
+ */
+function rerenderCredentials(c: ConsentRequest, status: number, error: string): void {
+  const csrfToken = issueCsrfToken(c.req, c.res)
+  const params = 'login_proof' in c.data ? { ...c.data, account: undefined } : c.data
+  c.res
+    .status(status)
+    .type('html')
+    .send(renderConsentPage({ ...c.target, params, csrfToken, error }))
+}
+
+/** The authorization request a login proof is bound to: the RESOLVED one. */
+function proofRequest(c: ConsentRequest): LoginProofRequest {
+  return {
+    clientId: c.target.client.client_id,
+    redirectUri: c.target.redirectUri,
+    redirectUriSupplied: c.target.redirectUriSupplied,
+    codeChallenge: c.data.code_challenge,
+    scope: c.data.scope,
+    state: c.data.state,
+  }
+}
+
+/** Who a consent POST is from, and the account it asks for (undefined = its own). */
+interface AuthenticatedConsent {
+  login: VerifiedLogin
+  account: string | undefined
+  /** Set on a credentials POST that names no account: the picker may apply. */
+  pickerEmail?: string
+}
+
+/**
+ * Establish the login: from the credentials, or from the login proof the
+ * account picker carries in their place (issue #506). Every failure of a
+ * proof (bad signature, expired, another request's, a password changed since)
+ * gets the wrong-password answer. Answers the request and returns undefined
+ * when it fails.
+ */
+async function authenticateConsent(c: ConsentRequest): Promise<AuthenticatedConsent | undefined> {
+  const { data } = c
+  if ('login_proof' in data) {
+    const login = await redeemLoginProof(data.login_proof, proofRequest(c), c.config)
+    if (login === undefined) {
+      rerenderCredentials(c, 401, INVALID_CREDENTIALS)
+      return undefined
+    }
+    // The picker lists the login's own account under its own id. That choice
+    // is the login authorizing itself, which needs no grant from the resolver.
+    const own = data.account.toLowerCase() === login.userId.toLowerCase()
+    return { login, account: own ? undefined : data.account }
   }
   // Consent only needs to confirm identity, not establish a session — calling
   // verifyLogin (not login) avoids leaving an orphan sessions row whose
   // plaintext token would be discarded.
-  const rerender = (status: number, error: string): void => {
-    const csrfToken = issueCsrfToken(req, res)
-    res
-      .status(status)
-      .type('html')
-      .send(renderConsentPage({ ...target, params: parsed.data, csrfToken, error }))
-  }
   let login: VerifiedLogin | undefined
   try {
-    login = await verifyLogin(parsed.data.email, parsed.data.password)
+    login = await verifyLogin(data.email, data.password)
   } catch (error) {
     if (!(error instanceof EmailNotVerifiedError)) throw error
-    return rerender(403, 'Verify your email before connecting a client.')
+    rerenderCredentials(c, 403, 'Verify your email before connecting a client.')
+    return undefined
   }
-  if (login === undefined) return rerender(401, 'Invalid email or password.')
+  if (login === undefined) {
+    rerenderCredentials(c, 401, INVALID_CREDENTIALS)
+    return undefined
+  }
+  return data.account === undefined
+    ? { login, account: undefined, pickerEmail: data.email }
+    : { login, account: data.account }
+}
+
+/**
+ * The account picker (issue #506). A login that may authorize other accounts
+ * and named none gets no code yet: it gets a page listing its own account and
+ * those accounts, with a login proof in place of the credentials. Returns
+ * false, having sent nothing, when there is nothing to choose between.
+ */
+async function offerAccountPicker(
+  c: ConsentRequest,
+  login: VerifiedLogin,
+  email: string,
+): Promise<boolean> {
+  if (c.resolveActAs === undefined) return false
+  const own = login.userId.toLowerCase()
+  const targets = (await c.resolveActAs(login.userId)).filter(
+    (target) => target.tenantId.toLowerCase() !== own,
+  )
+  if (targets.length === 0) return false
+  const loginProof = await signLoginProof(login, proofRequest(c), c.config)
+  const csrfToken = issueCsrfToken(c.req, c.res)
+  // no-store: the page carries a credential-equivalent in a hidden field.
+  c.res
+    .status(200)
+    .set('Cache-Control', 'no-store')
+    .type('html')
+    .send(
+      renderAccountPickerPage({
+        ...c.target,
+        params: c.data,
+        csrfToken,
+        login: { userId: login.userId, email },
+        targets,
+        loginProof,
+      }),
+    )
+  return true
+}
+
+/** Mint the code for `account` (undefined = the login itself) and 302 back. */
+async function mintConsentCode(
+  c: ConsentRequest,
+  login: VerifiedLogin,
+  account: string | undefined,
+): Promise<void> {
+  const { res, data, target, resolveActAs } = c
   const userId = login.userId
   // Issue #506: the requested account is re-resolved for the login that just
   // authenticated. No resolver, an account it does not grant and an unknown id
   // all get this one refusal, and no code.
-  const subject = await resolveConsentSubject(userId, parsed.data.account, resolveActAs)
-  if (subject === undefined) {
-    return refuseAccount(res, parsed.data.client_id, 'account_not_granted')
-  }
+  const subject = await resolveConsentSubject(userId, account, resolveActAs)
+  if (subject === undefined) return refuseAccount(res, data.client_id, 'account_not_granted')
   const grant = {
     ...subject,
     login,
     // Asked again after the mint: the deployment may have withdrawn the
     // account since the answer above (issue #568).
     stillGranted: async () =>
-      (await resolveConsentSubject(userId, parsed.data.account, resolveActAs)) !== undefined,
-    codeChallenge: parsed.data.code_challenge,
+      (await resolveConsentSubject(userId, account, resolveActAs)) !== undefined,
+    codeChallenge: data.code_challenge,
     redirectUri: target.redirectUri,
     redirectUriSupplied: target.redirectUriSupplied,
-    ...(parsed.data.scope === undefined ? {} : { scopes: parsed.data.scope.split(' ') }),
-    ...(parsed.data.state === undefined ? {} : { state: parsed.data.state }),
+    ...(data.scope === undefined ? {} : { scopes: data.scope.split(' ') }),
+    ...(data.state === undefined ? {} : { state: data.state }),
   }
   try {
-    await createOAuthServerProvider(config).authorize(target.client, grant, res)
+    await createOAuthServerProvider(c.config).authorize(target.client, grant, res)
   } catch (error) {
-    // The password was reset or changed after it was verified above (issue
-    // #567): the approval is void, answered like a wrong password.
-    // A password change or a disabled sign-in (#529) since the credential
-    // check: both answer like a wrong password.
+    // A password reset or change (issue #567) or a disabled sign-in (#529)
+    // since the password was verified, on this POST or on the one that signed
+    // the login proof: the approval is void, answered like a wrong password.
     if (error instanceof CredentialChangedError || error instanceof LoginDisabledError) {
-      return rerender(401, 'Invalid email or password.')
+      return rerenderCredentials(c, 401, INVALID_CREDENTIALS)
     }
     if (error instanceof ActAsWithdrawnError) {
-      return refuseAccount(res, parsed.data.client_id, 'account_withdrawn')
+      return refuseAccount(res, data.client_id, 'account_withdrawn')
     }
     // The engine's own check on the target: the mint refuses an account that
     // is not live (deleted or erased), whatever the hook returned. Answer it
     // like any other account this login cannot authorize, not as a 500.
     if (subject.actorUserId === undefined || !(error instanceof AccountDeletedError)) throw error
-    refuseAccount(res, parsed.data.client_id, 'account_deleted')
+    refuseAccount(res, data.client_id, 'account_deleted')
   }
+}
+
+/** POST: CSRF + credentials or login proof, then the picker or the code. */
+async function handleConsentPost(
+  req: Request,
+  res: Response,
+  options: OAuthAuthorizeRouterOptions,
+): Promise<void> {
+  const consent = await validateConsentPost(req, res, options)
+  if (consent === undefined) return
+  const authenticated = await authenticateConsent(consent)
+  if (authenticated === undefined) return
+  const { login, account, pickerEmail } = authenticated
+  if (pickerEmail !== undefined && (await offerAccountPicker(consent, login, pickerEmail))) return
+  await mintConsentCode(consent, login, account)
 }
 
 /** Build the /oauth/authorize router behind the injected per-IP limiter. */

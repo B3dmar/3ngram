@@ -54,6 +54,7 @@ export {
   LOGIN_PROOF_TTL_SECONDS,
   type LoginProofRequest,
   passwordFingerprint,
+  redeemLoginProof,
   signLoginProof,
   type VerifiedLoginProof,
   verifyLoginProof,

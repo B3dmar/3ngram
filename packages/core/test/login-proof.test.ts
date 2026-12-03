@@ -14,10 +14,16 @@ const resolveOauthToken = vi.fn(async () => ({
   scope: 'memory:read',
   expiresAt: new Date(Date.now() + 3_600_000),
 }))
-vi.mock('@3ngram/db', () => ({ resolveOauthToken }))
+const getUserPasswordHashById = vi.fn<(id: string) => Promise<string | undefined>>()
+vi.mock('@3ngram/db', () => ({ resolveOauthToken, getUserPasswordHashById }))
 
-const { LOGIN_PROOF_TTL_SECONDS, passwordFingerprint, signLoginProof, verifyLoginProof } =
-  await import('../src/auth/login-proof.js')
+const {
+  LOGIN_PROOF_TTL_SECONDS,
+  passwordFingerprint,
+  redeemLoginProof,
+  signLoginProof,
+  verifyLoginProof,
+} = await import('../src/auth/login-proof.js')
 const { signAccessToken, verifyAccessToken } = await import('../src/auth/oauth.js')
 
 const ISSUER = 'https://api.3ngram.test/'
@@ -229,5 +235,36 @@ describe('login proof', () => {
     await expect(signLoginProof(LOGIN, REQUEST, { ...config, keys: [] }, NOW)).rejects.toThrow(
       'OAUTH_JWKS has no signing key',
     )
+  })
+
+  describe('redeemLoginProof', () => {
+    it('returns the login with its stored hash while that hash is the verified one', async () => {
+      getUserPasswordHashById.mockResolvedValue(LOGIN.passwordHash)
+      const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+      expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toEqual(LOGIN)
+      expect(getUserPasswordHashById).toHaveBeenCalledWith(LOGIN.userId)
+    })
+
+    it('redeems to nothing once the password hash has moved', async () => {
+      getUserPasswordHashById.mockResolvedValue(`${LOGIN.passwordHash}-changed`)
+      const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+      expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toBeUndefined()
+    })
+
+    it('redeems to nothing when the login no longer exists', async () => {
+      getUserPasswordHashById.mockResolvedValue(undefined)
+      const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+      expect(await redeemLoginProof(proof, REQUEST, config, NOW)).toBeUndefined()
+    })
+
+    it('does not read the user for a proof that fails verification', async () => {
+      getUserPasswordHashById.mockClear()
+      getUserPasswordHashById.mockResolvedValue(LOGIN.passwordHash)
+      const proof = await signLoginProof(LOGIN, REQUEST, config, NOW)
+      const other = { ...REQUEST, clientId: 'client-y' }
+      expect(await redeemLoginProof(proof, other, config, NOW)).toBeUndefined()
+      expect(await redeemLoginProof(proof, REQUEST, config, secondsLater(300))).toBeUndefined()
+      expect(getUserPasswordHashById).not.toHaveBeenCalled()
+    })
   })
 })
