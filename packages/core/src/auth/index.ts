@@ -51,6 +51,14 @@ export {
   verifyEmail,
 } from './email-verification.js'
 export {
+  LOGIN_PROOF_TTL_SECONDS,
+  type LoginProofRequest,
+  passwordFingerprint,
+  signLoginProof,
+  type VerifiedLoginProof,
+  verifyLoginProof,
+} from './login-proof.js'
+export {
   assertSigningKeysUsable,
   derivePublicJwks,
   MEMORY_READ_SCOPE,
