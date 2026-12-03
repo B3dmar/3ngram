@@ -117,7 +117,7 @@ function hashToken(token: string): string {
  * `new URL().href`, which keeps a trailing slash; a strict string compare would
  * otherwise reject an equivalent issuer). Applied to BOTH sides before compare.
  */
-function normalizeIssuer(value: string): string {
+export function normalizeIssuer(value: string): string {
   let end = value.length
   while (end > 0 && value.charCodeAt(end - 1) === 47) end--
   return value.slice(0, end)

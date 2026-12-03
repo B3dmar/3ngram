@@ -20,15 +20,29 @@
 //   - five minutes of life.
 //
 // It is NOT single use: within its lifetime it can be presented again for the
-// same request. Nothing is stored, so nothing is there to burn. A caller must
-// therefore re-run every check a credential POST runs after the password
-// check (the account's grant, the sign-in flag, the password fingerprint).
+// same request, and for any account the login may authorize (the chosen
+// account is not bound). Nothing is stored, so nothing is there to burn.
+//
+// A proof replaces the password check and nothing else. What a caller owes:
+//   - every check a credential POST runs before the password check (schema,
+//     client and redirect resolution, CSRF pair, resource, rate limit) and
+//     after it (the account's grant, the sign-in flag);
+//   - verify against the RESOLVED request, never raw form fields;
+//   - the login is the proof's subject, never a form field;
+//   - the password comparison: read the subject's stored hash, refuse unless
+//     its fingerprint equals `passwordFingerprint`, and only then hand that
+//     same hash to the mint, whose locked read covers a change after this
+//     one. Passing the current hash on WITHOUT comparing fingerprints makes
+//     the mint compare the row with itself, and a proof then outlives a
+//     password change;
+//   - one answer for every failure, the one a wrong password gets;
+//   - the proof travels in a POST body only, on a page served `no-store`.
 //
 // Never log a proof or any claim value (hard rule 6).
 import { createHash } from 'node:crypto'
 import type { VerifiedLogin } from '@3ngram/db'
 import { createLocalJWKSet, importJWK, jwtVerify, SignJWT } from 'jose'
-import { derivePublicJwks, type OAuthVerifyConfig } from './oauth.js'
+import { derivePublicJwks, normalizeIssuer, type OAuthVerifyConfig } from './oauth.js'
 
 const RS256 = 'RS256' as const
 
@@ -63,7 +77,7 @@ export interface VerifiedLoginProof {
  * deployment, and never equal to the resource id an access token is bound to.
  */
 function loginProofAudience(config: OAuthVerifyConfig): string {
-  return `${config.issuer.replace(/\/+$/, '')}/oauth/authorize#login-proof`
+  return `${normalizeIssuer(config.issuer)}/oauth/authorize#login-proof`
 }
 
 /**
