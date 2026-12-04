@@ -23,7 +23,7 @@
     "seed": "pnpm --filter @3ngram/db run seed"
   },
   "devDependencies": {
-    "@biomejs/biome": "2.6.8",
+    "@biomejs/biome": "2.6.9",
     "@changesets/cli": "3.0.3",
     "jose": "6.2.18",
     "turbo": "2.11.13"
