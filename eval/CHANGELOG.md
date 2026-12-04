@@ -1,5 +1,28 @@
 # @3ngram/eval
 
+## 0.1.23
+
+### Patch Changes
+
+- Updated dependencies [41922ed]
+- Updated dependencies [301ba16]
+- Updated dependencies [d106fee]
+- Updated dependencies [cfcffbc]
+- Updated dependencies [3a834ef]
+- Updated dependencies [ffff674]
+- Updated dependencies [631ea24]
+- Updated dependencies [1a351dc]
+- Updated dependencies [7dc93b0]
+- Updated dependencies [eea0a6c]
+- Updated dependencies [7488468]
+- Updated dependencies [51be478]
+- Updated dependencies [bdb43bf]
+- Updated dependencies [a3ade93]
+- Updated dependencies [8fccf65]
+  - @3ngram/db@0.20.0
+  - @3ngram/core@0.21.0
+  - @3ngram/schema@0.17.0
+
 ## 0.1.22
 
 ### Patch Changes
