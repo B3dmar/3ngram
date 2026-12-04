@@ -155,7 +155,8 @@ const sameTags = (a: readonly string[], b: readonly string[]) =>
 
 /**
  * Change a memory's scope, project and/or tags IN PLACE (issue #233). Never
- * touches content, topic, status or the bi-temporal columns, so hard rule 1
+ * touches content, topic, status, the bi-temporal columns or updated_at (so a
+ * refile does not restart the row's stale window, issue #593), so hard rule 1
  * holds the way it does for the archive status flip: filing metadata moves,
  * memory data is neither merged nor deleted, and the previous filing survives
  * in the `revise` audit event's payload. Works on any row the tenant owns —
@@ -229,9 +230,15 @@ export async function moveMemory(input: MoveWrite): Promise<MovedMemory> {
     const { next, changed } = resolve(current)
     if (!changed) return { ...base, ...next, changed: false }
 
+    // updated_at stays as it was (issue #593). Staleness reads
+    // GREATEST(updated_at, last_reviewed_at) (staleFreshness, briefing-read.ts),
+    // and a refile is neither an edit nor a review of the content: bumping it
+    // would take every refiled row out of the stale briefing section and the
+    // forgetting pass for a whole window. The `revise` event below carries the
+    // time of the move.
     await tx
       .update(memories)
-      .set({ scope: next.scope, project: next.project, tags: next.tags, updatedAt: sql`now()` })
+      .set({ scope: next.scope, project: next.project, tags: next.tags })
       .where(target)
     await tx.insert(memoryEvents).values({
       userId: input.userId,

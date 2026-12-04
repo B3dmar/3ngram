@@ -44,7 +44,7 @@ The pass reads two candidate streams per tenant. Both use the live-row predicate
 
 **Stale singles.** Exactly briefing's stale predicate (`packages/db/src/briefing-read.ts`):
 - type in `STALE_CANDIDATE_TYPES` (decision, preference, blocker, fact);
-- freshness `GREATEST(updated_at, last_reviewed_at)` older than `STALE_WINDOW_DAYS` (30);
+- freshness `GREATEST(updated_at, last_reviewed_at)` older than `STALE_WINDOW_DAYS` (30). A refile (`revise` with `kind: "move"`) changes neither column, so it does not restart the window ([#593](https://github.com/B3dmar/3ngram/issues/593));
 - ordered most stale first;
 - capped at 60 per tenant per run.
 
@@ -164,7 +164,7 @@ CREATE INDEX retention_proposals_review_idx ON retention_proposals (user_id, sta
 -- runtime grants SELECT, INSERT, UPDATE only (no DELETE); covered by export and account deletion.
 ```
 
-- **Keep verdicts**, and verdicts below their threshold, are stored with status `dismissed` and are never listed. Only the pass sets `dismissed`; a reviewer's no is `rejected`, with `decided_at` set, so calibration can tell the two apart. They stop the pass from re-judging a memory until that memory's freshness moves past the verdict, through a filing change with `revise` (scope, project or tags) or a reaffirm. A newer memory does not move it: it can only form a separate pair candidate, whose anti-join compares against both sides' freshness.
+- **Keep verdicts**, and verdicts below their threshold, are stored with status `dismissed` and are never listed. Only the pass sets `dismissed`; a reviewer's no is `rejected`, with `decided_at` set, so calibration can tell the two apart. They stop the pass from re-judging a memory until that memory's freshness moves past the verdict, which on a live memory only a reaffirm does. A refile with `revise` (scope, project or tags) does not move it ([#593](https://github.com/B3dmar/3ngram/issues/593)), so it does not reopen a verdict, and a pair that a refile brings into the same scope and project stays unjudged while an earlier verdict on either side stands. A newer memory does not move it: it can only form a separate pair candidate, whose anti-join compares against both sides' freshness.
 - **Table count:** this is the 32nd physical table. Its JTBD is "a memory the judge thinks is finished waits for a human yes instead of lingering in every briefing, or being dropped", and no existing proposal table can carry it, as argued above.
 - **Accepting:**
   - **archive:** `archiveMemoryIn` with the `disposition` policy, the same rejection rules and an audited `archive` event.
