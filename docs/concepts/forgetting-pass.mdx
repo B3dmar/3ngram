@@ -44,7 +44,7 @@ The pass reads two candidate streams per tenant. Both use the live-row predicate
 
 **Stale singles.** Exactly briefing's stale predicate (`packages/db/src/briefing-read.ts`):
 - type in `STALE_CANDIDATE_TYPES` (decision, preference, blocker, fact);
-- freshness `GREATEST(updated_at, last_reviewed_at)` older than `STALE_WINDOW_DAYS` (30);
+- freshness `GREATEST(updated_at, last_reviewed_at)` older than `STALE_WINDOW_DAYS` (30). A refile (`revise` with `kind: "move"`) changes neither column, so it does not restart the window ([#593](https://github.com/B3dmar/3ngram/issues/593));
 - ordered most stale first;
 - capped at 60 per tenant per run.
 

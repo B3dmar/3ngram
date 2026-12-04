@@ -10,6 +10,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { withTenant } from '../../src/client.js'
 import { conflictPairs, newerNeighbours, staleSingles } from '../../src/forgetting-candidates.js'
+import { moveMemory } from '../../src/memory-revise.js'
 import { closePools, ownerPool, resetDomainTables, seedUser } from './helpers.js'
 
 let userA: string
@@ -127,6 +128,27 @@ afterAll(async () => {
 })
 
 describe('staleSingles', () => {
+  it('still returns a stale memory after it is refiled (issue #593)', async () => {
+    const stalest = await seed(userA, { touchedDaysAgo: 200, project: 'old-name' })
+    const stale = await seed(userA, { touchedDaysAgo: 60 })
+
+    const moved = await moveMemory({
+      userId: userA,
+      memoryId: stalest,
+      project: 'new-name',
+      tags: ['refiled'],
+      actorKind: 'user_api',
+    })
+    expect(moved).toMatchObject({ changed: true, project: 'new-name' })
+
+    // A refile is not an edit or a review of the content: the row keeps its
+    // freshness, so it stays in the stale order, in its old place.
+    const rows = await singles(userA)
+    expect(rows.map((r) => r.id)).toEqual([stalest, stale])
+    expect(rows[0]?.project).toBe('new-name')
+    expect(rows[0]?.lastTouchedAt.getTime()).toBeLessThan(STALE_BEFORE.getTime())
+  })
+
   it('returns live stale memories of the allowed types, most stale first, with content cut', async () => {
     const stalest = await seed(userA, { touchedDaysAgo: 200, content: 'x'.repeat(50) })
     const stale = await seed(userA, { type: 'fact', touchedDaysAgo: 60 })
