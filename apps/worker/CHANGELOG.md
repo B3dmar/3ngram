@@ -1,5 +1,47 @@
 # @3ngram/worker
 
+## 1.15.0
+
+### Minor Changes
+
+- 51be478: Authorization codes are now cleaned up, and the lookups that find an account's
+  codes are indexed (#572).
+  
+  - Migration 0055 adds `oauth_codes_user_id_idx` and the partial
+    `oauth_codes_actor_user_id_idx`. Account erasure, a client disconnect, a
+    password reset and a password change that revokes grants no longer scan the
+    whole table. The indexes are built inside the migration, which blocks consent
+    and code exchange on that table for the length of the build.
+  - The worker's daily `gc-clients` pass now also deletes authorization codes
+    that expired more than a day ago, used or not, through the new
+    `auth_purge_expired_oauth_codes` function: at most 1,000 a call and 20,000 a
+    pass. It skips rows another transaction holds. `GcClientsResult` gains
+    `purgedCodes`, and a custom `GcClientsRepo` must implement
+    `purgeExpiredOauthCodes`.
+  
+  Operators: apply `packages/db/provision-roles.sql` after the migration, as for
+  every resolver. Until the runtime role holds EXECUTE on the new function, the
+  `gc-clients` pass fails and is retried, and nothing else is affected.
+
+### Patch Changes
+
+- Updated dependencies [41922ed]
+- Updated dependencies [301ba16]
+- Updated dependencies [d106fee]
+- Updated dependencies [cfcffbc]
+- Updated dependencies [3a834ef]
+- Updated dependencies [ffff674]
+- Updated dependencies [631ea24]
+- Updated dependencies [1a351dc]
+- Updated dependencies [7dc93b0]
+- Updated dependencies [7488468]
+- Updated dependencies [51be478]
+- Updated dependencies [bdb43bf]
+- Updated dependencies [a3ade93]
+- Updated dependencies [8fccf65]
+  - @3ngram/core@0.21.0
+  - @3ngram/schema@0.17.0
+
 ## 1.14.3
 
 ### Patch Changes

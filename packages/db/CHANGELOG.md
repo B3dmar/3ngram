@@ -1,5 +1,75 @@
 # @3ngram/db
 
+## 0.20.0
+
+### Minor Changes
+
+- 41922ed: Closes the act-as gate (#568); a deployment may now supply `resolveActAs`. When the hook's second answer at consent no longer returns the account, the engine deletes only the code it just minted (new `deleteOauthCode(userId, codeHash)` in `@3ngram/db`) instead of ending every grant the login holds on the account, so a hook that wrongly answers no costs one approval and no live connector. The refusal log line gets its own `reason`, `account_withdrawn`; the response is unchanged. The engine's check that the target account is live is now a stated, tested contract: a deleted or erased account the hook still returns gets `403 access_denied` and no code. The hook's contract is written out on `Extension.resolveActAs` and `ActAsResolver`: return only accounts with a verified email, answer from committed state (no cache, no lagging replica), throw on an internal error, and call `revokeActorGrant` after the withdrawal commits, not inside its transaction. The engine does not ask the hook at refresh. No migration.
+- 301ba16: A password change can now also disconnect every connected app (#571). `POST /auth/change-password` accepts an optional boolean `revokeOauthGrants`. When true, the same transaction that changes the password also revokes the login's live OAuth tokens and deletes its authorization codes, its own and those it authorized for other accounts, as a password reset always does. Absent or false, a password change behaves as before and connected apps stay connected. API keys are not touched either way; a reset is still the path that revokes everything.
+  
+  Operators: migration `0054` adds the `auth_revoke_login_grants` function, and `provision-roles.sql` grants the runtime role EXECUTE on it. Apply the role provisioning after migrating, as for earlier resolver functions; until then a change-password request that sets the flag fails and changes nothing, and requests without it are unaffected.
+  
+  `changePasswordAndRevokeOthers` (core) takes an optional `{ revokeOauthGrants }` and `rotatePasswordAndRevokeOthers` (db) an optional fifth argument.
+- d106fee: The consent page now has an account picker (#506). A login that the act-as hook grants other accounts, and that submits correct credentials without an `account`, gets no code yet: `POST /oauth/authorize` answers `200` with a page listing its own account first and then the granted ones, nothing preselected. Choosing one posts the form again with the chosen `account` and a `login_proof` in place of the credentials, and the code is minted through the existing path, with the choice re-resolved through the hook. The proof is the five-minute signed token from `signLoginProof`; a proof that does not hold (forged, expired, signed for another request, or older than a password reset or change) gets the wrong-password answer and no code. It is not single use within its five minutes.
+  
+  Behaviour change for a deployment with a `resolveActAs` hook: such a login used to get a code for itself straight away, and the hook is now also asked once on every credentials POST that names no account (a throw there fails that consent). A consent POST that already names an `account`, a login the hook grants nothing, and a deployment with no hook are unchanged.
+  
+  `consentSubmissionSchema` in `@3ngram/schema` is now a union: credentials (as before), or `login_proof` with a required `account`. `@3ngram/core/auth` adds `redeemLoginProof`, which verifies a proof and returns the login for the mint only while the stored password hash is still the verified one and sign-in is not disabled, plus `resolvePickerTargets` and `pickerChoiceAccount`, the picker's two account rules. `@3ngram/db` adds `getSignInPasswordHashById`. No migration.
+- 1a351dc: Direct sign-in can now be disabled for one account (#529). A nullable `users.login_disabled_at` (migration 0052, a catalog-only column add). Run it before deploying this server, which selects the column; like any `ALTER TABLE` it takes a brief exclusive lock on `users`, so on a busy database run it with a `lock_timeout` and retry. Rolling the server back afterwards leaves the column harmless but unenforced: an account disabled in the meantime can sign in again until the server is redeployed. While it is set, the account's own email and password are refused: `/auth/login` and the OAuth consent credential step answer exactly as for a wrong password, and `/auth/forgot-password` exactly as for an unknown email, issuing no reset. Sessions, API keys and OAuth tokens already issued keep working, and a grant another login authorizes for the account through `resolveActAs` is unaffected. `disableLogin(userId)` and `enableLogin(userId)` in `@3ngram/db`, re-exported from `@3ngram/core/auth`, set and clear the flag; both are idempotent, refuse an erased account, and write a `login.disable` / `login.enable` audit row by id. Disabling also burns the account's outstanding password-reset tokens and removes its email-verification links; while the flag is set a signup retry or a verification resend for the address issues no link, and `insertSession` refuses with the new `LoginDisabledError`, so no path mints a session for the account's own credentials. `insertOauthCode` refuses the same way for a login disabled after its password was verified, and the consent page answers it like a wrong password. `insertPasswordResetToken` now returns whether it stored the token, and `UserRow` gains `loginDisabledAt`. Self-host behaviour is unchanged until the flag is set.
+- 7dc93b0: A password sign-in can no longer keep a session across a reset or password change it raced (#575). The sign-in checks the password and then inserts its session in a separate transaction; a reset that committed in between had already revoked sessions, so the new one survived it. `insertSession` now takes the verified login as an optional fourth argument: with it, the insert reads the user's row `FOR SHARE` and refuses with `CredentialChangedError` unless the stored hash is still the one that was verified. The password operation either waits for the insert and revokes the new session with the rest, or has committed and nothing is minted. `login()` passes the verified login and answers the refusal like a wrong password; `issueSession` takes the handle as an optional third argument. Email verification mints its session without one, as before.
+- 51be478: Authorization codes are now cleaned up, and the lookups that find an account's
+  codes are indexed (#572).
+  
+  - Migration 0055 adds `oauth_codes_user_id_idx` and the partial
+    `oauth_codes_actor_user_id_idx`. Account erasure, a client disconnect, a
+    password reset and a password change that revokes grants no longer scan the
+    whole table. The indexes are built inside the migration, which blocks consent
+    and code exchange on that table for the length of the build.
+  - The worker's daily `gc-clients` pass now also deletes authorization codes
+    that expired more than a day ago, used or not, through the new
+    `auth_purge_expired_oauth_codes` function: at most 1,000 a call and 20,000 a
+    pass. It skips rows another transaction holds. `GcClientsResult` gains
+    `purgedCodes`, and a custom `GcClientsRepo` must implement
+    `purgeExpiredOauthCodes`.
+  
+  Operators: apply `packages/db/provision-roles.sql` after the migration, as for
+  every resolver. Until the runtime role holds EXECUTE on the new function, the
+  `gc-clients` pass fails and is retried, and nothing else is affected.
+- bdb43bf: Follow-ups from the review of the password-reset fix (#574). Minting an authorization code now also reads the subject account's `users` row `FOR SHARE`, after the login's, so a password reset of the account a code is minted for is ordered against the mint, as it already was against the exchange. Account erasure and client disconnect now lock an account's authorization codes in id order before they delete or burn them, the order the reset and `revokeActorGrant` use, so two of them can no longer deadlock on shared code rows. `AuthorizeCodeGrant.login` in `@3ngram/core` is now required, so no caller can skip the current-password check by leaving it out. A caller that builds an `AuthorizeCodeGrant` without `login` no longer compiles, hence the `@3ngram/core` minor. The minors also cover the exports added with the reset fix under a patch bump: `CredentialChangedError`, `VerifiedLogin` and the `login` parameter of `insertOauthCode` in `@3ngram/db`, and `verifyLogin`, `VerifiedLogin` and `CredentialChangedError` in `@3ngram/core/auth`. Doc comments corrected; no migration.
+- 8fccf65: A deployment can now end one login's grants on one account (#568). `revokeActorGrant(accountId, actorUserId)` in `@3ngram/core/auth` revokes the account's live OAuth tokens that the login authorized, on every client, and deletes the pending codes it minted there; the account's own grants and other logins' grants are untouched. Commit the withdrawal so the act-as hook stops returning the account, then call it: the hook is never asked at refresh. The consent POST now asks the hook a second time after the code is minted and deletes the code if the account is gone, so a consent in flight during a withdrawal mints nothing (`AuthorizeCodeGrant.stillGranted`, `ActAsWithdrawnError`). `GET /auth/oauth-clients` and `AuthorizedClientView` add `actorUserIds`, the other logins behind each connected client (empty for a client the account authorized itself). The consent refusal log line adds a `reason` (`account_not_granted` or `account_deleted`); the response is unchanged. No migration.
+
+### Patch Changes
+
+- cfcffbc: The password hash a consent verified no longer leaves core (#574, item 4). `verifyLogin` and `redeemLoginProof` now return a `LoginHandle`: a frozen object that shows the login's `userId` and nothing else. `signLoginProof` and the code grant's `login` take that handle, and core opens it only where the hash is needed (the proof's fingerprint, the code mint's locked comparison). The code grant also refuses a handle whose login is not the one approving it (the actor, or the subject of its own grant). A transport can neither build a handle nor read the hash from one, so it cannot log it or put it in a response, and an object a caller assembles (`{ userId, passwordHash }`) is refused with a `TypeError` where it used to be accepted.
+  
+  Breaking for code that calls these functions directly: `@3ngram/core/auth` exports the type `LoginHandle` in place of `VerifiedLogin`, and the value `verifyLogin` returns has no `passwordHash`. Pass the returned value on unchanged. `@3ngram/db` still exports `VerifiedLogin` for `insertOauthCode`; nothing changes there apart from a comment that states the READ COMMITTED dependency of the reset, the code mint and the exchange (#574, item 8), which the integration suite now asserts.
+  
+  No behaviour change over HTTP.
+- ffff674: Disabling sign-in is now ordered against email verification (#580, follow-up to #529).
+  
+  - `disableLogin` takes the per-user email-verification lock, after the account-lifecycle and password-reset locks. Before, disabling an account at the moment its verification link was redeemed could deadlock: one side was aborted with `40P01` and either `/auth/verify-email` answered 500 or the disable failed. Data stayed consistent either way. A verified account was never affected.
+  - Migration 0053: `auth_retry_unverified_signup` no longer replaces the password or mints a link for an account whose sign-in is disabled. A retry that read the flag just before a concurrent disable could do both. No credential came out of it (no session is minted for a disabled account), but a link was issued while the flag was set. The migration replaces one function body; no table is rewritten or locked.
+  - `disableLogin` removes the account's verification links on every call, also when the flag was already set, so calling it again clears a link left behind before this fix.
+  - `insertEmailVerificationToken` (core: `requestEmailVerification`) now throws `LoginDisabledError` for an account whose sign-in is disabled. It used to mint a link that could mark the email verified but never produced a session. Nothing in the engine called it for such an account.
+  
+  No new exports.
+- 631ea24: Disconnecting a client now also ends a grant that was on its way (#573). A code exchange that had consumed its code just before the disconnect could still commit a new token pair afterwards: the disconnect only marked unused codes as used, which changes nothing for a code already consumed. `revokeClientForUser` now takes the account-lifecycle lock first and deletes every code the account holds for the client, consumed or not. The exchange takes the same lock and refuses when its code row is gone, so it either committed before the disconnect (and its pair is revoked) or gets `invalid_grant`. Other accounts' codes and grants for the same client are untouched. A disconnect now waits for whatever holds the same account's lifecycle lock at that moment (an erasure, a code exchange or mint, a refresh rotation, other credential issuance, a content write), where it used to run beside them; these are short transactions. The delete filters on account and client, which `oauth_codes` has no index for yet (#572).
+- eea0a6c: A refile (`revise` with `kind: "move"`) no longer sets `updated_at` (#593). The
+  tool already said it leaves dates untouched, but the bump made every refiled
+  memory count as fresh: it left the stale section of the briefing and the
+  forgetting pass's candidates for 30 days. The `revise` audit event still
+  records when a memory was moved.
+  
+  Two visible effects. A memory's `updatedAt` in exports and briefings now
+  reports its last lifecycle change or embedding write-back, not its last refile.
+  And a refile no longer reopens a dismissed or rejected forgetting verdict; a
+  reaffirm still does.
+- a3ade93: A password reset now also revokes the live OAuth tokens the login authorized for other accounts and deletes the pending authorization codes it holds or minted (migration 0051, #567). Nothing approved with the old password can mint after the reset: the token exchange takes a shared lock on the account's and the actor's user rows and refuses when the code row is gone, and the consent POST mints a code only while the password it verified is still the login's current one (otherwise it answers like a wrong password). `@3ngram/core/auth` adds `verifyLogin`, `VerifiedLogin` and `CredentialChangedError`. Run the migration before deploying; it replaces `auth_reset_password` and adds no table or column.
+- Updated dependencies [301ba16]
+- Updated dependencies [d106fee]
+- Updated dependencies [7488468]
+  - @3ngram/schema@0.17.0
+
 ## 0.19.0
 
 ### Minor Changes

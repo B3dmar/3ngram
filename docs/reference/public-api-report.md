@@ -194,7 +194,7 @@ its row here even when its name and kind are unchanged.
 | `hashUserId` | function | `0a49beeaacde` |
 | `redactDeep` | function | `f8cde51e7351` |
 
-## `@3ngram/core` 0.20.0
+## `@3ngram/core` 0.21.0
 
 ### `.`
 
@@ -630,7 +630,7 @@ its row here even when its name and kind are unchanged.
 | `verifyLoginProof` | function | `393874172206` |
 | `verifyPassword` | function | `ff7837e2e5df` |
 
-## `@3ngram/db` 0.19.0
+## `@3ngram/db` 0.20.0
 
 ### `.`
 
@@ -1114,7 +1114,7 @@ its row here even when its name and kind are unchanged.
 | `createFakeGateway` | function | `4bf3968c5c87` |
 | `fakeEmbedding` | function | `6e5a3f63aa6d` |
 
-## `@3ngram/schema` 0.16.1
+## `@3ngram/schema` 0.17.0
 
 ### `.`
 
@@ -1701,7 +1701,7 @@ its row here even when its name and kind are unchanged.
 | `writeScopePolicyScopeRequirements` | const | `c084219b9c65` |
 | `writtenMemorySchema` | const | `3da9a2062563` |
 
-## `@3ngram/server` 1.14.3
+## `@3ngram/server` 1.15.0
 
 ### `./app`
 
