@@ -116,8 +116,8 @@ Each item gets one `choice` question, so Jev returns a confidence and a full pro
 
 | Item | Choice keys | Meaning |
 |---|---|---|
-| single | `keep`, `archive`, `supersede_by:s0n0` …; a blocker gets `keep` and `conflict_with:s0n0` … | archive means no longer true or no longer useful as a standing memory. supersede means a listed newer memory states the same thing more currently. conflict means a listed newer memory contradicts it |
-| pair | `keep_both`, `archive_older`, `supersede_older`, `conflict` | conflict means both are live and contradict, and a human must choose |
+| single | `keep`, `archive`, `supersede_by:s0n0` …; a blocker gets `keep` and `conflict_with:s0n0` … | archive means no longer true or no longer useful as a standing memory. supersede means a listed newer memory is about the same thing and itself shows what changed; being recorded later is not enough. conflict means a listed newer memory contradicts it |
+| pair | `keep_both`, `archive_older`, `supersede_older`, `conflict` | supersede means the newer one itself shows what changed. conflict means the two differ and neither shows the other was changed or withdrawn: a later date does not settle it, and a human must choose |
 
 The answer maps to a typed verdict:
 - `keep`, `keep_both`: **keep**.

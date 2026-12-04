@@ -10,7 +10,8 @@ import { z } from 'zod'
  * What the judge says about one memory:
  * - `keep`: still valid as a standing memory;
  * - `archive`: no longer true, or no longer useful as a standing memory;
- * - `supersede`: a newer live memory states the same thing more currently;
+ * - `supersede`: a newer live memory is about the same thing and shows what
+ *   changed, so it replaces this one (a later date alone is not enough);
  * - `conflict`: two live memories contradict, and a human must choose.
  */
 export const retentionActionSchema = z.enum(['keep', 'archive', 'supersede', 'conflict'])

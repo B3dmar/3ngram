@@ -79,6 +79,22 @@ const PREAMBLE = [
 const KEEP = 'Still true, and still useful as a standing memory.'
 const ARCHIVE = 'No longer true, or no longer useful as a standing memory.'
 
+// A later date is not evidence of replacement (issue #598). Measured on the
+// calibration fixture with jev-1.14.0: under the earlier wording ("states the
+// same thing more currently") the judge answered supersede on all 40 pairs,
+// the 15 conflicts included, at a mean probability of 0.94. A supersede needs
+// the newer memory to show the change; two memories that only differ are a
+// conflict, whichever was recorded last.
+const LATER_IS_NOT_ENOUGH = 'Being recorded later is not enough.'
+const REPLACES_OLDER = [
+  'The newer one is about the same thing and itself shows what changed (an update, a move, a',
+  `decision or a new arrangement), so it replaces the older one. ${LATER_IS_NOT_ENOUGH}`,
+].join(' ')
+const CONFLICT = [
+  'They state different things about the same subject, and neither shows that the other was',
+  'changed or withdrawn. Which one was recorded later does not settle it: a person must choose.',
+].join(' ')
+
 /**
  * Build items from candidates: pairs first (`p0`, `p1`, ...), then the singles
  * that are not already in a pair (`s0`, ...), each with up to
@@ -136,13 +152,13 @@ function choices(item: ForgettingItem): Map<string, ChoiceMeaning> {
       action: 'supersede',
       memoryId: older.id,
       relatedMemoryId: newer.id,
-      criterion: 'The newer one states the same thing more currently and replaces the older one.',
+      criterion: REPLACES_OLDER,
     })
     table.set('conflict', {
       action: 'conflict',
       memoryId: older.id,
       relatedMemoryId: newer.id,
-      criterion: 'Both are live and contradict each other, and a person must choose.',
+      criterion: CONFLICT,
     })
     return table
   }
@@ -158,7 +174,7 @@ function choices(item: ForgettingItem): Map<string, ChoiceMeaning> {
       relatedMemoryId: neighbour.id,
       criterion: blocker
         ? `Newer memory ${ref} contradicts it, and a person must choose.`
-        : `Newer memory ${ref} states the same thing more currently and replaces it.`,
+        : `Newer memory ${ref} is about the same thing and itself shows what changed, so it replaces this one. ${LATER_IS_NOT_ENOUGH}`,
     })
   }
   return table

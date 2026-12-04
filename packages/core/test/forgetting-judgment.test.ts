@@ -171,6 +171,24 @@ describe('renderForgettingRequest', () => {
       for (const key of criteriaKeys(items, ref)) expect(key).toMatch(PROBABILITY_KEY)
     }
   })
+
+  it('never lets a later date alone count as replacement (issue #598)', () => {
+    const single = memory()
+    const items = buildItems({
+      singles: [single],
+      pairs: [pair()],
+      neighbours: [neighbour(single.id)],
+    })
+    const criteria = (ref: string) => {
+      const q = renderForgettingRequest(items, NOW).questions[ref]
+      return q?.type === 'choice' ? q.criteria : {}
+    }
+    for (const text of [criteria('p0').supersede_older, criteria('s0')['supersede_by:s0n0']]) {
+      expect(text).toMatch(/shows what changed/)
+      expect(text).toMatch(/Being recorded later is not enough\./)
+    }
+    expect(criteria('p0').conflict).toMatch(/recorded later does not settle it/)
+  })
 })
 
 describe('batchItems', () => {
