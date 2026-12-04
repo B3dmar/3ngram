@@ -13,7 +13,7 @@
 // env layer (vitest runs with NODE_ENV=test by default, so this suite sets it).
 import type { Server } from 'node:http'
 import { resetEnvCache } from '@3ngram/config'
-import { authenticateToken, createUser } from '@3ngram/core/auth'
+import { authenticateToken, createUser, disableLogin, enableLogin } from '@3ngram/core/auth'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { closePools, ownerPool } from '../../../../packages/db/test/integration/helpers.js'
 import { createTestApp } from '../test-app.js'
@@ -119,6 +119,33 @@ describe('POST /auth/forgot-password (no account enumeration)', () => {
     // (flag off) both responses are byte-identical, so the endpoint never leaks
     // which emails are registered.
     expect(typeof known.json.resetToken).toBe('string')
+  })
+
+  it('answers an account with direct sign-in disabled like an unknown one (issue #529)', async () => {
+    const addr = await provision('srv-reset-disabled')
+    const row = await ownerPool.query<{ id: string }>('SELECT id FROM users WHERE email = $1', [
+      addr,
+    ])
+    const id = row.rows[0]?.id as string
+    const before = await mintToken(addr)
+
+    await disableLogin(id)
+    // No token is echoed, so none was minted: the unknown-email answer.
+    expect(await forgot({ email: addr })).toEqual({ status: 200, json: { status: 'ok' } })
+    // The link issued before the disable is dead and the password stands.
+    expect((await reset({ token: before, newPassword: NEW_PASSWORD })).status).toBe(401)
+    const live = await ownerPool.query(
+      'SELECT 1 FROM password_reset_tokens WHERE user_id = $1 AND consumed_at IS NULL',
+      [id],
+    )
+    expect(live.rowCount).toBe(0)
+
+    await enableLogin(id)
+    expect(typeof (await forgot({ email: addr })).json.resetToken).toBe('string')
+    expect((await login(addr, PASSWORD)).status).toBe(200)
+    await ownerPool.query("DELETE FROM audit_log WHERE user_id = $1 AND action LIKE 'login.%'", [
+      id,
+    ])
   })
 })
 

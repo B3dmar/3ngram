@@ -215,13 +215,21 @@ export async function insertOauthTokenPair(
     await lockAccountLifecycle(tx, userId)
     if (!(await userIsLiveForIssuance(tx, userId))) return undefined
     let actorUserId: string | null | undefined = null
-    if (codeHash !== undefined) {
-      const [code] = await tx
+    const readCode = (hash: string) =>
+      tx
         .select({ actorUserId: oauthCodes.actorUserId })
         .from(oauthCodes)
-        .where(and(eq(oauthCodes.userId, userId), eq(oauthCodes.codeHash, codeHash)))
-      actorUserId = await liveActor(tx, code?.actorUserId)
+        .where(and(eq(oauthCodes.userId, userId), eq(oauthCodes.codeHash, hash)))
+    if (codeHash !== undefined) {
+      actorUserId = await liveActor(tx, (await readCode(codeHash))[0]?.actorUserId)
     }
+    // A password reset of the account or of the actor deletes this code and
+    // revokes their tokens (auth_reset_password, issue #567). It writes the
+    // users row before either, so FOR SHARE on both rows (liveActor holds the
+    // actor's) orders the two: the reset either waits for this transaction and
+    // then revokes the pair, or has committed, and the code is gone.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share')
+    if (codeHash !== undefined && (await readCode(codeHash)).length === 0) actorUserId = undefined
     if (actorUserId === undefined) return undefined
     await assertClientCanBeIssued(tx, userId, access.clientId, maxActiveMcpClients)
     const rows = [{ ...access, userId, actorUserId }]

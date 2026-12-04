@@ -20,6 +20,8 @@ export interface UserRow {
   email: string
   emailVerifiedAt: Date | null
   passwordHash: string
+  /** Set when direct sign-in is disabled for the account (issue #529). */
+  loginDisabledAt: Date | null
 }
 
 export interface InsertUserOptions {
@@ -59,6 +61,7 @@ export async function insertUser(
         email: users.email,
         emailVerifiedAt: users.emailVerifiedAt,
         passwordHash: users.passwordHash,
+        loginDisabledAt: users.loginDisabledAt,
       })
     if (!row) throw new Error('insertUser returned no row')
     return row
@@ -76,6 +79,7 @@ export async function getUserByEmail(email: string): Promise<UserRow | undefined
       email: users.email,
       emailVerifiedAt: users.emailVerifiedAt,
       passwordHash: users.passwordHash,
+      loginDisabledAt: users.loginDisabledAt,
     })
     .from(users)
     .where(eq(users.email, email))
@@ -107,6 +111,25 @@ export async function getUserPasswordHashById(userId: string): Promise<string | 
 }
 
 /**
+ * The stored password hash of a login that may still sign in with it, for
+ * redeeming a consent login proof (issue #506): `undefined` for an unknown id
+ * and for a login whose sign-in is disabled (issue #529), so the caller gives
+ * both the one answer. Like getUserPasswordHashById, it is keyed on an id the
+ * caller already authenticated (the proof's signed `sub`), and selects nothing
+ * it does not need. The code mint repeats both checks under its own lock; this
+ * read only keeps a disabled login from getting any further.
+ */
+export async function getSignInPasswordHashById(userId: string): Promise<string | undefined> {
+  const [row] = await getAdminDb()
+    .select({ passwordHash: users.passwordHash, loginDisabledAt: users.loginDisabledAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+  if (row === undefined || row.loginDisabledAt !== null) return undefined
+  return row.passwordHash
+}
+
+/**
  * Replace the password hash for an unverified self-serve signup retry. This is
  * intentionally narrower than updateUserPassword(): the caller is not
  * authenticated yet, so the write must stop the instant email_verified_at is
@@ -131,7 +154,7 @@ export async function insertUnverifiedUserWithEmailVerificationToken(
     )
     const userId = result.rows[0]?.user_id
     if (userId === undefined) throw new Error('auth_create_unverified_signup returned no row')
-    return { id: userId, email, emailVerifiedAt: null, passwordHash }
+    return { id: userId, email, emailVerifiedAt: null, passwordHash, loginDisabledAt: null }
   } catch (error) {
     if (isUniqueViolation(error)) throw new DuplicateEmailError()
     throw error

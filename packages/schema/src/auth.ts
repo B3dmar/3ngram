@@ -34,10 +34,14 @@ const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/)
  * hash, and a wrong value is a uniform 401, never a 400 (no length-hint leak).
  * `newPassword` carries the provisioning floor (min 12) so a logged-in user can
  * never downgrade below userCredentialsSchema's strength minimum.
+ * `revokeOauthGrants` (issue #571) is optional and must be a boolean when
+ * present: true also disconnects every connected app the login authorized,
+ * absent or false leaves them connected.
  */
 export const changePasswordInputSchema = z.object({
   currentPassword: z.string().min(1).max(1024),
   newPassword: z.string().min(12).max(1024),
+  revokeOauthGrants: z.boolean().optional(),
 })
 export type ChangePasswordInput = z.infer<typeof changePasswordInputSchema>
 
@@ -439,10 +443,17 @@ export type AuthorizeRequest = z.infer<typeof authorizeRequestSchema>
  * params ride along as hidden fields and are re-validated here; the credential
  * pair mirrors loginInputSchema's deliberate laxness (wrong creds are a 401,
  * never a 400); csrf_token pairs with the same-site cookie.
+ *
+ * Issue #506: the form has a second page when the login may authorize other
+ * accounts. That page's POST carries no credentials; it carries the
+ * `login_proof` the first POST was answered with, and the chosen `account`.
+ * So a submission is one of two shapes, credentials or proof, never neither:
+ * a body with valid credential fields is read as credentials (a proof beside
+ * them is dropped), any other body is read as a proof, and a body with a
+ * proof must name the account. Which shape a body parses as grants nothing:
+ * the route still verifies the password or the proof.
  */
-export const consentSubmissionSchema = authorizeRequestSchema.extend({
-  email: z.email().max(254).toLowerCase(),
-  password: z.string().min(1).max(1024),
+const consentCommonSchema = authorizeRequestSchema.extend({
   csrf_token: z.string().min(1).max(256),
   // RFC 6749 §4.1.3: GET-time supplied-ness of redirect_uri, carried
   // as a distinct hidden field. The redirect_uri field is ALWAYS present in the
@@ -451,6 +462,28 @@ export const consentSubmissionSchema = authorizeRequestSchema.extend({
   // the client supplied redirect_uri; absent/anything else means resolved.
   redirect_uri_was_supplied: z.literal('1').optional(),
 })
+
+/** The credentials shape: the first (and, without a picker, only) POST. */
+const consentCredentialsSchema = consentCommonSchema.extend({
+  email: z.email().max(254).toLowerCase(),
+  password: z.string().min(1).max(1024),
+  // Issue #506: the account to authorize, when it is not the login itself.
+  // Only a shape check here; the server re-resolves it after the credential
+  // check and refuses an account the login may not authorize.
+  account: z.uuid().optional(),
+})
+
+/**
+ * The proof shape: the account picker's POST. `login_proof` is an opaque
+ * signed token (a compact JWS; only its size is checked here, the server
+ * verifies it). `account` is required: the picker preselects nothing.
+ */
+const consentProofSchema = consentCommonSchema.extend({
+  login_proof: z.string().min(1).max(4096),
+  account: z.uuid(),
+})
+
+export const consentSubmissionSchema = z.union([consentCredentialsSchema, consentProofSchema])
 export type ConsentSubmission = z.infer<typeof consentSubmissionSchema>
 
 /**

@@ -17,10 +17,14 @@
 //
 // Only the SHA-256 hash of the code ever reaches this layer (hard rule 6;
 // mirrors the oauth_tokens token_hash pattern) — core mints and hashes.
-import { sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
-import { guardCredentialIssuance } from './credential-guard.js'
-import { oauthCodes } from './schema/identity.js'
+import {
+  CredentialChangedError,
+  guardCredentialIssuance,
+  LoginDisabledError,
+} from './credential-guard.js'
+import { oauthCodes, users } from './schema/identity.js'
 
 /** Insert shape: core supplies the pre-hashed code and the ≤60s expiry. */
 export interface NewOauthCode {
@@ -51,13 +55,84 @@ export interface ConsumedOauthCode {
   scope: string
 }
 
-/** Persist a PKCE-bound single-use code for an already-authenticated user. */
-export async function insertOauthCode(userId: string, code: NewOauthCode): Promise<void> {
+/** The login a consent POST authenticated, and the password hash it verified. */
+export interface VerifiedLogin {
+  userId: string
+  passwordHash: string
+}
+
+/**
+ * Persist a PKCE-bound single-use code for an already-authenticated user.
+ *
+ * `userId`, the code's subject, must be a live account: under the
+ * account-lifecycle lock, a missing or erased (tombstoned) row throws
+ * AccountDeletedError and nothing is inserted. That holds whoever approved the
+ * code, so an act-as hook that returns a deleted account mints nothing (issue
+ * #568). Liveness is all the engine checks about the subject: whether its
+ * email is verified is the hook's contract.
+ *
+ * `login` ties the code to the password it was approved with (issue #567): the
+ * login's users row is read FOR SHARE and must still hold that hash, else
+ * {@link CredentialChangedError}. A password reset writes that row before it
+ * deletes the login's codes, so it either waits for this insert and deletes the
+ * code, or has committed and this refuses. A consent that verified the old
+ * password therefore cannot mint after the reset. Never log the hash (rule 6).
+ * That read of the login's row also refuses, with LoginDisabledError, a login
+ * whose direct sign-in was disabled after its password was verified (issue
+ * #529). It is the approving login that is checked: a code another login
+ * approves for an account with sign-in disabled is still minted.
+ *
+ * The subject's users row is read FOR SHARE as well, and nothing on it is
+ * checked: the read only orders a reset of the subject against the mint. The
+ * reset waits and deletes the code, or has committed, and then the mint goes
+ * ahead as one made after that reset. `login` is optional here for tests
+ * only; core's AuthorizeCodeGrant requires it.
+ */
+export async function insertOauthCode(
+  userId: string,
+  code: NewOauthCode,
+  login?: VerifiedLogin,
+): Promise<void> {
   await withTenant(userId, async (tx) => {
-    // Refuse to mint an exchangeable code on a tombstoned account (the exchange
-    // itself is also guarded, but minting nothing closes the window earlier).
+    // The subject must be live: refuse to mint an exchangeable code on a
+    // missing or tombstoned account (the exchange itself is also guarded, but
+    // minting nothing closes the window earlier).
     await guardCredentialIssuance(tx, userId)
+    if (login !== undefined) {
+      const [current] = await tx
+        .select({ passwordHash: users.passwordHash, loginDisabledAt: users.loginDisabledAt })
+        .from(users)
+        .where(eq(users.id, login.userId))
+        .for('share')
+      if (current?.passwordHash !== login.passwordHash) throw new CredentialChangedError()
+      // Sign-in was disabled for the login since its password was verified
+      // (issue #529). disableLogin writes this row, so it either waits for this
+      // insert (the code predates the disable) or has committed and this refuses.
+      if (current.loginDisabledAt !== null) throw new LoginDisabledError()
+    }
+    // The subject's row too, after the login's: the exchange's order
+    // (insertOauthTokenPair). A reset of the SUBJECT writes this row before it
+    // deletes the account's codes, so it waits for this insert and deletes the
+    // code, or has committed, and this mint is one made after the reset
+    // (issue #574). FOR SHARE never conflicts with another mint's FOR SHARE.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share')
     await tx.insert(oauthCodes).values({ ...code, userId })
+  })
+}
+
+/**
+ * Delete one code of `userId` by its hash, and nothing else. For the consent
+ * that minted it and then learned it must not stand (issue #568): the code has
+ * not left the server yet, so no exchange can race this. It takes that one row
+ * lock and holds no other, so it cannot deadlock with the id-ordered deleters
+ * (reset, erasure, revokeActorGrantsOnAccount); a code one of them already
+ * removed is simply not found.
+ */
+export async function deleteOauthCode(userId: string, codeHash: string): Promise<void> {
+  await withTenant(userId, async (tx) => {
+    await tx
+      .delete(oauthCodes)
+      .where(and(eq(oauthCodes.userId, userId), eq(oauthCodes.codeHash, codeHash)))
   })
 }
 

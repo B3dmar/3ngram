@@ -73,6 +73,13 @@ GRANT EXECUTE ON FUNCTION auth_resend_email_verification(uuid, text, text, times
 -- Account erasure revokes the OAuth tokens the erased login authorized for other
 -- accounts (issue #506, 0049); RLS would confine it to its own tenant.
 GRANT EXECUTE ON FUNCTION auth_revoke_actor_oauth_tokens(uuid) TO app_user;
+-- A password change that also ends the login's OAuth grants revokes those it
+-- authorized for other accounts (issue #571, 0054); it refuses any caller not
+-- bound to that login.
+GRANT EXECUTE ON FUNCTION auth_revoke_login_grants(uuid) TO app_user;
+-- The daily cleanup purges authorization codes that expired more than a day
+-- ago (issue #572, 0055); it runs with no tenant bound, so RLS would hide them.
+GRANT EXECUTE ON FUNCTION auth_purge_expired_oauth_codes(integer) TO app_user;
 
 -- Memory domain (RLS-enforced; append-and-supersede => NO DELETE on memory data)
 GRANT SELECT, INSERT, UPDATE ON memories, memory_edges, commitments, facts, consolidation_proposals, fact_proposals, scopes, agent_sessions TO app_user;

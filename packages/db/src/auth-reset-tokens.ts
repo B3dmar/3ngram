@@ -18,10 +18,10 @@
 // Only the SHA-256 hash of the token ever reaches this layer (hard rule 6;
 // mirrors the oauth_codes code_hash pattern) — core mints and hashes the
 // plaintext, which is never persisted.
-import { sql } from 'drizzle-orm'
+import { and, eq, isNotNull, sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
 import { guardCredentialIssuance } from './credential-guard.js'
-import { passwordResetTokens } from './schema/identity.js'
+import { passwordResetTokens, users } from './schema/identity.js'
 
 /** Insert shape: core supplies the pre-hashed token and its absolute expiry. */
 export interface NewPasswordResetToken {
@@ -34,16 +34,27 @@ export interface NewPasswordResetToken {
  * withTenant(userId): the row is a user-owned write, so the
  * password_reset_tokens RLS WITH CHECK enforces user_id == app.user_id. Only the
  * SHA-256 hash of the token is stored (the plaintext never touches the DB).
+ *
+ * Returns false, storing nothing, when direct sign-in is disabled for the
+ * account (issue #529): the caller answers as for an unknown email. The flag
+ * is read under the account-lifecycle lock disableLogin takes, so a token is
+ * either stored before the disable (which then burns it) or not at all.
  */
 export async function insertPasswordResetToken(
   userId: string,
   token: NewPasswordResetToken,
-): Promise<void> {
-  await withTenant(userId, async (tx) => {
+): Promise<boolean> {
+  return withTenant(userId, async (tx) => {
     // Refuse to mint a reset token (a future password-set credential) on a
     // tombstoned account (resurrection race).
     await guardCredentialIssuance(tx, userId)
+    const disabled = await tx
+      .select({ id: users.id })
+      .from(users)
+      .where(and(eq(users.id, userId), isNotNull(users.loginDisabledAt)))
+    if (disabled.length > 0) return false
     await tx.insert(passwordResetTokens).values({ ...token, userId })
+    return true
   })
 }
 
@@ -100,6 +111,42 @@ export async function peekResetToken(tokenHash: string): Promise<string | undefi
  * by core BEFORE this call; only the hash is passed (plaintext never reaches the
  * DB; hard rule 6 — never log the hash). The unscoped admin handle calls the
  * function; the function (owned by the migration role) is what bypasses RLS.
+ *
+ * Isolation (issues #574, #575): the reset, the code mint, the exchange and
+ * the password sign-in's session insert rely on READ COMMITTED, the Postgres
+ * default, which no engine role, database or connection in this repository
+ * overrides. What depends on it:
+ *
+ * (A password change, rotatePasswordAndRevokeOthers in auth-sessions.ts, is
+ * in the reset's position towards a session insert: its `UPDATE users` waits
+ * on the insert's FOR SHARE, and its session delete, a new statement, must
+ * see the session that committed meanwhile.)
+ *
+ * - The reset's `UPDATE users` waits on a `users` row that a code mint, an
+ *   exchange or a session insert holds FOR SHARE. The reset then deletes that
+ *   login's sessions and codes and revokes its tokens. Each statement in the
+ *   function takes a new snapshot, so those later statements see the session,
+ *   code or pair that committed during the wait. Under REPEATABLE READ they
+ *   would run on the snapshot from before the wait and miss it: a session,
+ *   code or pair would outlive the reset.
+ * - The other direction, a FOR SHARE read that waited on the reset's row
+ *   lock, returns the row as the reset committed it. Three cases:
+ *   - a code mint or a session insert reading the LOGIN's row compares the
+ *     hash it verified with the new one and refuses;
+ *   - an exchange compares no hash. A later statement reads the code again
+ *     on a new snapshot, finds it deleted, and refuses;
+ *   - a code mint reading the SUBJECT's row (a reset of the account the code
+ *     is for, not of the login) goes ahead: it is a mint made after that
+ *     reset.
+ *   Under REPEATABLE READ all three reads fail with 40001 instead. Nothing
+ *   leaks, but the caller sees an error where it should see a refusal, and
+ *   the mint that should succeed fails too.
+ *
+ * Do not run these under a stronger level, and do not set
+ * `default_transaction_isolation` on the runtime role or the database. The
+ * integration suite asserts the level and the absence of such a setting for
+ * the database and role it runs as (auth-reset-actor-grants.int.test.ts); it
+ * cannot see a setting made only on a production database or pooler.
  */
 export async function resetPasswordAtomic(
   tokenHash: string,

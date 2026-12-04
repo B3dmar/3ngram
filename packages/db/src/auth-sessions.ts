@@ -15,9 +15,16 @@
 //
 // getAdminDb stays internal to this package (the barrel does not re-export it,
 // audit) — callers get this narrow typed surface only.
-import { sql } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
+import type { VerifiedLogin } from './auth-oauth-codes.js'
 import { getAdminDb, withTenant } from './client.js'
-import { guardCredentialIssuance, userIsLiveForIssuance } from './credential-guard.js'
+import {
+  CredentialChangedError,
+  guardCredentialIssuance,
+  LoginDisabledError,
+  userIsLiveForIssuance,
+} from './credential-guard.js'
+import { users } from './schema/identity.js'
 
 /** A resolved, non-expired session: identity + its expiry. */
 export interface ResolvedSession {
@@ -53,14 +60,55 @@ export async function resolveSession(tokenHash: string): Promise<ResolvedSession
  * AccountDeletedError when the user is a deletion tombstone — a login whose
  * password check passed just before deletion erased the hash cannot mint a live
  * session on the deleted account (resurrection race).
+ *
+ * Also refuses with LoginDisabledError when direct sign-in is disabled for the
+ * account (issue #529). A session is only ever minted for the account's own
+ * credentials (password sign-in, email verification), so this is the one place
+ * every such path passes; the flag is read under the lifecycle lock
+ * disableLogin holds, so a sign-in either committed before the disable or is
+ * refused.
+ *
+ * `login` is the password sign-in's verified login (issue #575). With it, the
+ * user's row is read FOR SHARE and the session is refused with
+ * CredentialChangedError unless the stored hash is still the one that was
+ * verified. A reset or a password change writes that row before it revokes
+ * sessions, so it either waits for this insert and then revokes the new
+ * session with the rest, or has committed, and then this insert sees the new
+ * hash and mints nothing. Without the read, a sign-in that checked the old
+ * password just before a reset committed could insert its session after the
+ * reset had revoked sessions, and keep it. This is the code mint's rule
+ * (insertOauthCode, issue #567) and has its READ COMMITTED dependency, for
+ * the reset and for rotatePasswordAndRevokeOthers below alike (see the note
+ * on resetPasswordAtomic). Omit `login` only where no password was checked:
+ * email verification mints a session for a link, not for a password.
+ *
+ * @throws TypeError `login` is for another user than the session.
  */
 export async function insertSession(
   userId: string,
   tokenHash: string,
   expiresAt: Date,
+  login?: VerifiedLogin,
 ): Promise<void> {
+  if (login !== undefined && login.userId.toLowerCase() !== userId.toLowerCase()) {
+    throw new TypeError('the verified login is not the session user')
+  }
   await withTenant(userId, async (tx) => {
     await guardCredentialIssuance(tx, userId)
+    if (login === undefined) {
+      const disabled = await tx.execute(
+        sql`SELECT 1 FROM users WHERE id = ${userId} AND login_disabled_at IS NOT NULL`,
+      )
+      if (disabled.rows.length > 0) throw new LoginDisabledError()
+    } else {
+      const [current] = await tx
+        .select({ passwordHash: users.passwordHash, loginDisabledAt: users.loginDisabledAt })
+        .from(users)
+        .where(eq(users.id, userId))
+        .for('share')
+      if (current?.passwordHash !== login.passwordHash) throw new CredentialChangedError()
+      if (current.loginDisabledAt !== null) throw new LoginDisabledError()
+    }
     await tx.execute(
       sql`INSERT INTO user_sessions (user_id, token_hash, expires_at)
           VALUES (${userId}, ${tokenHash}, ${expiresAt.toISOString()})`,
@@ -127,6 +175,13 @@ export async function deleteOtherSessions(userId: string, keepTokenHash?: string
  * to this user's own rows (the explicit user_id predicate is belt-and-suspenders).
  * This mirrors the reset path, where auth_reset_password (migration 0016) burns
  * the same siblings — both password-mutation paths now converge on a clean slate.
+ *
+ * `revokeOauthGrants` (issue #571, default false) also ends every OAuth grant
+ * the login made, in the same transaction: its own live tokens and its codes,
+ * and those it authorized for other accounts (auth_revoke_login_grants,
+ * migration 0054). A password reset always does this; a change does it only
+ * when the user asks, so a routine change keeps connectors connected. Nothing
+ * is revoked when the compare-and-swap misses. API keys are not touched.
  * Returns true when exactly one user row was rewritten, false otherwise.
  * Never log either hash or the token (hard rule 6).
  */
@@ -135,6 +190,7 @@ export async function rotatePasswordAndRevokeOthers(
   expectedHash: string,
   newPasswordHash: string,
   keepTokenHash?: string,
+  revokeOauthGrants = false,
 ): Promise<boolean> {
   return withTenant(userId, async (tx) => {
     // Serialize against a concurrent forgotten-password reset for this user. The
@@ -172,6 +228,11 @@ export async function rotatePasswordAndRevokeOthers(
             WHERE user_id = ${userId} AND token_hash <> ${keepTokenHash}`,
       )
     }
+    // On request, end every OAuth grant the login made as well (issue #571):
+    // its own tokens and codes and those it authorized for other accounts,
+    // which only the definer can reach. After the users row and the sessions
+    // and before the reset tokens: the reset's order (auth_reset_password).
+    if (revokeOauthGrants) await tx.execute(sql`SELECT auth_revoke_login_grants(${userId}::uuid)`)
     // Invalidate any outstanding reset links so a password change leaves no
     // stale takeover credential (full-delta review P2). RLS + explicit user_id.
     await tx.execute(

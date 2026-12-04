@@ -194,7 +194,7 @@ its row here even when its name and kind are unchanged.
 | `hashUserId` | function | `0a49beeaacde` |
 | `redactDeep` | function | `f8cde51e7351` |
 
-## `@3ngram/core` 0.20.0
+## `@3ngram/core` 0.21.0
 
 ### `.`
 
@@ -303,9 +303,11 @@ its row here even when its name and kind are unchanged.
 | `FullBriefing` | interface | `2b54af8c1c89` |
 | `FusionWeights` | interface | `43b9b636ce4c` |
 | `GC_CLIENT_IDLE_DAYS` | const | `e8106689e10e` |
+| `GC_CODE_PURGE_BATCH` | const | `12e11e1f62aa` |
+| `GC_CODE_PURGE_MAX_BATCHES` | const | `09cfd31f28e9` |
 | `GcClientsOptions` | interface | `3918b0c6398d` |
-| `GcClientsRepo` | interface | `6d64083be252` |
-| `GcClientsResult` | interface | `40da9c3e8756` |
+| `GcClientsRepo` | interface | `a308319549e0` |
+| `GcClientsResult` | interface | `09c428c2197d` |
 | `GetMemoriesOptions` | interface | `8a59510bca4a` |
 | `Handoff` | interface | `3e9461dd6bae` |
 | `HandoffCommitment` | interface | `8ac891c45f15` |
@@ -507,11 +509,15 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `ACCESS_TOKEN_TTL_SECONDS` | const | `2e3bc3ea8883` |
+| `ActAsResolver` | type | `b379cfd1d791` |
+| `ActAsTarget` | interface | `7726a0acd817` |
+| `ActAsWithdrawnError` | class | `36f534bbe4a3` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizeCodeGrant` | interface | `41872bd512de` |
-| `AuthorizedClientView` | interface | `3add6242e156` |
+| `AuthorizeCodeGrant` | interface | `98da5bb7443e` |
+| `AuthorizedClientView` | interface | `bbf699652742` |
 | `BreachCheckLogger` | interface | `320d7d4a645e` |
+| `ChangePasswordOptions` | interface | `68578a6aeb81` |
 | `ClientMetadataAddress` | interface | `7195505f20c5` |
 | `ClientMetadataDocumentFetcher` | type | `7b26585110f8` |
 | `ClientMetadataError` | class | `2cd2bface5ee` |
@@ -524,6 +530,8 @@ its row here even when its name and kind are unchanged.
 | `ClientMetadataResolver` | class | `e3153e2fb3fc` |
 | `ClientMetadataResolverOptions` | interface | `a5b87b36a156` |
 | `ClientResolutionFailure` | type | `ab086c4f2c9a` |
+| `ConsentSubject` | interface | `67ffe81ad50c` |
+| `CredentialChangedError` | class | `14cfbf55ae64` |
 | `DuplicateEmailError` | class | `4f7a078f9631` |
 | `EmailNotVerifiedError` | class | `22e95361ca06` |
 | `InvalidCurrentPasswordError` | class | `87d067f43e26` |
@@ -531,6 +539,10 @@ its row here even when its name and kind are unchanged.
 | `InvalidResetTokenError` | class | `2b4b2a092d1d` |
 | `IssuedApiKey` | interface | `3630cbe21abf` |
 | `IssuedOAuthGrant` | interface | `5dc9c3b167b9` |
+| `LOGIN_PROOF_TTL_SECONDS` | const | `d771abe3c365` |
+| `LoginDisabledError` | class | `6023eab77fcd` |
+| `LoginHandle` | interface | `00d15391201d` |
+| `LoginProofRequest` | interface | `1ff56eb0227f` |
 | `MEMORY_READ_SCOPE` | const | `913fe923c5f3` |
 | `MEMORY_WRITE_SCOPE` | const | `04b43c418c36` |
 | `MemoryScope` | type | `cfc9b2dc365b` |
@@ -553,6 +565,7 @@ its row here even when its name and kind are unchanged.
 | `SessionGrant` | interface | `20d3fa63d5b2` |
 | `SignAccessTokenParams` | interface | `5918aa31e118` |
 | `VerifiedAccessToken` | interface | `930e292f3be0` |
+| `VerifiedLoginProof` | interface | `38e7af34ca54` |
 | `VerifiedTokenInfo` | interface | `ff43521f1679` |
 | `VerifyFailure` | type | `cc954976ac02` |
 | `VerifyResult` | type | `436fcddd49be` |
@@ -563,11 +576,13 @@ its row here even when its name and kind are unchanged.
 | `authenticateToken` | function | `90f169dd73aa` |
 | `buildAuthorizationResponseUrl` | function | `79b5c5075e5c` |
 | `changePassword` | function | `e49da8433a5d` |
-| `changePasswordAndRevokeOthers` | function | `65a34e77818d` |
+| `changePasswordAndRevokeOthers` | function | `0c21d65d2b02` |
 | `createOAuthServerProvider` | function | `4007f28ffd00` |
 | `createUnverifiedUser` | function | `5fab292071f6` |
 | `createUser` | function | `41cb089db439` |
 | `derivePublicJwks` | function | `685e8c98c00d` |
+| `disableLogin` | function | `271908349541` |
+| `enableLogin` | function | `0eadc71b100a` |
 | `fetchClientMetadataDocument` | function | `caeb461dc0dc` |
 | `getOnboardingStatus` | function | `ec3d29102f8d` |
 | `getUserProfile` | function | `84b840a44134` |
@@ -577,26 +592,33 @@ its row here even when its name and kind are unchanged.
 | `insertAuditLog` | function | `5ab559d1a0ae` |
 | `isPublicClientMetadataAddress` | function | `5b37fb246356` |
 | `issueApiKey` | function | `25c4e7fbc8ad` |
-| `issueSession` | function | `7da3cbb2b3d0` |
+| `issueSession` | function | `ebff31c79b98` |
 | `listApiKeys` | function | `32a72d78eb47` |
 | `listAuthorizedClients` | function | `d01051f1de76` |
 | `login` | function | `35761bd7e5ff` |
 | `oauthClientsStore` | const | `4338ac7db198` |
 | `parseScopes` | function | `aebbd4d86fd9` |
+| `passwordFingerprint` | function | `8b6348e173f1` |
+| `pickerChoiceAccount` | function | `21dd91cf70a0` |
 | `provisionVerifiedAccount` | function | `2bee0b84af8e` |
+| `redeemLoginProof` | function | `1341299fb133` |
 | `registerOAuthClient` | function | `93b2787a46ef` |
 | `requestEmailVerification` | function | `f3ca4e09b8c8` |
 | `requestPasswordReset` | function | `69ae384e1e8c` |
 | `requestSignup` | function | `bef2d97c80d5` |
 | `resendEmailVerification` | function | `c0fd2c7ab528` |
 | `resetPassword` | function | `3ed4c57d8c44` |
+| `resolveConsentSubject` | function | `71a644eb389a` |
 | `resolveOAuthClient` | function | `e77b9299f759` |
+| `resolvePickerTargets` | function | `f48b00498631` |
 | `resolveRegisteredRedirectUri` | function | `5649537c825e` |
+| `revokeActorGrant` | function | `800edf12d28d` |
 | `revokeApiKey` | function | `44d18e5177c8` |
 | `revokeAuthorizedClient` | function | `a1339e928f46` |
 | `rotateKeyArray` | function | `3d5fc90639b4` |
 | `setUserProfile` | function | `2b97d024e444` |
 | `signAccessToken` | function | `bb3edd7e26f6` |
+| `signLoginProof` | function | `fd2e0953f37a` |
 | `supportsAuthorizationResponseIssuer` | function | `ce0ba58b95ba` |
 | `touchApiKeyLastUsed` | function | `cb5ad9547735` |
 | `touchClientLastUsed` | function | `7f0719a4b4df` |
@@ -604,9 +626,11 @@ its row here even when its name and kind are unchanged.
 | `verifyCredentials` | function | `59ef08ab01c8` |
 | `verifyCurrentPasswordHash` | function | `85beb501a326` |
 | `verifyEmail` | function | `ac0dc0ba703f` |
+| `verifyLogin` | function | `2ddbcaa82b9e` |
+| `verifyLoginProof` | function | `393874172206` |
 | `verifyPassword` | function | `ff7837e2e5df` |
 
-## `@3ngram/db` 0.19.0
+## `@3ngram/db` 0.20.0
 
 ### `.`
 
@@ -628,7 +652,7 @@ its row here even when its name and kind are unchanged.
 | `ArchiveWrite` | interface | `63d66567eaf5` |
 | `AsOf` | interface | `7ff84f49ed40` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
-| `AuthorizedClient` | interface | `a1b0bc5ae156` |
+| `AuthorizedClient` | interface | `e6f0f903751d` |
 | `BeginTriageOptions` | interface | `f4eb50fd0af3` |
 | `BeginTriageResult` | interface | `27b7ce303f4d` |
 | `BlockerNotFoundError` | class | `c9e230dee923` |
@@ -658,6 +682,7 @@ its row here even when its name and kind are unchanged.
 | `ConflictPair` | interface | `4738af51ed62` |
 | `ConflictPairsOptions` | interface | `5732feddd5bd` |
 | `ConsumedOauthCode` | interface | `0a34533f0664` |
+| `CredentialChangedError` | class | `14cfbf55ae64` |
 | `DEFAULT_FUSION_WEIGHTS` | const | `729d1df4de70` |
 | `DEFAULT_RECENCY_HALF_LIFE_DAYS` | const | `f8e82bdcf21b` |
 | `DEFAULT_RUNTIME_ROLE` | const | `a203c74e9dec` |
@@ -713,6 +738,7 @@ its row here even when its name and kind are unchanged.
 | `KeyedProposal` | interface | `ebfe0df84d30` |
 | `ListSessionEventsOptions` | interface | `180b2adf3aa9` |
 | `LlmUsageWrite` | interface | `0947a39fb65a` |
+| `LoginDisabledError` | class | `6023eab77fcd` |
 | `MEMORY_HISTORY_DIRECT_RELATIONSHIP_LIMIT` | const | `89cb5f176193` |
 | `MEMORY_HISTORY_EVENT_LIMIT` | const | `6e5a4f90bae3` |
 | `MEMORY_HISTORY_LINEAGE_EDGE_LIMIT` | const | `6c2393a1b249` |
@@ -745,6 +771,7 @@ its row here even when its name and kind are unchanged.
 | `NewerNeighbour` | interface | `90c8231632f3` |
 | `NewerNeighboursOptions` | interface | `aa8b5d1da21e` |
 | `NotCommitmentMemoryError` | class | `49766470a113` |
+| `OAUTH_CODE_PURGE_BATCH` | const | `493f7e76990d` |
 | `OAuthClientRow` | interface | `1a2affe71574` |
 | `OpenSessionResult` | interface | `8bc9849332ff` |
 | `PostgresRateLimiterOptions` | interface | `47b744d8a434` |
@@ -797,7 +824,8 @@ its row here even when its name and kind are unchanged.
 | `UserBudgetWrite` | interface | `8e6b2933fc5b` |
 | `UserDataExport` | interface | `fa7b25dcf613` |
 | `UserIdentityRow` | interface | `73012f115901` |
-| `UserRow` | interface | `0d5553e9b368` |
+| `UserRow` | interface | `41bacc4cab17` |
+| `VerifiedLogin` | interface | `17fc82c32761` |
 | `WriteScopePolicyRow` | interface | `982129ab2c36` |
 | `WrittenCommitment` | interface | `537a8a5e4203` |
 | `WrittenMemory` | interface | `bec591e2c3d0` |
@@ -842,11 +870,14 @@ its row here even when its name and kind are unchanged.
 | `decideResolutionProposal` | function | `6b38198b213a` |
 | `decideRetentionProposal` | function | `71ab3fac3ee5` |
 | `deleteClients` | function | `334ed01d1965` |
+| `deleteOauthCode` | function | `bb97482ec1e1` |
 | `deleteOtherSessions` | function | `ece21eaa52e9` |
 | `deleteScope` | function | `d948256373ca` |
 | `deleteWindowCounter` | function | `13cc4dd10203` |
 | `deletedEmail` | function | `ae76aba2c615` |
+| `disableLogin` | function | `271908349541` |
 | `emailVerificationTokens` | const | `eaa46d69b1ce` |
+| `enableLogin` | function | `0eadc71b100a` |
 | `eraseAccountData` | function | `f7260a1bd429` |
 | `evalRuns` | const | `1f1bdc3ebc7f` |
 | `evaluateTriageEntry` | function | `9820c9193c90` |
@@ -870,6 +901,7 @@ its row here even when its name and kind are unchanged.
 | `getMemoryHistory` | function | `459dc80404ab` |
 | `getOpenResolutionProposal` | function | `71b0e818dc73` |
 | `getRetrievalPolicy` | function | `80728d8897ec` |
+| `getSignInPasswordHashById` | function | `2af02c6ce8e0` |
 | `getUserBudget` | function | `e6ac3952f049` |
 | `getUserByEmail` | function | `4ee1ec0002c4` |
 | `getUserIdentityById` | function | `53d8765b14c3` |
@@ -888,13 +920,13 @@ its row here even when its name and kind are unchanged.
 | `insertImportedFact` | function | `eba63a98444e` |
 | `insertLlmUsage` | function | `343a613f2a45` |
 | `insertMemoryWithEvent` | function | `3f4a50bb32bc` |
-| `insertOauthCode` | function | `63b6527c8df1` |
+| `insertOauthCode` | function | `1495a8041bfb` |
 | `insertOauthTokenPair` | function | `05a35e6c83cb` |
-| `insertPasswordResetToken` | function | `97640b502405` |
+| `insertPasswordResetToken` | function | `51d26ecc59c5` |
 | `insertProposals` | function | `d9da67f8e0da` |
 | `insertResolutionProposals` | function | `a6e1fa5ab1c1` |
 | `insertRetentionProposals` | function | `10d22eed7eea` |
-| `insertSession` | function | `3952aa8da8b9` |
+| `insertSession` | function | `6613970ca9f8` |
 | `insertUnverifiedUserWithEmailVerificationToken` | function | `6891a4ff6db3` |
 | `insertUser` | function | `1526ee55b233` |
 | `listApiKeys` | function | `32a72d78eb47` |
@@ -932,6 +964,7 @@ its row here even when its name and kind are unchanged.
 | `peekEmailVerificationToken` | function | `12dd669b9f76` |
 | `peekResetToken` | function | `2536f5228240` |
 | `planTiers` | const | `4a0f287afe02` |
+| `purgeExpiredOauthCodes` | function | `833270a3aeab` |
 | `rateLimits` | const | `62564cfadee3` |
 | `readAgentSession` | function | `6cbc302058a4` |
 | `readAgentSessionRun` | function | `be8d5c8a688e` |
@@ -962,10 +995,11 @@ its row here even when its name and kind are unchanged.
 | `retentionProposals` | const | `a7bc64be5b8e` |
 | `retryUnverifiedSignupWithEmailVerificationToken` | function | `b4a3ba8d69ed` |
 | `reviseMemory` | function | `de0e1f8d434c` |
+| `revokeActorGrantsOnAccount` | function | `07b04a3ae303` |
 | `revokeApiKey` | function | `44d18e5177c8` |
 | `revokeClientForUser` | function | `0bfff611c5c1` |
 | `rotateOauthRefreshToken` | function | `3be9be25cfac` |
-| `rotatePasswordAndRevokeOthers` | function | `4bb29e0952cd` |
+| `rotatePasswordAndRevokeOthers` | function | `00a2caacad4c` |
 | `scopes` | const | `971e64c37e1a` |
 | `searchFts` | function | `df9180821f9c` |
 | `searchFused` | function | `052d36664507` |
@@ -998,7 +1032,7 @@ its row here even when its name and kind are unchanged.
 | `userRetrievalPolicy` | const | `cd2b164e8376` |
 | `userSessions` | const | `a6779f063c2e` |
 | `userWriteScopePolicy` | const | `cc1bda8b15e2` |
-| `users` | const | `51d714665044` |
+| `users` | const | `5d15e924dd0f` |
 | `validTimePredicate` | function | `147701abe7c5` |
 | `verifyEmailTokenAtomic` | function | `1f2fb3ded60a` |
 | `withSavepoint` | function | `657df486ef31` |
@@ -1080,7 +1114,7 @@ its row here even when its name and kind are unchanged.
 | `createFakeGateway` | function | `4bf3968c5c87` |
 | `fakeEmbedding` | function | `6e5a3f63aa6d` |
 
-## `@3ngram/schema` 0.16.1
+## `@3ngram/schema` 0.17.0
 
 ### `.`
 
@@ -1448,7 +1482,7 @@ its row here even when its name and kind are unchanged.
 | `capabilityDescriptorSchema` | const | `64ebc3cf1323` |
 | `capabilityDocumentSchema` | const | `0e3b76f5e371` |
 | `capabilityKindSchema` | const | `179f17e35f36` |
-| `changePasswordInputSchema` | const | `2d6c31c6971a` |
+| `changePasswordInputSchema` | const | `80c20fb45906` |
 | `clientIdMetadataDocumentSchema` | const | `f0799df3b49b` |
 | `clientIdMetadataUrlSchema` | const | `79e646e23b7f` |
 | `clientRegistrationInputSchema` | const | `ad6b01b9e266` |
@@ -1463,7 +1497,7 @@ its row here even when its name and kind are unchanged.
 | `configureScopeOutputV3Schema` | const | `327948ab3907` |
 | `configureScopeRegisterOutputShape` | const | `cee79f2a600f` |
 | `configureScopeRegisterShape` | const | `304d7d8668d5` |
-| `consentSubmissionSchema` | const | `fc3438077b6f` |
+| `consentSubmissionSchema` | const | `508dea1f89ca` |
 | `cursorPayloadSchema` | const | `d6a77993c9c7` |
 | `cursorPayloadV2Schema` | const | `039f52dd86d5` |
 | `cursorPayloadV3Schema` | const | `5c5cd33b0753` |
@@ -1667,14 +1701,14 @@ its row here even when its name and kind are unchanged.
 | `writeScopePolicyScopeRequirements` | const | `c084219b9c65` |
 | `writtenMemorySchema` | const | `3da9a2062563` |
 
-## `@3ngram/server` 1.14.3
+## `@3ngram/server` 1.15.0
 
 ### `./app`
 
 | Export | Kind | Signature |
 |---|---|---|
 | `AppOptions` | interface | `dfea1b083f73` |
-| `Extension` | interface | `7340dd0f768e` |
+| `Extension` | interface | `a7661373c2c1` |
 | `RESOURCE_LIMITS_ENFORCED` | const | `3a196bd283fc` |
 | `createApp` | function | `b4fbf33cc40e` |
 

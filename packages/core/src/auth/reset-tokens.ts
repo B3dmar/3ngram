@@ -61,7 +61,8 @@ function hashResetToken(token: string): string {
  * supplied TTL, and returns the plaintext so the caller can hand it to the
  * delivery channel (email link) or, in dev only, echo it. For an unknown email:
  * mints nothing and returns undefined — the caller still responds 200, so the
- * two paths are indistinguishable (no account enumeration).
+ * two paths are indistinguishable (no account enumeration). An account whose
+ * direct sign-in is disabled (issue #529) is treated as an unknown email.
  *
  * `ttlMinutes` is supplied by the transport (it owns the env contract via
  * loadEnv) so core stays free of a config dependency and the TTL is a single,
@@ -73,12 +74,18 @@ export async function requestPasswordReset(
   ttlMinutes: number,
 ): Promise<string | undefined> {
   const user = await getUserByEmail(email)
-  if (user === undefined) return undefined
+  // An account with direct sign-in disabled (issue #529) gets no reset: it is
+  // answered exactly like an unknown email.
+  if (user === undefined || user.loginDisabledAt !== null) return undefined
 
   const token = randomBytes(TOKEN_BYTES).toString('base64url')
   const expiresAt = new Date(Date.now() + ttlMinutes * MS_PER_MINUTE)
-  await insertPasswordResetToken(user.id, { tokenHash: hashResetToken(token), expiresAt })
-  return token
+  // False when the account was disabled since the read above: nothing stored.
+  const stored = await insertPasswordResetToken(user.id, {
+    tokenHash: hashResetToken(token),
+    expiresAt,
+  })
+  return stored ? token : undefined
 }
 
 /**

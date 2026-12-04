@@ -131,6 +131,25 @@ export async function lockPasswordReset(tx: TenantTx, userId: string): Promise<v
 }
 
 /**
+ * Take the per-user email-verification lock for the current transaction: the
+ * key the SQL functions that touch `email_verification_tokens` take
+ * (`auth_verify_email`, the signup create/retry and the resend), so a caller
+ * that changes `users` and then that table cannot deadlock against them
+ * (issue #580: `auth_verify_email` locks a token row and then `users`, the
+ * signup retry locks `users` and then the tokens, so no statement order is
+ * safe against both without this).
+ *
+ * Order: after {@link lockAccountLifecycle} and {@link lockPasswordReset}.
+ * Those SQL functions take only this lock, so nothing holds it while waiting
+ * for either of the other two.
+ */
+export async function lockEmailVerification(tx: TenantTx, userId: string): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('auth_verify_email'), hashtext(${userId}::uuid::text))`,
+  )
+}
+
+/**
  * Pool-scoped db handle WITHOUT tenant context, for the pre-tenant system
  * tables only (`users`, `oauth_clients`, and the `rate_limits` counters). These
  * tables carry no `user_id` and no RLS, so withTenant() does not apply — the

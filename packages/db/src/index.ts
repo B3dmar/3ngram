@@ -15,6 +15,7 @@ export {
 export { type AuditLogEntry, auditLogEntryExists, insertAuditLog } from './audit-log.js'
 export {
   DuplicateEmailError,
+  getSignInPasswordHashById,
   getUserByEmail,
   getUserPasswordHashById,
   insertUnverifiedUserWithEmailVerificationToken,
@@ -51,8 +52,11 @@ export {
   listGarbageCollectableClients,
   materializeClientMetadata,
   type NewOAuthClient,
+  OAUTH_CODE_PURGE_BATCH,
   type OAuthClientRow,
+  purgeExpiredOauthCodes,
   registerClient,
+  revokeActorGrantsOnAccount,
   revokeClientForUser,
   updateLastUsedAt,
 } from './auth-oauth-clients.js'
@@ -61,8 +65,10 @@ export {
 export {
   type ConsumedOauthCode,
   consumeOauthCode,
+  deleteOauthCode,
   insertOauthCode,
   type NewOauthCode,
+  type VerifiedLogin,
 } from './auth-oauth-codes.js'
 // --- auth (OAuth resource server) — appended block;
 // issuance + one-time refresh rotation over the same table ---
@@ -142,7 +148,12 @@ export {
   type WrittenCommitment,
 } from './commitments.js'
 // --- credential-resurrection guard ---
-export { AccountDeletedError, getLiveAccountId } from './credential-guard.js'
+export {
+  AccountDeletedError,
+  CredentialChangedError,
+  getLiveAccountId,
+  LoginDisabledError,
+} from './credential-guard.js'
 // --- full-account data export (GDPR portability) — appended block ---
 export {
   type ExportAccountRow,
@@ -218,6 +229,8 @@ export {
 } from './judgment-policy.js'
 // --- llm_usage cost tracking — RLS-scoped, withTenant() ---
 export { insertLlmUsage, type LlmUsageWrite } from './llm-usage.js'
+// --- direct sign-in switch for one account (issue #529) ---
+export { disableLogin, enableLogin } from './login-disabled.js'
 export {
   ActiveMemoryNotFoundError,
   type ArchiveOutcome,

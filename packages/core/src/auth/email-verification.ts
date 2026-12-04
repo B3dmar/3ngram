@@ -8,6 +8,7 @@ import {
   getUserByEmail,
   insertEmailVerificationToken,
   insertUnverifiedUserWithEmailVerificationToken,
+  LoginDisabledError,
   peekEmailVerificationToken,
   replaceEmailVerificationTokens,
   retryUnverifiedSignupWithEmailVerificationToken,
@@ -64,6 +65,13 @@ function mintEmailVerificationToken(
   }
 }
 
+/**
+ * Mint a verification link for an existing account and return its plaintext.
+ *
+ * @throws AccountDeletedError the account is missing or erased.
+ * @throws LoginDisabledError sign-in is disabled for the account (issue #529):
+ *   no link is issued while that flag is set.
+ */
 export async function requestEmailVerification(
   userId: string,
   clientProofHash: string,
@@ -97,6 +105,7 @@ async function replaceUnverifiedPasswordAndRequestVerification(
 
     const refreshed = await getUserByEmail(current.email)
     if (refreshed === undefined || refreshed.emailVerifiedAt !== null) return undefined
+    if (refreshed.loginDisabledAt !== null) return undefined
     current = refreshed
   }
 
@@ -120,7 +129,9 @@ export async function requestSignup(
   const credentials = userCredentialsSchema.parse({ email, password })
   const existing = await getUserByEmail(credentials.email)
   if (existing !== undefined) {
-    if (existing.emailVerifiedAt !== null) return undefined
+    // A disabled login (issue #529) is answered like a verified duplicate: its
+    // password is not replaced and no link is sent.
+    if (existing.emailVerifiedAt !== null || existing.loginDisabledAt !== null) return undefined
     const passwordHash = await hashPassword(credentials.password)
     return replaceUnverifiedPasswordAndRequestVerification(
       existing,
@@ -142,7 +153,7 @@ export async function requestSignup(
   } catch (error) {
     if (!(error instanceof DuplicateEmailError)) throw error
     const raced = await getUserByEmail(credentials.email)
-    if (raced?.emailVerifiedAt === null) {
+    if (raced?.emailVerifiedAt === null && raced.loginDisabledAt === null) {
       return replaceUnverifiedPasswordAndRequestVerification(
         raced,
         passwordHash,
@@ -175,6 +186,8 @@ export async function resendEmailVerification(
 ): Promise<string | undefined> {
   const user = await getUserByEmail(email)
   if (user === undefined || user.emailVerifiedAt !== null) return undefined
+  // A disabled login (issue #529) gets no new link.
+  if (user.loginDisabledAt !== null) return undefined
   const token = mintEmailVerificationToken(ttlMinutes, clientProofHash)
   const minted = await replaceEmailVerificationTokens(user.id, token.stored)
   return minted ? token.plaintext : undefined
@@ -206,5 +219,12 @@ export async function verifyEmail(
   // deferred path). Nothing logged here (hard rule 6).
   void provisionVerifiedAccount(userId, provisionOptions).catch(() => {})
 
-  return issueSession(userId, sessionTtlHours)
+  try {
+    return await issueSession(userId, sessionTtlHours)
+  } catch (error) {
+    // The link outlived a disable by a race (issue #529): no session, and the
+    // same answer as any link that cannot be used.
+    if (error instanceof LoginDisabledError) throw new InvalidEmailVerificationTokenError()
+    throw error
+  }
 }

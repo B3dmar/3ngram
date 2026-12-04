@@ -7,7 +7,7 @@
 // verified, and burn sibling verification links atomically.
 import { sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
-import { guardCredentialIssuance } from './credential-guard.js'
+import { guardCredentialIssuance, LoginDisabledError } from './credential-guard.js'
 import { emailVerificationTokens } from './schema/identity.js'
 
 export interface NewEmailVerificationToken {
@@ -25,6 +25,14 @@ export async function insertEmailVerificationToken(
     // tombstoned account. (A verification token only sets email_verified_at, not
     // a login credential, so this is defense-in-depth rather than a live vector.)
     await guardCredentialIssuance(tx, userId)
+    // No link for an account whose sign-in is disabled (issues #529, #580):
+    // verifying one mints a session. Read under the lifecycle lock the guard
+    // just took, which disableLogin holds, so this either committed before the
+    // disable (which then deletes the link) or is refused.
+    const disabled = await tx.execute(
+      sql`SELECT 1 FROM users WHERE id = ${userId} AND login_disabled_at IS NOT NULL`,
+    )
+    if (disabled.rows.length > 0) throw new LoginDisabledError()
     await tx.insert(emailVerificationTokens).values({ ...token, userId })
   })
 }

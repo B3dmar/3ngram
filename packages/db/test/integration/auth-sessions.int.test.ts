@@ -13,6 +13,7 @@ import {
 } from '../../src/auth-sessions.js'
 import { closeDb } from '../../src/client.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
+import { describeSessionResetRace } from './session-reset-race.js'
 
 const hash = (token: string) => createHash('sha256').update(token).digest('hex')
 
@@ -210,3 +211,7 @@ describe('rotatePasswordAndRevokeOthers (single-tx atomicity, #279 P2)', () => {
     expect(await countLiveResetTokens(userRace)).toBe(0)
   })
 })
+
+// Issue #575: a sign-in against a reset or a password change it raced. The
+// suite lives in its own module; it runs here so it shares this file's shard.
+describeSessionResetRace()

@@ -26,6 +26,7 @@ import {
   materializeClientMetadata,
   type OAuthClientRow,
   registerClient,
+  revokeActorGrantsOnAccount,
   revokeClientForUser,
   updateLastUsedAt,
 } from '@3ngram/db'
@@ -278,6 +279,12 @@ export interface AuthorizedClientView {
    */
   redirectHosts: string[]
   authorizedAt: Date
+  /**
+   * Logins other than the account itself that authorized a live grant for
+   * this client (issue #506). Empty for a client only the account authorized.
+   * Ids only: what a login is called is the deployment's data.
+   */
+  actorUserIds: string[]
 }
 
 /** Reduce a registered redirect_uri to its host; drop unparseable entries (defensive). */
@@ -300,6 +307,7 @@ function toAuthorizedClientView(client: AuthorizedClient): AuthorizedClientView 
     clientName: client.clientName,
     redirectHosts: redirectHosts(client.redirectUris),
     authorizedAt: client.authorizedAt,
+    actorUserIds: client.actorUserIds,
   }
 }
 
@@ -312,7 +320,9 @@ export async function listAuthorizedClients(userId: string): Promise<AuthorizedC
 /**
  * Revoke the caller's grant for one client: kills the caller's live tokens for
  * it (the client can no longer exchange/refresh for THIS user) without touching
- * the global client row or any other user's grant. Returns true when a live
+ * the global client row or any other user's grant. The caller's authorization
+ * codes for the client are deleted as well, so a code exchange that was under
+ * way gets no tokens after the disconnect (issue #573). Returns true when a live
  * grant was closed, false when none matched (unknown client, not-authorized, or
  * already revoked) so the route maps both to an idempotent outcome.
  */
@@ -330,4 +340,33 @@ export async function revokeAuthorizedClient(userId: string, clientId: string): 
  */
 export async function touchClientLastUsed(clientId: string): Promise<void> {
   await updateLastUsedAt(clientId)
+}
+
+/**
+ * End every grant `actorUserId` authorized for `accountId`, on every client,
+ * and leave the account's own grants and other logins' grants alone (issue
+ * #568). A deployment that supplies the act-as hook calls this when it stops
+ * granting that login the account: the hook is asked only at consent, so
+ * without this call the grant keeps refreshing.
+ *
+ * Contract for the caller:
+ * - Commit the withdrawal first, so the hook no longer returns the account,
+ *   THEN call this, never from inside the withdrawal's own transaction: until
+ *   that commits the hook still returns the account, and a consent in flight
+ *   (it re-asks the hook after it mints) would mint a code this call has
+ *   already missed. In the other order a fresh consent reopens the grant.
+ * - It authorizes nothing itself: the caller decides who may withdraw whom.
+ *   Both ids are uuids (anything else throws) and are compared lower-cased.
+ * - Make the call durable: retry it until it succeeds (an outbox, a job). A
+ *   call lost after the withdrawal committed leaves a grant that refreshes
+ *   indefinitely: nothing in the engine ends it on a withdrawal.
+ * - Idempotent. The result is true when an unrevoked token was revoked. Do not
+ *   branch on false: pending codes are deleted either way.
+ */
+export async function revokeActorGrant(accountId: string, actorUserId: string): Promise<boolean> {
+  const revoked = await revokeActorGrantsOnAccount(
+    accountId.toLowerCase(),
+    actorUserId.toLowerCase(),
+  )
+  return revoked > 0
 }

@@ -14,10 +14,15 @@ import { eraseAccountData } from '../../src/account-delete.js'
 import {
   listClientsAuthorizedByUser,
   registerClient,
+  revokeActorGrantsOnAccount,
   revokeClientForUser,
 } from '../../src/auth-oauth-clients.js'
-import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
-import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
+import { consumeOauthCode, deleteOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
+import {
+  insertOauthTokenPair,
+  type NewOauthToken,
+  rotateOauthRefreshToken,
+} from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
 import { closeDb, withTenant } from '../../src/client.js'
 import {
@@ -199,10 +204,10 @@ describe('auth-oauth consent (runtime role, real withTenant + RLS)', () => {
     expect(ids).toContain(liveClient)
   })
 
-  // BUG 2: revoke must also burn the caller's LIVE unused codes for the
-  // client, so a pending /authorize code cannot be exchanged post-revoke —
-  // while another user's code for the SAME client stays exchangeable.
-  it('burns the caller live code on revoke but leaves another user code exchangeable', async () => {
+  // BUG 2: revoke must also delete the caller's codes for the client, so a
+  // pending /authorize code cannot be exchanged post-revoke — while another
+  // user's code for the SAME client stays exchangeable.
+  it('deletes the caller live code on revoke but leaves another user code exchangeable', async () => {
     const client = await seedClient('code-burn-client')
     extraClientIds.push(client)
     await grant(userA, client)
@@ -217,6 +222,129 @@ describe('auth-oauth consent (runtime role, real withTenant + RLS)', () => {
     const bGrant = await consumeOauthCode(bCode)
     expect(bGrant?.userId).toBe(userB)
     expect(bGrant?.clientId).toBe(client)
+  })
+})
+
+// Issue #573: a disconnect also ends a grant that is between its code's
+// consume and its pair insert. The codes are deleted, and the pair insert
+// refuses when its code row is gone.
+describe('a disconnect against a code exchange in flight (issue #573)', () => {
+  afterEach(releaseHeld)
+  const pair = (clientId: string) =>
+    (['access', 'refresh'] as const).map((kind) => ({
+      tokenHash: `${kind}-${randomUUID()}`,
+      kind,
+      clientId,
+      scope: 'memory:read',
+      expiresAt: hour(),
+    })) as [NewOauthToken, NewOauthToken]
+  const exchange = (userId: string, clientId: string, codeHash: string) => {
+    const [access, refresh] = pair(clientId)
+    return insertOauthTokenPair(userId, access, refresh, undefined, codeHash)
+  }
+  const liveTokens = async (userId: string, clientId: string) =>
+    (
+      await ownerPool.query(
+        'SELECT 1 FROM oauth_tokens WHERE user_id = $1 AND client_id = $2 AND revoked_at IS NULL',
+        [userId, clientId],
+      )
+    ).rowCount
+  const codeOwners = async (clientId: string) =>
+    (
+      await ownerPool.query<{ user_id: string }>(
+        'SELECT user_id FROM oauth_codes WHERE client_id = $1 ORDER BY user_id',
+        [clientId],
+      )
+    ).rows.map((r) => r.user_id)
+
+  it('refuses the pair of a code consumed just before the disconnect', async () => {
+    const client = await seedClient('disconnect-consumed-client')
+    extraClientIds.push(client)
+    const code = await seedCode(userA, client)
+    expect((await consumeOauthCode(code))?.userId).toBe(userA)
+
+    // No live token yet, so nothing to count; the consumed code still goes.
+    expect(await revokeClientForUser(userA, client)).toBe(0)
+
+    expect(await exchange(userA, client, code)).toBeUndefined()
+    expect(await liveTokens(userA, client)).toBe(0)
+  })
+
+  it("deletes the account's codes for the client, used or not, and no one else's", async () => {
+    const client = await seedClient('disconnect-codes-client')
+    const otherClient = await seedClient('disconnect-other-client')
+    extraClientIds.push(client, otherClient)
+    const used = await seedCode(userA, client)
+    await consumeOauthCode(used)
+    await seedCode(userA, client)
+    // A code another login minted for A's account is A's row.
+    await seedCode(userA, client, userB)
+    // Not A's: B's own code, and one A minted for B's account.
+    await seedCode(userB, client)
+    await seedCode(userB, client, userA)
+    // A's code for another client.
+    const kept = await seedCode(userA, otherClient)
+
+    await revokeClientForUser(userA, client)
+
+    expect(await codeOwners(client)).toEqual([userB, userB])
+    expect((await consumeOauthCode(kept))?.clientId).toBe(otherClient)
+  })
+
+  it('waits for an exchange in flight, then revokes the pair it committed', async () => {
+    const client = await seedClient('disconnect-wait-client')
+    extraClientIds.push(client)
+    const code = await seedCode(userA, client)
+    await consumeOauthCode(code)
+    // Park the exchange at its read of the users row: by then it holds the
+    // account-lifecycle lock. FOR UPDATE stands in for nothing in production;
+    // it only stops the exchange's FOR SHARE.
+    const holder = holdOpen(userB, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${userA} FOR UPDATE`),
+    )
+    await holder.ready
+    const exchanging = track(exchange(userA, client, code))
+    const [exchangePid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    if (exchangePid === undefined) throw new Error('exchange did not park on the users row')
+
+    const disconnecting = track(revokeClientForUser(userA, client))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: exchangePid })
+    await assertPending(disconnecting, 'disconnect waits for the exchange to commit')
+
+    await holder.commit()
+    // The exchange was first: it gets its pair, and the disconnect revokes it.
+    expect(await exchanging).toEqual({ actorUserId: null })
+    expect(await disconnecting).toBe(2)
+    expect(await liveTokens(userA, client)).toBe(0)
+    expect(await codeOwners(client)).toEqual([])
+  })
+
+  it('makes an exchange wait for a disconnect in flight, then refuses its pair', async () => {
+    const client = await seedClient('disconnect-first-client')
+    extraClientIds.push(client)
+    await grant(userA, client)
+    const code = await seedCode(userA, client)
+    await consumeOauthCode(code)
+    // Park the disconnect on a live token row: it holds the lifecycle lock.
+    const holder = holdOpen(userA, (tx) =>
+      tx.execute(
+        sql`SELECT 1 FROM oauth_tokens WHERE user_id = ${userA} AND client_id = ${client} FOR UPDATE`,
+      ),
+    )
+    await holder.ready
+    const disconnecting = track(revokeClientForUser(userA, client))
+    const [disconnectPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    if (disconnectPid === undefined) throw new Error('disconnect did not park on the token row')
+
+    const exchanging = track(exchange(userA, client, code))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: disconnectPid })
+    await assertPending(exchanging, 'exchange waits for the disconnect to commit')
+
+    await holder.commit()
+    expect(await disconnecting).toBe(2)
+    // The disconnect deleted the consumed code, so there is no pair.
+    expect(await exchanging).toBeUndefined()
+    expect(await liveTokens(userA, client)).toBe(0)
   })
 })
 
@@ -394,20 +522,28 @@ describe('the acting login travels with the grant (issue #506)', () => {
     const client = await seedClient('disconnect-client')
     extraClientIds.push(client)
     await grant(owner, client)
-    await seedCode(owner, client) // a live, unused code the disconnect burns
+    await seedCode(owner, client) // a live, unused code
     // Park the erasure at its tombstone UPDATE: every statement before it has run.
     const holder = holdOpen(owner, (tx) =>
       tx.execute(sql`SELECT 1 FROM users WHERE id = ${owner} FOR SHARE`),
     )
     await holder.ready
     const erasing = track(withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())))
-    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
-    // Disconnect locks tokens, then codes. The parked erasure must hold neither
-    // yet, or it would deadlock with this once it resumes.
-    expect(await revokeClientForUser(owner, client)).toBe(2)
+    const [erasurePid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    if (erasurePid === undefined) throw new Error('erasure did not park on the users row')
+    // Disconnect takes the account-lifecycle lock first (issue #573), which
+    // the erasure holds: it queues behind the erasure before it touches a
+    // token or a code, so the two cannot deadlock over those rows.
+    const disconnecting = track(revokeClientForUser(owner, client))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: erasurePid })
+    await assertPending(disconnecting, 'disconnect waits for the erasure to commit')
     await holder.commit()
     expect((await erasing)?.alreadyErased).toBe(false)
+    // The erasure revoked the tokens and deleted the codes; nothing is left.
+    expect(await disconnecting).toBe(0)
     expect(await familyActors(owner, client, true)).toEqual([])
+    const codes = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE user_id = $1', [owner])
+    expect(codes.rowCount).toBe(0)
   })
 
   it('the revocation function refuses a live actor and another tenant', async () => {
@@ -507,5 +643,167 @@ describe('the acting login travels with the grant (issue #506)', () => {
     expect(await resetting).toBe(owner)
     expect(await disconnecting).toBe(0)
     expect(await familyActors(owner, client, true)).toEqual([])
+  })
+
+  it('orders a mint for an account against writes to its users row (issue #574)', async () => {
+    const client = await seedClient('subject-lock-client')
+    extraClientIds.push(client)
+    // Stands in for the subject's password reset, which writes this row first.
+    // FOR NO KEY UPDATE is the lock that UPDATE of password_hash takes: unlike
+    // FOR UPDATE it does not conflict with the insert's foreign-key KEY SHARE,
+    // so only the mint's own FOR SHARE makes it wait.
+    const holder = holdOpen(userB, (tx) =>
+      tx.execute(sql`SELECT 1 FROM users WHERE id = ${userB} FOR NO KEY UPDATE`),
+    )
+    await holder.ready
+    const minting = track(seedCode(userB, client, userA))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    await assertPending(minting, 'mint waits on the subject row')
+    await holder.commit()
+    expect((await consumeOauthCode(await minting))?.userId).toBe(userB)
+  })
+
+  it('locks code rows lowest id first in disconnect and erasure (#574)', async () => {
+    const owner = await seedUser(`oauth-codes-${randomUUID()}@test.local`)
+    const client = await seedClient('code-order-client')
+    extraClientIds.push(client)
+    /**
+     * Arrange the table so a scan meets another of the owner's codes before
+     * the one with the lowest id, which is what tells id order from scan
+     * order. Where a row lands is the storage layer's choice, so rewrite the
+     * lowest row or add a code until the layout is the one wanted.
+     */
+    const lowestNotFirst = async (): Promise<{ lowest: string; first: string }> => {
+      for (let attempt = 0; attempt < 40; attempt++) {
+        const { rows } = await ownerPool.query<{ id: string; first: boolean }>(
+          `SELECT id, ctid = min(ctid) OVER () AS first
+             FROM oauth_codes WHERE user_id = $1 ORDER BY id`,
+          [owner],
+        )
+        const lowest = rows[0]?.id
+        const first = rows.find((row) => row.first)?.id
+        if (lowest !== undefined && first !== undefined && first !== lowest) {
+          return { lowest, first }
+        }
+        if (lowest !== undefined && attempt % 2 === 0) {
+          await ownerPool.query('UPDATE oauth_codes SET scope = scope WHERE id = $1', [lowest])
+        } else {
+          await seedCode(owner, client)
+        }
+      }
+      throw new Error('could not place another code before the lowest id')
+    }
+    /** While the lowest id is held, the writer must hold no other code row. */
+    const waitsHoldingNothing = async (write: () => Promise<unknown>) => {
+      const { lowest, first } = await lowestNotFirst()
+      const holder = holdOpen(owner, (tx) =>
+        tx.execute(sql`SELECT 1 FROM oauth_codes WHERE id = ${lowest} FOR UPDATE`),
+      )
+      await holder.ready
+      const writing = track(write())
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+      // Scan order would have locked this row before parking on the lowest id.
+      await ownerPool.query('SELECT 1 FROM oauth_codes WHERE id = $1 FOR UPDATE NOWAIT', [first])
+      await holder.commit()
+      return writing
+    }
+    expect(await waitsHoldingNothing(() => revokeClientForUser(owner, client))).toBe(0)
+    await waitsHoldingNothing(() =>
+      withTenant(owner, (tx) => eraseAccountData(tx, owner, new Date())),
+    )
+    const left = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE user_id = $1', [owner])
+    expect(left.rowCount).toBe(0)
+  })
+
+  it("ends one login's grants on an account and nothing else (issue #568)", async () => {
+    const other = await seedUser(`oauth-actor-${randomUUID()}@test.local`)
+    const { client, code } = await actedCode('withdrawn-client', userA)
+    const refresh = token('refresh', client)
+    await insertOauthTokenPair(userB, token('access', client), refresh, undefined, code)
+    await grant(userB, client) // the account's own grant
+    const theirs = await seedCode(userB, client, other)
+    await consumeOauthCode(theirs)
+    await insertOauthTokenPair(userB, token('access', client), undefined, undefined, theirs)
+    const pending = await seedCode(userB, client, userA)
+    const consumed = await seedCode(userB, client, userA)
+    await consumeOauthCode(consumed)
+    const ownBefore = await familyActors(userA, aOnlyClientId, true)
+    expect(ownBefore.length).toBeGreaterThan(0)
+    const listed = async () =>
+      (await listClientsAuthorizedByUser(userB)).find((c) => c.clientId === client)?.actorUserIds
+    expect(await listed()).toEqual([userA, other].sort())
+
+    // This client's pair, plus what earlier tests left for the same login on B.
+    expect(await revokeActorGrantsOnAccount(userB, userA)).toBeGreaterThanOrEqual(2)
+
+    expect(new Set(await familyActors(userB, client, true))).toEqual(new Set([null, other]))
+    expect(await listed()).toEqual([other])
+    // The login's grants on its own account are not the account's to end.
+    expect(await familyActors(userA, aOnlyClientId, true)).toEqual(ownBefore)
+    // Neither a pending nor an already-consumed code of that login mints now.
+    expect(await consumeOauthCode(pending)).toBeUndefined()
+    expect(
+      await insertOauthTokenPair(userB, token('access', client), undefined, undefined, consumed),
+    ).toBeUndefined()
+    expect(
+      await rotateOauthRefreshToken(
+        userB,
+        refresh.tokenHash,
+        token('access', client),
+        token('refresh', client),
+      ),
+    ).toBeUndefined()
+    expect(await revokeActorGrantsOnAccount(userB, userA)).toBe(0)
+  })
+
+  it('revokes a pair whose exchange was in flight when the grant was withdrawn', async () => {
+    const { client, code } = await actedCode('withdrawn-in-flight-client', userA)
+    // Park the exchange at its insert: it holds the account-lifecycle lock.
+    const holder = holdOpen(userB, (tx) =>
+      tx.execute(sql`SELECT 1 FROM oauth_clients WHERE client_id = ${client} FOR UPDATE`),
+    )
+    await holder.ready
+    const exchanging = track(exchange(client, code))
+    const [exchangePid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    const revoking = track(revokeActorGrantsOnAccount(userB, userA))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: exchangePid })
+    await assertPending(revoking, 'revoke waits for the exchange to commit')
+    await holder.commit()
+    expect(await exchanging).toEqual({ actorUserId: userA })
+    expect(await revoking).toBe(2)
+    expect(await familyActors(userB, client, true)).toEqual([])
+  })
+
+  it('deletes one code by hash and leaves the rest of the grant (issue #568)', async () => {
+    const { client, code } = await actedCode('narrow-delete-client', userA)
+    const refresh = token('refresh', client)
+    await insertOauthTokenPair(userB, token('access', client), refresh, undefined, code)
+    const kept = await seedCode(userB, client, userA)
+    const dropped = await seedCode(userB, client, userA)
+
+    // Another account cannot delete it: the row is not its own.
+    await deleteOauthCode(userA, dropped)
+    const still = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE code_hash = $1', [dropped])
+    expect(still.rowCount).toBe(1)
+    await deleteOauthCode(userB, dropped)
+    await deleteOauthCode(userB, dropped) // already gone: no error
+
+    expect(await consumeOauthCode(dropped)).toBeUndefined()
+    expect(await familyActors(userB, client, true)).toEqual([userA, userA])
+    expect((await consumeOauthCode(kept))?.userId).toBe(userB)
+  })
+
+  it('mints no code for an account that is not live, whoever approves (issue #568)', async () => {
+    const client = await seedClient('dead-target-client')
+    extraClientIds.push(client)
+    const erased = await seedUser(`oauth-erased-${randomUUID()}@test.local`)
+    await withTenant(erased, (tx) => eraseAccountData(tx, erased, new Date()))
+    const missing = randomUUID()
+    for (const target of [erased, missing]) {
+      await expect(seedCode(target, client, userA)).rejects.toThrow('account_deleted')
+      await expect(seedCode(target, client)).rejects.toThrow('account_deleted')
+    }
+    const rows = await ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1', [client])
+    expect(rows.rowCount).toBe(0)
   })
 })
