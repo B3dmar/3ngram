@@ -82,17 +82,20 @@ const ARCHIVE = 'No longer true, or no longer useful as a standing memory.'
 // A later date is not evidence of replacement (issue #598). Measured on the
 // calibration fixture with jev-1.14.0: under the earlier wording ("states the
 // same thing more currently") the judge answered supersede on all 40 pairs,
-// the 15 conflicts included, at a mean probability of 0.94. A supersede needs
-// the newer memory to show the change; two memories that only differ are a
-// conflict, whichever was recorded last.
+// with a mean supersede probability of 0.94 on the 15 labelled conflict. A
+// supersede needs the newer memory to show the change AND to say what holds
+// instead; one that only adds to or narrows the older one leaves both standing.
+// Two memories that contradict without either showing a change are a conflict,
+// whichever was recorded last.
 const LATER_IS_NOT_ENOUGH = 'Being recorded later is not enough.'
 const REPLACES_OLDER = [
-  'The newer one is about the same thing and itself shows what changed (an update, a move, a',
-  `decision or a new arrangement), so it replaces the older one. ${LATER_IS_NOT_ENOUGH}`,
+  'The newer one is about the same thing, itself shows what changed (an update, a move, a',
+  'decision or a new arrangement) and says what now holds instead of the older one. One that',
+  `only adds to or narrows the older one does not replace it. ${LATER_IS_NOT_ENOUGH}`,
 ].join(' ')
 const CONFLICT = [
-  'They state different things about the same subject, and neither shows that the other was',
-  'changed or withdrawn. Which one was recorded later does not settle it: a person must choose.',
+  'They contradict each other: both cannot hold. Neither shows that the other was changed or',
+  'withdrawn, and which one was recorded later does not settle it: a person must choose.',
 ].join(' ')
 
 /**
@@ -174,7 +177,7 @@ function choices(item: ForgettingItem): Map<string, ChoiceMeaning> {
       relatedMemoryId: neighbour.id,
       criterion: blocker
         ? `Newer memory ${ref} contradicts it, and a person must choose.`
-        : `Newer memory ${ref} is about the same thing and itself shows what changed, so it replaces this one. ${LATER_IS_NOT_ENOUGH}`,
+        : `Newer memory ${ref} is about the same thing, itself shows what changed and says what now holds instead of this one. One that only adds to or narrows it does not replace it. ${LATER_IS_NOT_ENOUGH}`,
     })
   }
   return table

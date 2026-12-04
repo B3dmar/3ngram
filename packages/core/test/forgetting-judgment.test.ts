@@ -186,7 +186,10 @@ describe('renderForgettingRequest', () => {
     for (const text of [criteria('p0').supersede_older, criteria('s0')['supersede_by:s0n0']]) {
       expect(text).toMatch(/shows what changed/)
       expect(text).toMatch(/Being recorded later is not enough\./)
+      expect(text).toMatch(/only adds to or narrows/)
+      expect(text).not.toMatch(/more currently/)
     }
+    expect(criteria('p0').conflict).toMatch(/^They contradict each other/)
     expect(criteria('p0').conflict).toMatch(/recorded later does not settle it/)
   })
 })

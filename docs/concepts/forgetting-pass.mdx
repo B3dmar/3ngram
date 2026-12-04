@@ -116,8 +116,8 @@ Each item gets one `choice` question, so Jev returns a confidence and a full pro
 
 | Item | Choice keys | Meaning |
 |---|---|---|
-| single | `keep`, `archive`, `supersede_by:s0n0` …; a blocker gets `keep` and `conflict_with:s0n0` … | archive means no longer true or no longer useful as a standing memory. supersede means a listed newer memory is about the same thing and itself shows what changed; being recorded later is not enough. conflict means a listed newer memory contradicts it |
-| pair | `keep_both`, `archive_older`, `supersede_older`, `conflict` | supersede means the newer one itself shows what changed. conflict means the two differ and neither shows the other was changed or withdrawn: a later date does not settle it, and a human must choose |
+| single | `keep`, `archive`, `supersede_by:s0n0` …; a blocker gets `keep` and `conflict_with:s0n0` … | archive means no longer true or no longer useful as a standing memory. supersede means a listed newer memory is about the same thing, itself shows what changed and says what now holds instead; one that only adds to or narrows it does not replace it, and being recorded later is not enough. conflict means a listed newer memory contradicts it |
+| pair | `keep_both`, `archive_older`, `supersede_older`, `conflict` | supersede means the newer one itself shows what changed and says what now holds instead. conflict means the two contradict and neither shows the other was changed or withdrawn: a later date does not settle it, and a human must choose |
 
 The answer maps to a typed verdict:
 - `keep`, `keep_both`: **keep**.
@@ -206,7 +206,7 @@ The recurring-episodic slice must stay at **zero false collapses**. The fixture-
 - Thresholds are selected on the calibration fixture's dev split by a pre-registered rule. For each action it takes the lowest swept threshold (0.50 to 0.95 in steps of 0.05) whose precision reaches 0.97 for archive and supersede, or 0.80 for conflict, over at least 10 proposals. When no threshold qualifies, that action proposes nothing. The 0.97 is a deliberate margin over the 0.95 bar: a wrong archive costs more than a missed one, and selecting at the bar leaves no held-out margin.
 - The private set is then scored with those thresholds frozen. No personal item feeds the selection, so a personal item's fixed split label is only a record. A frozen run reports no sweep, and it reports the bar's inputs over all items together beside the per-split breakdown, with a met or not-met verdict per condition. The overall verdict requires the caller's `--personal-evidence` assertion; otherwise it is not evaluated (`null` in the JSON report). The assertion does not prove origin, and synthetic data must never be asserted as personal evidence. The verdict is report-only. The harness refuses a thresholds file that does not match what selection writes for the pinned fixture. That is a guard against applying the wrong file by accident, not proof of where a file came from.
 - Recorded Jev responses become fixtures for deterministic CI, as `jev-recorded.test.ts` does.
-- A live re-measurement runs whenever `JEV_MODEL` changes. Thresholds belong to the model that selected them, and the harness refuses a frozen run on another model.
+- A live re-measurement runs whenever `JEV_MODEL` changes. Thresholds belong to the model that selected them, and the harness refuses a frozen run on another model. They belong to the criteria wording too, but the harness does not check that: after a wording change, select again by hand (#600).
 
 **Bars.** The pass stays report-only, like the `revise#disposition` slice, until both hold over every personal item, whatever its fixed split label, scored with thresholds frozen from the synthetic dev split. Synthetic results, the calibration fixture's included, never count toward a bar:
 - archive precision of at least 0.95 with at least 40 proposals;
