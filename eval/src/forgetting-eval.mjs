@@ -43,6 +43,8 @@ import {
   labelsSha256,
   loadFrozenThresholds,
   proposedUnder,
+  SELECTION_EXCLUDED_SLICES,
+  selectionLabels,
   THRESHOLD_GRID,
   writeSelection,
 } from './forgetting-thresholds.mjs'
@@ -262,15 +264,18 @@ export function scoreLabels(verdicts, labels, types, isProposedBy = isProposed) 
  * Precision and proposal count per action at thresholds 0.50..0.95, over the
  * labelled verdicts of ONE split. The caller passes the dev split: thresholds
  * are chosen on dev and precision is reported on heldout (the #166 protocol).
+ * Slices production never sends are left out (the 2026-12-05 amendment), and
+ * the result says which, so a selection file records what its sweep really read.
  */
 export function thresholdSweep(verdicts, labels, split) {
-  const labelled = verdicts.filter((v) => Object.hasOwn(labels, v.memoryId))
-  const sweep = { split }
+  const read = selectionLabels(labels)
+  const labelled = verdicts.filter((v) => Object.hasOwn(read, v.memoryId))
+  const sweep = { split, excludedSlices: [...SELECTION_EXCLUDED_SLICES] }
   for (const action of PROPOSAL_ACTIONS) {
     sweep[action] = []
     for (const threshold of THRESHOLD_GRID) {
       const at = labelled.filter((v) => v.action === action && v.probability >= threshold)
-      sweep[action].push({ threshold, ...precision(at, labels) })
+      sweep[action].push({ threshold, ...precision(at, read) })
     }
   }
   return sweep
@@ -453,6 +458,9 @@ export function formatReport(m) {
   lines.push(
     '',
     `threshold sweep on the ${m.thresholds.split} split (${use}; precision, correct/proposals):`,
+  )
+  lines.push(
+    `  left out of the sweep: ${m.thresholds.excludedSlices.join(', ')} (production never sends these rows)`,
   )
   lines.push(`  ${col('t', 6)}${col('archive', 16)}${col('supersede', 16)}conflict`)
   for (const [i, row] of m.thresholds.archive.entries()) {
