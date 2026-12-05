@@ -49,7 +49,8 @@ a bare `createFakeGateway()` and read `calls.decide[*].request.questions`. The h
 the answers' refs do not match the refs the pass asked, since the fake would otherwise answer a
 missing ref with keep at p=0.05 and ignore an extra one.
 
-The threshold sweep is computed on the `dev` split only, and precision is reported per split. Judge
+The threshold sweep is computed on the `dev` split only, without the slice the 2026-12-05
+amendment below leaves out, and precision is reported per split. Judge
 thresholds are selected only on the calibration fixture below; on any other file the sweep is a
 diagnostic, never a selection.
 
@@ -62,14 +63,18 @@ whatever its fixed split label (the private set's two `dev`-labelled items inclu
 thresholds frozen from this fixture's dev split. Synthetic results, this fixture's included, never
 count toward it, and nothing here enables the pass.
 
-**Amended by the owner decision of 2026-12-05, after the first live calibration run (#598).** The
-selection sweep leaves out the `recurring-episodic` slice (`SELECTION_EXCLUDED_SLICES`), because
-production never sends those rows to the pass: `event` and `note` rows enter neither stale singles
-nor conflict pairing. In that run (`jev-1.14.0`) every wrong archive at the 0.50 cut-off was a
-recurring-episodic row, so the rule failed archive on rows the shipped pass cannot reach. This is a
-change made after seeing results, and is recorded as one. What it does not change: the slice still
-counts as collapses in every report, and the bar's zero-collapse condition on the private set
-stands. A thresholds file selected before the amendment (version 1) is refused.
+**Amended by the owner decision of 2026-12-05, after two live calibration runs (#598).** The
+selection sweep leaves out the `recurring-episodic` slice (`SELECTION_EXCLUDED_SLICES`), for all
+three actions, because production never sends those rows to the pass: `event` and `note` rows enter
+neither stale singles nor conflict pairing. Selection therefore reads 160 of the 190 labels. That
+reach is the reason. What prompted it is narrower and is one run's figure. Both runs used
+`jev-1.14.0` on 2026-12-04, and the rule selected nothing in either. The first reported archive at
+39 of 46 at the 0.50 cut-off and kept no per-item verdicts, so its wrong archives are not
+attributed. The second kept them, privately and outside this repository: archive 39 of 43 at 0.50,
+with all four wrong archives on recurring-episodic rows. This is a change made after seeing
+results, and is recorded as one. What it does not change: the slice still counts as collapses in
+every report, and the bar's zero-collapse condition on the private set stands. A thresholds file
+selected before the amendment (version 1) is refused.
 
 Same schema, wholly invented: a fictional software studio (projects wren, heron, sorrel, larkspur,
 kestrel, studio-ops) and its lead's fictional personal life, written without reference to any
@@ -134,7 +139,9 @@ the bar leaves no held-out margin.
 
 Step 2 refuses a thresholds file that does not match what step 1 writes for the pinned fixture:
 
+- the file version (2 since the amendment);
 - the fixture hash and the label checksum;
+- the excluded slices;
 - the rule;
 - a threshold that is null or on the swept grid;
 - the run's model.

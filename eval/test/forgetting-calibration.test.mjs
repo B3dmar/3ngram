@@ -15,6 +15,7 @@ import {
   formatReport,
   loadGolden,
   runForgettingEval,
+  scoreLabels,
   thresholdSweep,
 } from '../src/forgetting-eval.mjs'
 import {
@@ -414,16 +415,32 @@ test('the selection sweep leaves out slices production never sends (amendment 20
     { memoryId: 'a', action: 'archive', probability: 0.9 },
     { memoryId: 'e', action: 'archive', probability: 0.9 },
   ]
-  const swept = thresholdSweep(verdicts, selectionLabels(labels), 'dev').archive[0]
-  assert.deepEqual([swept.proposed, swept.correct], [1, 1])
-  // but it is still counted as a collapse where the bar reads it.
+  const sweep = thresholdSweep(verdicts, labels, 'dev')
+  assert.deepEqual([sweep.archive[0].proposed, sweep.archive[0].correct], [1, 1])
+  assert.deepEqual(sweep.excludedSlices, ['recurring-episodic'])
+  // but it is still one collapse where the reports and the bar read it.
+  const types = new Map([
+    ['a', 'fact'],
+    ['e', 'event'],
+  ])
+  const scored = scoreLabels(verdicts, labels, types)
+  assert.deepEqual(scored.falseCollapses.memoryIds, ['e'])
+  assert.deepEqual([scored.precision.archive.proposed, scored.precision.archive.correct], [2, 1])
+  // Through the harness: the fake's three episodic supersedes at 0.50 leave the sweep (21/29
+  // with them), and the selection file records what the sweep left out.
   const dir = tmp()
+  const selectPath = join(dir, 'thresholds.json')
   const calibration = await runForgettingEval({
     goldenPath: CALIBRATION_GOLDEN,
     answersPath: CALIBRATION_FAKE_ANSWERS,
     outPath: join(dir, 'calibration.json'),
+    selectPath,
   })
-  assert.equal(calibration.golden.bySlice['recurring-episodic'], 30)
-  assert.equal(typeof calibration.splits.all.falseCollapses.count, 'number')
+  const at50 = calibration.thresholds.supersede[0]
+  assert.deepEqual([at50.threshold, at50.correct, at50.proposed], [0.5, 21, 26])
+  assert.deepEqual(calibration.thresholds.excludedSlices, ['recurring-episodic'])
+  const file = JSON.parse(readFileSync(selectPath, 'utf8'))
+  assert.deepEqual([file.version, file.source.excludedSlices], [2, ['recurring-episodic']])
+  assert.equal(calibration.splits.all.falseCollapses.recurringEpisodic, 30)
   assert.match(formatReport(calibration), /left out of the sweep: recurring-episodic/)
 })
