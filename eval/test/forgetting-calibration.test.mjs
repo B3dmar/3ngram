@@ -15,6 +15,7 @@ import {
   formatReport,
   loadGolden,
   runForgettingEval,
+  thresholdSweep,
 } from '../src/forgetting-eval.mjs'
 import {
   barEvidence,
@@ -25,7 +26,10 @@ import {
   fileSha256,
   labelsSha256,
   loadFrozenThresholds,
+  SELECTION_EXCLUDED_SLICES,
   SELECTION_RULE,
+  SELECTION_VERSION,
+  selectionLabels,
   selectThresholds,
 } from '../src/forgetting-thresholds.mjs'
 
@@ -312,9 +316,13 @@ test('the protocol refuses a selection off the fixture and foreign thresholds', 
     return path
   }
   const good = {
-    version: 1,
+    version: SELECTION_VERSION,
     rule: SELECTION_RULE,
-    source: { sha256: CALIBRATION_SHA256, labelsSha256: CALIBRATION_LABELS_SHA256 },
+    source: {
+      sha256: CALIBRATION_SHA256,
+      labelsSha256: CALIBRATION_LABELS_SHA256,
+      excludedSlices: [...SELECTION_EXCLUDED_SLICES],
+    },
     model: 'jev-x',
     thresholds: { archive: 0.9, supersede: 0.9, conflict: null },
   }
@@ -322,6 +330,9 @@ test('the protocol refuses a selection off the fixture and foreign thresholds', 
     [{ source: { ...good.source, sha256: 'f'.repeat(64) } }, /not selected on the pinned/],
     [{ source: { ...good.source, labelsSha256: 'f'.repeat(64) } }, /pinned label checksum/],
     [{ rule: { ...SELECTION_RULE, archive: { minPrecision: 0.9, minProposals: 10 } } }, /rule/],
+    // A file from before the 2026-12-05 amendment was selected over the excluded slices too.
+    [{ version: 1 }, /version must be 2/],
+    [{ source: { ...good.source, excludedSlices: [] } }, /excludedSlices/],
     [{ thresholds: { ...good.thresholds, archive: 0.83 } }, /archive must be null or a swept/],
     [{ thresholds: { ...good.thresholds, conflict: 2 } }, /conflict must be null or a swept/],
   ]
@@ -389,4 +400,30 @@ test('selection takes the lowest qualifying threshold, and none when none qualif
     [SELECTION_RULE.conflict.minPrecision, SELECTION_RULE.conflict.minProposals],
     [0.8, 10],
   )
+})
+
+test('the selection sweep leaves out slices production never sends (amendment 2026-12-05)', async () => {
+  assert.deepEqual([...SELECTION_EXCLUDED_SLICES], ['recurring-episodic'])
+  const labels = {
+    a: { slice: 'stale-archive', expected: 'archive', split: 'dev' },
+    e: { slice: 'recurring-episodic', expected: 'keep', split: 'dev' },
+  }
+  assert.deepEqual(Object.keys(selectionLabels(labels)), ['a'])
+  // An archive on an episodic row no longer lowers the swept archive precision,
+  const verdicts = [
+    { memoryId: 'a', action: 'archive', probability: 0.9 },
+    { memoryId: 'e', action: 'archive', probability: 0.9 },
+  ]
+  const swept = thresholdSweep(verdicts, selectionLabels(labels), 'dev').archive[0]
+  assert.deepEqual([swept.proposed, swept.correct], [1, 1])
+  // but it is still counted as a collapse where the bar reads it.
+  const dir = tmp()
+  const calibration = await runForgettingEval({
+    goldenPath: CALIBRATION_GOLDEN,
+    answersPath: CALIBRATION_FAKE_ANSWERS,
+    outPath: join(dir, 'calibration.json'),
+  })
+  assert.equal(calibration.golden.bySlice['recurring-episodic'], 30)
+  assert.equal(typeof calibration.splits.all.falseCollapses.count, 'number')
+  assert.match(formatReport(calibration), /left out of the sweep: recurring-episodic/)
 })

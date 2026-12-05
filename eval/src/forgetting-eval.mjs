@@ -43,6 +43,8 @@ import {
   labelsSha256,
   loadFrozenThresholds,
   proposedUnder,
+  SELECTION_EXCLUDED_SLICES,
+  selectionLabels,
   THRESHOLD_GRID,
   writeSelection,
 } from './forgetting-thresholds.mjs'
@@ -382,7 +384,7 @@ export async function runForgettingEval(options = {}) {
     // Frozen scoring carries no sweep, so nothing in it can feed a new selection.
     thresholds: frozen
       ? { frozen: frozen.thresholds, model: frozen.model, source: frozen.source }
-      : thresholdSweep(staged, pickSplit(golden.labels, 'dev'), 'dev'),
+      : thresholdSweep(staged, selectionLabels(pickSplit(golden.labels, 'dev')), 'dev'),
   }
   // The bar reads every personal item, whatever its fixed split label (owner decision 2026-11-03).
   if (frozen && !calibration) {
@@ -453,6 +455,9 @@ export function formatReport(m) {
   lines.push(
     '',
     `threshold sweep on the ${m.thresholds.split} split (${use}; precision, correct/proposals):`,
+  )
+  lines.push(
+    `  left out of the sweep: ${SELECTION_EXCLUDED_SLICES.join(', ')} (production never sends these rows)`,
   )
   lines.push(`  ${col('t', 6)}${col('archive', 16)}${col('supersede', 16)}conflict`)
   for (const [i, row] of m.thresholds.archive.entries()) {
