@@ -22,6 +22,12 @@ overrides:
   # CVE-2026-111181 (<2.4.0, DoS via an unhandled decompression stream error). Transitive
   # under express 5.3.0 (^2.3.0); the v1.9.0 release image scan blocked on it.
   body-parser@<2.4.0: ^2.4.0
+  # GHSA-ghv9-86vm-4v8m (CVE-2026-137199, critical, >=7.0.0 <7.1.0): command injection on
+  # Windows when spawning batch files. GHSA-m6qr-m48x-3xhh (CVE-2026-137198, >=7.0.4 <7.1.0):
+  # argument injection on Windows via backslashes before a quote. Dev only: transitive under
+  # @modelcontextprotocol/client (^7.0.5), a @3ngram/server devDependency; nothing direct
+  # reaches it. Added 2026-12-07 (7.1.0 published 2026-11-28; Dependabot #95, #96).
+  cross-spawn@>=7.0.0 <7.1.0: ^7.1.0
   esbuild@<0.25.0: ">=0.25.0"
   esbuild@>=0.27.3 <0.28.1: ^0.28.1
   # GHSA-gqvv-2mrq-wpjv, GHSA-g6gw-c38x-mqfc, GHSA-crvj-82cr-hjcx (<4.13.5) and
