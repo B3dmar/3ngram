@@ -322,6 +322,15 @@ test('tool-selection-model defaults max_completion_tokens to 1024 and validates 
   assert.deepEqual(seenTokens, [1024, 2048, 1024])
 })
 
+function readOptionalFile(path) {
+  try {
+    return readFileSync(path)
+  } catch (err) {
+    if (err?.code === 'ENOENT') return undefined
+    throw err
+  }
+}
+
 test('longmemeval.mjs composes --download [--sample ...] with --judge cleanly', () => {
   const official = JSON.stringify([
     {
@@ -348,7 +357,7 @@ test('longmemeval.mjs composes --download [--sample ...] with --judge cleanly', 
   ])
   const sha256 = createHash('sha256').update(official).digest('hex')
   const cachedOracle = join(CACHE_DIR, LONGMEMEVAL_ORACLE.filename)
-  const previous = existsSync(cachedOracle) ? readFileSync(cachedOracle) : undefined
+  const previous = readOptionalFile(cachedOracle)
   const dir = mkdtempSync(join(tmpdir(), '3ngram-dl-judge-'))
   try {
     mkdirSync(CACHE_DIR, { recursive: true })
