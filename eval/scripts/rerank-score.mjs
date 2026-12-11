@@ -11,7 +11,8 @@
 //
 // Usage:
 //   node eval/scripts/rerank-score.mjs --export <export.jsonl> \
-//     --reranked <reranked.jsonl> [--k 5] [--protocol answer-ids|upstream|paper] [--json]
+//     --reranked <reranked.jsonl> [--k 5] [--protocol answer-ids|upstream|paper] \
+//     [--blend-alphas 0,0.2,0.4,0.5,0.6,0.8,1.0] [--json]
 import { existsSync, readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { ContentFreeError } from '../src/content-free-error.mjs'
@@ -105,6 +106,79 @@ function assertCandidatePermutation(qid, ranked, candidates) {
   }
 }
 
+/** Min-max normalize finite scores into [0, 1]; constant/zero-range arrays normalize to 0. */
+export function minMaxNormalize(scores) {
+  if (scores.length === 0) return []
+  let min = scores[0]
+  let max = scores[0]
+  for (let i = 1; i < scores.length; i++) {
+    if (scores[i] < min) min = scores[i]
+    if (scores[i] > max) max = scores[i]
+  }
+  const range = max - min
+  if (range === 0) return scores.map(() => 0)
+  return scores.map((s) => (s - min) / range)
+}
+
+/** Compute min-max normalized linear blend: `alpha * norm(firstStage) + (1 - alpha) * norm(rerank)`. */
+export function blendScores(firstStageScores, rerankScores, alpha) {
+  if (firstStageScores.length !== rerankScores.length) {
+    throw new ContentFreeError(
+      `blend score length mismatch (${firstStageScores.length} vs ${rerankScores.length})`,
+    )
+  }
+  const normFirst = minMaxNormalize(firstStageScores)
+  const normRerank = minMaxNormalize(rerankScores)
+  return normFirst.map((f, i) => alpha * f + (1 - alpha) * normRerank[i])
+}
+
+/** Parse and validate `--blend-alphas <csv>` into finite numbers in [0, 1]. */
+export function parseBlendAlphas(raw) {
+  if (typeof raw !== 'string' || raw.trim() === '') {
+    throw new ContentFreeError(
+      '--blend-alphas requires a comma-separated list of numbers in [0, 1]',
+    )
+  }
+  const seen = new Set()
+  const alphas = []
+  for (const token of raw.split(',')) {
+    const trimmed = token.trim()
+    if (trimmed === '') {
+      throw new ContentFreeError('--blend-alphas contains an empty entry')
+    }
+    const value = Number(trimmed)
+    if (!Number.isFinite(value) || value < 0 || value > 1) {
+      throw new ContentFreeError('--blend-alphas values must be finite numbers in [0, 1]')
+    }
+    if (!seen.has(value)) {
+      seen.add(value)
+      alphas.push(value)
+    }
+  }
+  return alphas
+}
+
+function validateScoreArray(qid, field, scores, expectedLength) {
+  if (!Array.isArray(scores)) {
+    throw new ContentFreeError(`${qid}: blending requires numeric ${field}`)
+  }
+  if (scores.length !== expectedLength) {
+    throw new ContentFreeError(
+      `${qid}: ${field} length (${scores.length}) does not match candidate_session_ids (${expectedLength})`,
+    )
+  }
+  if (!scores.every((s) => typeof s === 'number' && Number.isFinite(s))) {
+    throw new ContentFreeError(`${qid}: ${field} must contain only finite numbers`)
+  }
+}
+
+function rankByScores(candidates, scores) {
+  return candidates
+    .map((_, i) => i)
+    .sort((a, b) => scores[b] - scores[a] || a - b)
+    .map((i) => candidates[i])
+}
+
 /** Resolve one question's reranked session order from `ranked_session_ids` or parallel `scores`. */
 export function resolveRerankedIds(exportRow, rerankRow) {
   const qid = exportRow.question_id
@@ -114,18 +188,8 @@ export function resolveRerankedIds(exportRow, rerankRow) {
     return rerankRow.ranked_session_ids
   }
   if (Array.isArray(rerankRow.scores)) {
-    if (rerankRow.scores.length !== candidates.length) {
-      throw new ContentFreeError(
-        `${qid}: scores length (${rerankRow.scores.length}) does not match candidate_session_ids (${candidates.length})`,
-      )
-    }
-    if (!rerankRow.scores.every((s) => typeof s === 'number' && Number.isFinite(s))) {
-      throw new ContentFreeError(`${qid}: scores must contain only finite numbers`)
-    }
-    return candidates
-      .map((_, i) => i)
-      .sort((a, b) => rerankRow.scores[b] - rerankRow.scores[a] || a - b)
-      .map((i) => candidates[i])
+    validateScoreArray(qid, 'scores', rerankRow.scores, candidates.length)
+    return rankByScores(candidates, rerankRow.scores)
   }
   throw new ContentFreeError(`${qid}: reranked row must include ranked_session_ids or scores`)
 }
@@ -184,6 +248,21 @@ function scoreOrder(rankedIds, goldIds, corpusIds, k) {
   return { hit, rr, extra: upstreamMetrics(rankedIds, goldIds, corpusIds) }
 }
 
+function accumulateBlends(state, row, rerankRow, corpusIds, ability, k) {
+  if (state.blends.length === 0) return
+  const baselineIds = row.candidate_session_ids
+  validateScoreArray(row.question_id, 'candidate_scores', row.candidate_scores, baselineIds.length)
+  validateScoreArray(row.question_id, 'scores', rerankRow.scores, baselineIds.length)
+  for (const bState of state.blends) {
+    const blended = blendScores(row.candidate_scores, rerankRow.scores, bState.alpha)
+    const blendedIds = rankByScores(baselineIds, blended)
+    const blendedScore = scoreOrder(blendedIds, row.gold_session_ids, corpusIds, k)
+    tally(bState.total, blendedScore)
+    bState.byAbility[ability] ??= newTally()
+    tally(bState.byAbility[ability], blendedScore)
+  }
+}
+
 function accumulateRow(state, row, rerankRow, k) {
   const baselineIds = row.candidate_session_ids
   const rerankedIds = resolveRerankedIds(row, rerankRow)
@@ -197,6 +276,23 @@ function accumulateRow(state, row, rerankRow, k) {
   state.rerankByAbility[ability] ??= newTally()
   tally(state.baseByAbility[ability], baseScore)
   tally(state.rerankByAbility[ability], rerankScore)
+  accumulateBlends(state, row, rerankRow, corpusIds, ability, k)
+}
+
+function buildBlendReports(blends, baselineMetrics, baselineAbilities, k) {
+  return blends.map((bState) => {
+    const bMetrics = rates(bState.total, k)
+    const bAbilities = abilityRows(bState.byAbility, k)
+    return {
+      alpha: bState.alpha,
+      metrics: bMetrics,
+      by_ability: bAbilities,
+      delta: {
+        metrics: diffMetrics(baselineMetrics, bMetrics),
+        by_ability: diffAbilities(baselineAbilities, bAbilities),
+      },
+    }
+  })
 }
 
 function buildComparisonReport(
@@ -222,15 +318,32 @@ function buildComparisonReport(
       metrics: diffMetrics(baselineMetrics, rerankedMetrics),
       by_ability: diffAbilities(baselineAbilities, rerankedAbilities),
     },
+    ...(state.blends.length > 0
+      ? { blends: buildBlendReports(state.blends, baselineMetrics, baselineAbilities, k) }
+      : {}),
   }
 }
 
-/** Compute baseline, reranked, and delta LongMemEval retrieval metrics over exported rows. */
-export function scoreRerankComparison(
-  exportRows,
-  rerankRows,
-  { k = 5, protocol = 'answer-ids' } = {},
-) {
+function normalizeBlendAlphasOption(blendAlphas) {
+  if (blendAlphas === undefined) return []
+  if (!Array.isArray(blendAlphas) || blendAlphas.length === 0) {
+    throw new ContentFreeError('--blend-alphas must be a non-empty array of numbers in [0, 1]')
+  }
+  const seen = new Set()
+  const out = []
+  for (const alpha of blendAlphas) {
+    if (typeof alpha !== 'number' || !Number.isFinite(alpha) || alpha < 0 || alpha > 1) {
+      throw new ContentFreeError('--blend-alphas values must be finite numbers in [0, 1]')
+    }
+    if (!seen.has(alpha)) {
+      seen.add(alpha)
+      out.push(alpha)
+    }
+  }
+  return out
+}
+
+function validateComparisonOptions(k, protocol, blendAlphas) {
   if (!Number.isInteger(k) || k <= 0) throw new ContentFreeError('--k must be a positive integer')
   const rule = Object.hasOwn(PROTOCOLS, protocol) ? PROTOCOLS[protocol] : undefined
   if (!rule) {
@@ -238,14 +351,29 @@ export function scoreRerankComparison(
       `unknown --protocol '${protocol}': expected ${Object.keys(PROTOCOLS).join(' or ')}`,
     )
   }
-  const rerankedById = indexRerankRows(rerankRows)
-  const seenExportIds = new Set()
-  const state = {
+  return { rule, alphas: normalizeBlendAlphasOption(blendAlphas) }
+}
+
+function createComparisonState(alphas) {
+  return {
     baseTotal: newTally(),
     rerankTotal: newTally(),
     baseByAbility: {},
     rerankByAbility: {},
+    blends: alphas.map((alpha) => ({ alpha, total: newTally(), byAbility: {} })),
   }
+}
+
+/** Compute baseline, reranked, optional alpha-blended, and delta LongMemEval retrieval metrics. */
+export function scoreRerankComparison(
+  exportRows,
+  rerankRows,
+  { k = 5, protocol = 'answer-ids', blendAlphas } = {},
+) {
+  const { rule, alphas } = validateComparisonOptions(k, protocol, blendAlphas)
+  const rerankedById = indexRerankRows(rerankRows)
+  const seenExportIds = new Set()
+  const state = createComparisonState(alphas)
   let abstentionSkipped = 0
   let noTargetSkipped = 0
   let missingRerank = 0
@@ -309,16 +437,21 @@ function parseCliArgs(args) {
   if (!rerankedPath) throw new ContentFreeError('--reranked is required')
   const k = Number(requiredFlagValue(args, 'k', '5'))
   const protocol = requiredFlagValue(args, 'protocol', 'answer-ids')
+  const blendAlphas = flagGiven(args, 'blend-alphas')
+    ? parseBlendAlphas(requiredFlagValue(args, 'blend-alphas', ''))
+    : undefined
   const asJson = args.includes('--json')
-  return { exportPath, rerankedPath, k, protocol, asJson }
+  return { exportPath, rerankedPath, k, protocol, blendAlphas, asJson }
 }
 
 function main() {
   try {
-    const { exportPath, rerankedPath, k, protocol, asJson } = parseCliArgs(process.argv.slice(2))
+    const { exportPath, rerankedPath, k, protocol, blendAlphas, asJson } = parseCliArgs(
+      process.argv.slice(2),
+    )
     const exportRows = readJsonlContentFree(exportPath, 'export')
     const rerankRows = readJsonlContentFree(rerankedPath, 'reranked')
-    const result = scoreRerankComparison(exportRows, rerankRows, { k, protocol })
+    const result = scoreRerankComparison(exportRows, rerankRows, { k, protocol, blendAlphas })
     process.stdout.write(`${JSON.stringify(result, null, asJson ? 0 : 2)}\n`)
   } catch (err) {
     const message =
