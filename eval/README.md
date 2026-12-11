@@ -326,11 +326,11 @@ LLM_JUDGE_MODEL=gemini-2.5-flash \
 For offline GPU cross-encoder reranking without adding workspace dependencies, export top-k
 candidates (into gitignored `eval/.cache/` or an external path — tracked repo paths are refused),
 rerank them on a GPU runtime (e.g. Colab), and score baseline vs reranked metrics locally.
-`rerank-export.mjs` supports `--retriever bm25|lexical|real` (with `EVAL_EMBED_CACHE` and the same
-clean exit-0 skip when DB/gateway env vars are absent) and emits parallel `candidate_scores` on
-every exported row. `rerank-score.mjs` also supports `--blend-alphas <csv>` to evaluate min-max
-normalized linear blends (`alpha * norm(first_stage) + (1 - alpha) * norm(rerank)`) beside baseline
-and pure reranker metrics:
+`rerank-export.mjs` supports `--retriever bm25|lexical|real` (honoring `EVAL_EMBED_CACHE` and
+failing closed with a content-free error when DB/gateway env vars are absent) and emits parallel
+`candidate_scores` on every exported row. `rerank-score.mjs` also supports `--blend-alphas <csv>`
+to evaluate min-max normalized linear blends (`alpha * norm(first_stage) + (1 - alpha) * norm(rerank)`)
+beside baseline and pure reranker metrics:
 
 ```bash
 # 1. Export top-25 BM25 (or real-retriever) candidates with candidate_scores (content-free counts only)
