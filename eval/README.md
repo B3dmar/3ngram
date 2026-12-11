@@ -177,9 +177,21 @@ sample lane, which makes no embedding calls once its cache is warm.
 
 The MAB metric **shape differs** from LongMemEval: it is **accuracy-over-turns** (per question, did the agent answer correctly after ingesting the haystack turns), **not** `session_recall@k` / `MRR`. The harness emits a distinct per-run JSON metrics shape — overall `accuracy` plus per-subset accuracy under `by_subset` (`conflict-resolution` / `test-time-learning`) — never the LongMemEval oracle output.
 
-Default path (the only path PR-lane unit tests touch) is a deterministic, zero-dep, offline accuracy oracle over `fixtures/memoryagentbench-subset.json` (synthetic + license-clean): it ranks haystack sessions by lexical token-overlap (`lib.rankSessions`, shared with the LongMemEval oracle), then breaks ties by **recency** (newest `session_date` first — the Conflict Resolution semantic: an old and new session can match equally on tokens, so the agent must return the *newest* value), extracts the predicted answer from the top session's `has_answer` turns, and scores a hit iff the gold answer is contained there. Swap `lib.rankSessions` for the real Phase-1B retriever when it lands — identical to the LongMemEval lane.
+Default path (the only path PR-lane unit tests touch) is a deterministic, zero-dep, offline accuracy oracle over `fixtures/memoryagentbench-subset.json` (synthetic + license-clean): it ranks haystack sessions by lexical token-overlap (`lib.rankSessions`, shared with the LongMemEval oracle), then breaks ties by **recency** (newest `session_date` first — the Conflict Resolution semantic: an old and new session can match equally on tokens, so the agent must return the *newest* value), extracts the predicted answer from the top session's `has_answer` turns, and scores a hit iff the gold answer is contained there.
 
-Opt-in `--download` slice: streams the **official MIT-licensed** upstream subsets (`ai-hyz/MemoryAgentBench` on HuggingFace — `Conflict_Resolution` + `Test_Time_Learning` parquet) into the gitignored cache, **pinning** `url` + `sha256` + `bytes` per subset (same empty-string-safe env-override contract as the LongMemEval lane; overridable via `MAB_<SUBSET>_URL` / `_SHA256` / `_BYTES`), decodes the verified Parquet files with the zero-dependency reader (`src/parquet-reader.mjs` + `src/mab-parquet.mjs` — Thrift Compact Protocol, Snappy/uncompressed/GZIP/ZSTD, `PLAIN` + `RLE_DICTIONARY`, `DATA_PAGE` / `DATA_PAGE_V2`, failing closed with `ContentFreeError` per hard rule 6), and runs `runAccuracyOracle` over the decoded rows, emitting content-free accuracy metrics (`overall`, `by_subset`, `questions_scored`) alongside the per-subset `integrity` metadata.
+Pluggable retrievers (`--retriever lexical|bm25|real` or `EVAL_RETRIEVER`, via `src/mab-retriever.mjs` and `src/retriever.mjs`) work across **both** the synthetic fixture lane and the `--download` official Parquet subsets lane:
+
+- `--retriever lexical` (default): offline recency-tie-broken lexical ranker (`lexicalRank`, with a WeakMap-cached inverted index for large official haystacks).
+- `--retriever bm25`: offline `BM25Okapi` baseline (`src/bm25.mjs`).
+- `--retriever real`: the product retrieval path (`core.remember` + `core.search` with one disposable tenant per question, emitting `lexical_baseline` alongside real accuracy). Supports `EVAL_EMBED_CACHE` for batch-prefilled cached embeddings (with shared row haystacks deduplicated before prefill and content-free `embedding_cache` counts in the output). When `DATABASE_URL` or `LLM_GATEWAY_API_KEY` is absent, `--retriever real` skips cleanly with a content-free stderr notice and exits 0 (without downloading subsets).
+
+```bash
+node eval/src/memoryagentbench.mjs [--retriever lexical|bm25|real] [--json]
+EVAL_EMBED_CACHE=eval/.cache/embeddings/mab-official.jsonl \
+  node eval/src/memoryagentbench.mjs --download [--subset conflict-resolution] --retriever real --json
+```
+
+Opt-in `--download` slice: streams the **official MIT-licensed** upstream subsets (`ai-hyz/MemoryAgentBench` on HuggingFace — `Conflict_Resolution` + `Test_Time_Learning` parquet) into the gitignored cache, **pinning** `url` + `sha256` + `bytes` per subset (same empty-string-safe env-override contract as the LongMemEval lane; overridable via `MAB_<SUBSET>_URL` / `_SHA256` / `_BYTES`), decodes the verified Parquet files with the zero-dependency reader (`src/parquet-reader.mjs` + `src/mab-parquet.mjs` — Thrift Compact Protocol, Snappy/uncompressed/GZIP/ZSTD, `PLAIN` + `RLE_DICTIONARY`, `DATA_PAGE` / `DATA_PAGE_V2`, failing closed with `ContentFreeError` per hard rule 6), and scores the decoded rows through the selected retriever, emitting content-free accuracy metrics (`overall`, `by_subset`, `questions_scored`, `retriever`) alongside the per-subset `integrity` metadata.
 
 Observed offline-lexical baseline on the pinned official subsets (`node eval/src/memoryagentbench.mjs --download --json`, 1,500 questions across 14 rows):
 
@@ -313,21 +325,26 @@ LLM_JUDGE_MODEL=gemini-2.5-flash \
 
 For offline GPU cross-encoder reranking without adding workspace dependencies, export top-k
 candidates (into gitignored `eval/.cache/` or an external path — tracked repo paths are refused),
-rerank them on a GPU runtime (e.g. Colab), and score baseline vs reranked metrics locally:
+rerank them on a GPU runtime (e.g. Colab), and score baseline vs reranked metrics locally.
+`rerank-export.mjs` supports `--retriever bm25|lexical|real` (with `EVAL_EMBED_CACHE` and the same
+clean exit-0 skip when DB/gateway env vars are absent) and emits parallel `candidate_scores` on
+every exported row. `rerank-score.mjs` also supports `--blend-alphas <csv>` to evaluate min-max
+normalized linear blends (`alpha * norm(first_stage) + (1 - alpha) * norm(rerank)`) beside baseline
+and pure reranker metrics:
 
 ```bash
-# 1. Export top-25 BM25 candidates (prints content-free counts only)
+# 1. Export top-25 BM25 (or real-retriever) candidates with candidate_scores (content-free counts only)
 node eval/scripts/rerank-export.mjs \
   --download --sample longmemeval-s-sample-50 --retriever bm25 --top-k 25 \
   --out eval/.cache/lme-s-50-bm25-top25.jsonl
 
 # 2. Run a cross-encoder reranker on GPU (produces JSONL with question_id + scores or ranked_session_ids)
 
-# 3. Compare baseline vs reranked LongMemEval metrics (content-free JSON)
+# 3. Compare baseline, pure reranked, and alpha-blended LongMemEval metrics (content-free JSON)
 node eval/scripts/rerank-score.mjs \
   --export eval/.cache/lme-s-50-bm25-top25.jsonl \
   --reranked eval/.cache/lme-s-50-reranked.jsonl \
-  --k 5 --json
+  --blend-alphas 0.3,0.5,0.7 --k 5 --json
 ```
 
 ## Regenerating fixtures (`pipeline/`)

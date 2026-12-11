@@ -16,9 +16,11 @@
 // rather than the LongMemEval oracle output.
 //
 // Default path is the deterministic, zero-dep, offline accuracy oracle:
-//   - rank the haystack sessions by lexical token-overlap with the question
-//     (lib.rankSessions — the same swappable stand-in the LongMemEval oracle
-//     uses; swap for the real Phase-1B retriever when it lands),
+//   - rank the haystack sessions by lexical token-overlap with recency
+//     tie-breaking (lexicalRank — the default, offline stand-in), or swap in
+//     --retriever bm25 (offline BM25Okapi) or --retriever real (Phase-1B
+//     product retrieval path via retriever.mjs, with optional EVAL_EMBED_CACHE
+//     and clean exit-0 skip when DB/embedding env vars are absent),
 //   - extract the predicted answer text from the answer-bearing turns of the
 //     best-ranked session,
 //   - mark the question correct iff the gold answer is contained in that text.
@@ -34,19 +36,27 @@
 //                 files (Conflict Resolution + Test-Time Learning) into a
 //                 gitignored cache (download.mjs ensureMemoryAgentBenchSubset),
 //                 decode them with the zero-dep reader (mab-parquet.mjs), and
-//                 run runAccuracyOracle over the decoded rows, emitting
-//                 content-free accuracy metrics plus integrity metadata.
+//                 score over the decoded rows with the selected retriever,
+//                 emitting content-free accuracy metrics plus integrity metadata.
 //
 // Usage:
-//   node eval/src/memoryagentbench.mjs [--fixture memoryagentbench-subset] [--json]
-//   node eval/src/memoryagentbench.mjs --download [--subset conflict-resolution] [--force] [--json]
+//   node eval/src/memoryagentbench.mjs [--fixture memoryagentbench-subset] [--retriever lexical|bm25|real] [--json]
+//   node eval/src/memoryagentbench.mjs --download [--subset conflict-resolution] [--retriever lexical|bm25|real] [--force] [--json]
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { ContentFreeError, safeErrorField } from './content-free-error.mjs'
 import { ensureMemoryAgentBenchSubset, MAB_SUBSETS } from './download.mjs'
-import { parseFlag, rankSessions, sessionText, tokenize } from './lib.mjs'
+import { parseFlag } from './lib.mjs'
 import { readMabParquetFile } from './mab-parquet.mjs'
+import {
+  lexicalRank,
+  mabLexicalRetriever,
+  parseRetrieverFlag,
+  prepareItemsFor,
+  resolveEvalRetriever,
+  resolveMabRetriever,
+} from './mab-retriever.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixtures = join(here, '../fixtures')
@@ -62,8 +72,7 @@ function emit(result) {
 function loadFixture(name) {
   const path = join(fixtures, `${name}.json`)
   if (!existsSync(path)) {
-    process.stderr.write(`fixture not found: ${path}\n`)
-    process.exit(2)
+    throw new ContentFreeError(`fixture not found: ${safeErrorField(name) ?? 'invalid'}`)
   }
   return JSON.parse(readFileSync(path, 'utf8'))
 }
@@ -98,6 +107,21 @@ function containsAnswer(text, answer) {
   return new RegExp(`${lead}${escaped}${trail}`, 'u').test(norm(text))
 }
 
+function evaluateTopSession(instance, top) {
+  if (!top) return { correct: false, predictedSessionId: null }
+  const session = instance.haystack_sessions.find((s) => s.session_id === top.session_id)
+  const evidence = session ? answerEvidence(session) : ''
+  const answerSessionIds = instance.answer_session_ids
+  const inGoldSession =
+    !Array.isArray(answerSessionIds) || answerSessionIds.includes(top.session_id)
+  const answers = Array.isArray(instance.answer) ? instance.answer : [instance.answer]
+  const matched = answers.some((gold) => containsAnswer(evidence, gold))
+  return {
+    correct: inGoldSession && matched,
+    predictedSessionId: top.session_id,
+  }
+}
+
 /**
  * Deterministic accuracy-over-turns oracle for one instance. Ranks sessions by
  * the injected `rank` fn (lexical default), extracts the predicted answer from
@@ -111,18 +135,36 @@ function containsAnswer(text, answer) {
  */
 function scoreInstance(instance, rank) {
   const ranked = rank(instance.question, instance.haystack_sessions)
-  const top = ranked[0]
-  if (!top) return { correct: false, predictedSessionId: null }
-  const session = instance.haystack_sessions.find((s) => s.session_id === top.session_id)
-  const evidence = session ? answerEvidence(session) : ''
-  const answerSessionIds = instance.answer_session_ids
-  const inGoldSession =
-    !Array.isArray(answerSessionIds) || answerSessionIds.includes(top.session_id)
-  const answers = Array.isArray(instance.answer) ? instance.answer : [instance.answer]
-  const matched = answers.some((gold) => containsAnswer(evidence, gold))
+  return evaluateTopSession(instance, ranked[0])
+}
+
+/** Async counterpart to scoreInstance for pluggable retrievers ({ rankSessions }). */
+async function scoreInstanceWithRetriever(instance, retriever) {
+  if (instance.haystack_sessions.length === 0) {
+    return { correct: false, predictedSessionId: null }
+  }
+  const ranked = await retriever.rankSessions(instance.question, instance.haystack_sessions)
+  return evaluateTopSession(instance, ranked[0])
+}
+
+function formatOracleResult(instances, perSubset, correctTotal, { fixture, retrieverName }) {
+  const n = instances.length || 1
   return {
-    correct: inGoldSession && matched,
-    predictedSessionId: top.session_id,
+    harness: 'memoryagentbench-advisory',
+    tier: 'advisory',
+    fixture,
+    ...(retrieverName ? { retriever: retrieverName } : {}),
+    subsets: MAB_SUBSETS,
+    instances: instances.length,
+    metrics: {
+      accuracy: +(correctTotal / n).toFixed(4),
+    },
+    by_subset: Object.fromEntries(
+      Object.entries(perSubset).map(([s, v]) => [
+        s,
+        { instances: v.n, accuracy: +(v.correct / (v.n || 1)).toFixed(4) },
+      ]),
+    ),
   }
 }
 
@@ -146,120 +188,55 @@ function runAccuracyOracle(dataset, { fixture, rank }) {
       perSubset[subset].correct++
     }
   }
-  const n = instances.length || 1
-  return {
-    harness: 'memoryagentbench-advisory',
-    tier: 'advisory',
+  return formatOracleResult(instances, perSubset, correctTotal, { fixture })
+}
+
+/** Async oracle over a pluggable retriever ({ name, rankSessions }). */
+async function runAccuracyOracleWithRetriever(dataset, { fixture, retriever }) {
+  const instances = dataset.instances ?? []
+  const perSubset = {}
+  let correctTotal = 0
+  for (const inst of instances) {
+    const subset = inst.subset ?? 'unknown'
+    perSubset[subset] ??= { n: 0, correct: 0 }
+    perSubset[subset].n++
+    const { correct } = await scoreInstanceWithRetriever(inst, retriever)
+    if (correct) {
+      correctTotal++
+      perSubset[subset].correct++
+    }
+  }
+  return formatOracleResult(instances, perSubset, correctTotal, {
     fixture,
-    subsets: MAB_SUBSETS,
-    instances: instances.length,
-    metrics: {
-      accuracy: +(correctTotal / n).toFixed(4),
-    },
-    by_subset: Object.fromEntries(
-      Object.entries(perSubset).map(([s, v]) => [
-        s,
-        { instances: v.n, accuracy: +(v.correct / (v.n || 1)).toFixed(4) },
-      ]),
-    ),
-  }
-}
-
-const SESSION_INDEX_CACHE = new WeakMap()
-const INDEX_THRESHOLD = 64
-
-function isBetterSession(a, b) {
-  const da = a.session_date ?? ''
-  const db = b.session_date ?? ''
-  if (da !== db) return da.localeCompare(db) > 0
-  return a.session_id.localeCompare(b.session_id) < 0
-}
-
-function getSessionIndex(sessions) {
-  let cached = SESSION_INDEX_CACHE.get(sessions)
-  if (cached) return cached
-  const postings = new Map()
-  let defaultBest = 0
-  for (let i = 0; i < sessions.length; i++) {
-    if (i > 0 && isBetterSession(sessions[i], sessions[defaultBest])) defaultBest = i
-    const counts = new Map()
-    for (const tok of tokenize(sessionText(sessions[i]))) {
-      counts.set(tok, (counts.get(tok) ?? 0) + 1)
-    }
-    for (const [tok, count] of counts) {
-      let list = postings.get(tok)
-      if (!list) {
-        list = []
-        postings.set(tok, list)
-      }
-      list.push(i, count)
-    }
-  }
-  cached = { postings, defaultBest }
-  SESSION_INDEX_CACHE.set(sessions, cached)
-  return cached
-}
-
-function indexedLexicalTop(question, sessions) {
-  const index = getSessionIndex(sessions)
-  const scores = new Map()
-  for (const tok of new Set(tokenize(question))) {
-    const list = index.postings.get(tok)
-    if (!list) continue
-    for (let j = 0; j < list.length; j += 2) {
-      const si = list[j]
-      scores.set(si, (scores.get(si) ?? 0) + list[j + 1])
-    }
-  }
-  if (scores.size === 0) return [{ session_id: sessions[index.defaultBest].session_id, score: 0 }]
-  let bestIdx = -1
-  let bestScore = -1
-  for (const [si, score] of scores) {
-    if (
-      score > bestScore ||
-      (score === bestScore && isBetterSession(sessions[si], sessions[bestIdx]))
-    ) {
-      bestIdx = si
-      bestScore = score
-    }
-  }
-  return [{ session_id: sessions[bestIdx].session_id, score: bestScore }]
-}
-
-/**
- * MAB lexical stand-in: rank sessions by token-overlap (lib.rankSessions, shared
- * with the LongMemEval oracle so swapping in the real Phase-1B retriever (#77)
- * is the same one-line change), then break ties by RECENCY — newest
- * `session_date` first. Recency tie-breaking is the Conflict Resolution
- * semantic: when an old and a new session mention the same fact with equal
- * lexical overlap, the agent must return the NEWEST value, not the stale one.
- * For large shared haystacks (official MAB parquets up to 18k sessions/row), a
- * WeakMap-cached inverted index yields the exact same top session in O(postings).
- */
-function lexicalRank(question, sessions) {
-  if (sessions.length === 0) return []
-  if (sessions.length > INDEX_THRESHOLD) return indexedLexicalTop(question, sessions)
-  const dateById = new Map(sessions.map((s) => [s.session_id, s.session_date ?? '']))
-  return rankSessions(question, sessions).sort((a, b) => {
-    if (b.score !== a.score) return b.score - a.score
-    const da = dateById.get(a.session_id) ?? ''
-    const db = dateById.get(b.session_id) ?? ''
-    if (da !== db) return db.localeCompare(da) // newer date first
-    return a.session_id.localeCompare(b.session_id) // stable final tiebreak
+    retrieverName: retriever.name,
   })
 }
 
 /**
- * Download, verify, decode, and score one or more official MAB parquet subsets.
- * Returns a single content-free metrics object (overall accuracy, per-subset
- * accuracy, questions_scored, and per-subset integrity metadata).
+ * Score a dataset through the resolved retriever following the LongMemEval
+ * real-retriever lifecycle: prefill cache, score, always finish/save in
+ * finally, and attach embedding_cache + lexical_baseline for real runs.
  */
-async function runDownloadEval(targets, { force = false, log = () => {} } = {}, deps = {}) {
-  const ensureSubset = deps.ensureSubset ?? ensureMemoryAgentBenchSubset
-  const readParquet = deps.readParquet ?? readMabParquetFile
-  const rank = deps.rank ?? lexicalRank
-  const allInstances = []
-  const integrity = {}
+async function scoreDatasetWithRetriever(dataset, { fixture, retriever }) {
+  const instances = dataset.instances ?? []
+  let result
+  try {
+    await retriever.prepare?.(prepareItemsFor(instances))
+    result = await runAccuracyOracleWithRetriever(dataset, { fixture, retriever })
+  } finally {
+    retriever.finish?.()
+  }
+  if (retriever.name !== 'real') return result
+  const cache = retriever.stats?.()
+  const baseline = runAccuracyOracle(dataset, { fixture, rank: lexicalRank })
+  return {
+    ...result,
+    ...(cache === undefined ? {} : { embedding_cache: cache }),
+    lexical_baseline: { metrics: baseline.metrics, by_subset: baseline.by_subset },
+  }
+}
+
+function validateTargets(targets) {
   for (const name of targets) {
     if (!MAB_SUBSETS.includes(name)) {
       const safeName = safeErrorField(name) ?? 'invalid'
@@ -267,6 +244,15 @@ async function runDownloadEval(targets, { force = false, log = () => {} } = {}, 
         `unknown MAB subset: ${safeName} (known: ${MAB_SUBSETS.join(', ')})`,
       )
     }
+  }
+}
+
+async function loadDownloadInstances(targets, { force, log }, deps) {
+  const ensureSubset = deps.ensureSubset ?? ensureMemoryAgentBenchSubset
+  const readParquet = deps.readParquet ?? readMabParquetFile
+  const allInstances = []
+  const integrity = {}
+  for (const name of targets) {
     const dl = await ensureSubset(name, { force })
     log(
       `mab ${name} ${dl.cached ? 'cached' : 'downloaded'} (${dl.bytes} bytes${dl.sha256 ? `, sha256 ${dl.sha256}` : ''}) from ${dl.url}\n`,
@@ -281,22 +267,91 @@ async function runDownloadEval(targets, { force = false, log = () => {} } = {}, 
       questions: decoded.instances.length,
     }
   }
-  const oracle = runAccuracyOracle(
+  return { allInstances, integrity }
+}
+
+/** Score a loaded synthetic/custom fixture dataset with the selected retriever. */
+async function runFixtureEval(
+  dataset,
+  { fixture = 'memoryagentbench-subset', retriever: retrieverOption, env = process.env } = {},
+  deps = {},
+) {
+  const { retrieverName, retriever, skipReason } = await resolveEvalRetriever(
+    retrieverOption,
+    env,
+    deps,
+  )
+  if (!retriever) {
+    return {
+      harness: 'memoryagentbench-advisory',
+      tier: 'advisory',
+      fixture,
+      skipped: true,
+      retriever: retrieverName,
+      skip_reason: skipReason,
+    }
+  }
+  return scoreDatasetWithRetriever(dataset, { fixture, retriever })
+}
+
+/**
+ * Download, verify, decode, and score one or more official MAB parquet subsets.
+ * Returns a single content-free metrics object (overall accuracy, per-subset
+ * accuracy, questions_scored, and per-subset integrity metadata), or a clean
+ * skipped result when --retriever real lacks DB/embedding credentials.
+ */
+async function runDownloadEval(
+  targets,
+  { force = false, log = () => {}, retriever: retrieverOption, env = process.env } = {},
+  deps = {},
+) {
+  validateTargets(targets)
+  const { retrieverName, retriever, skipReason } = await resolveEvalRetriever(
+    retrieverOption,
+    env,
+    deps,
+  )
+  if (!retriever) {
+    return {
+      harness: 'memoryagentbench-advisory',
+      tier: 'advisory',
+      source: 'download',
+      skipped: true,
+      retriever: retrieverName,
+      skip_reason: skipReason,
+    }
+  }
+  const { allInstances, integrity } = await loadDownloadInstances(targets, { force, log }, deps)
+  const oracle = await scoreDatasetWithRetriever(
     { instances: allInstances },
-    { fixture: 'official-parquet', rank },
+    { fixture: 'official-parquet', retriever },
   )
   return {
     harness: oracle.harness,
     tier: oracle.tier,
     source: 'download',
     decoded: true,
+    retriever: oracle.retriever,
     subsets: targets,
     questions_scored: oracle.instances,
     overall: { accuracy: oracle.metrics.accuracy },
     metrics: oracle.metrics,
     by_subset: oracle.by_subset,
+    ...(oracle.embedding_cache === undefined ? {} : { embedding_cache: oracle.embedding_cache }),
+    ...(oracle.lexical_baseline === undefined ? {} : { lexical_baseline: oracle.lexical_baseline }),
     integrity,
   }
+}
+
+function handleResult(result) {
+  if (result.skipped) {
+    process.stderr.write(
+      `--retriever=${result.retriever}: SKIP — ${result.skip_reason}. Advisory only; exiting 0.\n`,
+    )
+    return
+  }
+  process.stderr.write(`retriever: ${result.retriever}\n`)
+  emit(result)
 }
 
 /**
@@ -306,27 +361,34 @@ async function runDownloadEval(targets, { force = false, log = () => {} } = {}, 
  * missing fixture killing the importing process.
  */
 async function main() {
-  if (args.includes('--download')) {
-    const subset = flag('subset', undefined)
-    const targets = subset ? [subset] : MAB_SUBSETS
-    try {
+  const retrieverOption = parseRetrieverFlag(args)
+  try {
+    if (args.includes('--download')) {
+      const subsetGiven = args.some((a) => a === '--subset' || a.startsWith('--subset='))
+      const targets = subsetGiven ? [flag('subset', '')] : MAB_SUBSETS
       const result = await runDownloadEval(targets, {
         force: args.includes('--force'),
         log: (msg) => process.stderr.write(msg),
+        retriever: retrieverOption,
       })
-      emit(result)
-    } catch (err) {
-      const message =
-        err instanceof ContentFreeError
-          ? err.message
-          : 'memoryagentbench: download or parquet decode failed'
-      process.stderr.write(`${message}\n`)
-      process.exit(2)
+      handleResult(result)
+      return
     }
-  } else {
     const fixtureName = flag('fixture', 'memoryagentbench-subset')
     const dataset = loadFixture(fixtureName)
-    emit(runAccuracyOracle(dataset, { fixture: fixtureName, rank: lexicalRank }))
+    const result = await runFixtureEval(dataset, {
+      fixture: fixtureName,
+      retriever: retrieverOption,
+    })
+    handleResult(result)
+  } catch (err) {
+    const errName = safeErrorField(err instanceof Error ? err.name : null) ?? 'Error'
+    const message =
+      err instanceof ContentFreeError
+        ? err.message
+        : `memoryagentbench: evaluation failed (${errName})`
+    process.stderr.write(`${message}\n`)
+    process.exit(2)
   }
 }
 
@@ -338,7 +400,14 @@ export {
   answerEvidence,
   containsAnswer,
   lexicalRank,
+  mabLexicalRetriever,
+  parseRetrieverFlag,
+  resolveMabRetriever,
   runAccuracyOracle,
+  runAccuracyOracleWithRetriever,
   runDownloadEval,
+  runFixtureEval,
+  scoreDatasetWithRetriever,
   scoreInstance,
+  scoreInstanceWithRetriever,
 }
