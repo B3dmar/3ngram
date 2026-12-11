@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // Offline candidate exporter for GPU cross-encoder rerank spikes (#609).
 //
-// ADVISORY ONLY: deterministic, zero new deps. Ranks each non-abstention
-// LongMemEval question's haystack with an offline retriever (`bm25` or
-// `lexical`) and writes top-k `{ query, candidates }` pairs to JSONL for
-// offline GPU cross-encoder reranking.
+// ADVISORY ONLY: deterministic for offline retrievers, zero new deps. Ranks each
+// non-abstention LongMemEval question's haystack with a retriever (`bm25`,
+// `lexical`, or `real`) and writes top-k `{ query, candidates, candidate_scores }`
+// records to JSONL for offline GPU cross-encoder reranking and score blending.
 //
 // Safety (hard rule 6 + upstream dataset license):
 //   - Refuses `--out` inside tracked repository directories: only paths under
@@ -13,10 +13,11 @@
 //
 // Usage:
 //   node eval/scripts/rerank-export.mjs --out /tmp/pairs.jsonl \
-//     [--fixture longmemeval-s-subset] [--retriever bm25|lexical] \
+//     [--fixture longmemeval-s-subset] [--retriever bm25|lexical|real] \
 //     [--protocol answer-ids|upstream|paper] [--top-k 25]
 //   node eval/scripts/rerank-export.mjs --download [--dataset s|m] \
-//     [--sample longmemeval-s-sample-50] --out eval/.cache/pairs.jsonl
+//     [--sample longmemeval-s-sample-50] [--retriever bm25|lexical|real] \
+//     --out eval/.cache/pairs.jsonl
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -33,12 +34,13 @@ import {
   sessionText,
 } from '../src/lib.mjs'
 import { PROTOCOLS } from '../src/retrieval-metrics.mjs'
+import { resolveRetriever } from '../src/retriever.mjs'
 import { applySample } from '../src/sample.mjs'
 
 const here = dirname(fileURLToPath(import.meta.url))
 const fixturesDir = join(here, '../fixtures')
 export const REPO_ROOT = resolve(here, '../..')
-export const EXPORT_RETRIEVERS = Object.freeze(['lexical', 'bm25'])
+export const EXPORT_RETRIEVERS = Object.freeze(['lexical', 'bm25', 'real'])
 export const EXPORT_DATASETS = Object.freeze(['s', 'm'])
 
 /** Resolve symlinks on the deepest existing ancestor so path checks cannot be bypassed. */
@@ -82,33 +84,43 @@ export function assertSafeExportPath(outPath, { repoRoot = REPO_ROOT, cacheDir =
   )
 }
 
-/** Rank a question's haystack sessions and return `{ session_id, text }` pairs in rank order. */
-function rankSessionsWithText(retrieverName, question, sessions) {
-  if (retrieverName === 'bm25') {
-    const docs = sessions.map((s) => spaceTokens(userTurnsText(s)))
-    const scores = bm25Scores(docs, spaceTokens(question))
-    return rankByScore(scores).map((i) => ({
-      session_id: sessions[i].session_id,
-      text: sessionText(sessions[i]),
-    }))
-  }
+/** Attach session text and validate finite numeric scores for ranked `{ session_id, score }` hits. */
+function attachSessionText(ranked, sessions, qid) {
   const textQueues = new Map()
   for (const s of sessions) {
     const list = textQueues.get(s.session_id) ?? []
     list.push(sessionText(s))
     textQueues.set(s.session_id, list)
   }
-  return rankSessions(question, sessions).map((r) => {
+  return ranked.map((r) => {
+    if (typeof r.score !== 'number' || !Number.isFinite(r.score)) {
+      throw new ContentFreeError(`${qid}: retriever emitted non-finite score`)
+    }
     const list = textQueues.get(r.session_id)
     const text = list && list.length > 1 ? list.shift() : (list?.[0] ?? '')
-    return { session_id: r.session_id, text }
+    return { session_id: r.session_id, score: r.score, text }
   })
 }
 
-function buildExportRow(q, retriever, rule, topK) {
+/** Rank a question's haystack sessions synchronously (`bm25` or `lexical`). */
+function rankSessionsWithText(retrieverName, question, sessions, qid) {
+  if (sessions.length === 0) return []
+  if (retrieverName === 'bm25') {
+    const docs = sessions.map((s) => spaceTokens(userTurnsText(s)))
+    const scores = bm25Scores(docs, spaceTokens(question))
+    return rankByScore(scores).map((i) => ({
+      session_id: sessions[i].session_id,
+      score: scores[i],
+      text: sessionText(sessions[i]),
+    }))
+  }
+  return attachSessionText(rankSessions(question, sessions), sessions, qid)
+}
+
+function buildExportRowFromTop(q, top, rule) {
   const goldSessionIds = rule.gold(q)
-  const top = rankSessionsWithText(retriever, q.question, q.haystack_sessions).slice(0, topK)
   const candidateSessionIds = top.map((c) => c.session_id)
+  const candidateScores = top.map((c) => c.score)
   const goldSet = new Set(goldSessionIds)
   const firstGold = candidateSessionIds.findIndex((id) => goldSet.has(id))
   return {
@@ -116,21 +128,14 @@ function buildExportRow(q, retriever, rule, topK) {
     ability: abilityOf(q),
     gold_session_ids: goldSessionIds,
     candidate_session_ids: candidateSessionIds,
+    candidate_scores: candidateScores,
     gold_index: firstGold === -1 ? null : firstGold,
     query: q.question,
     candidates: top.map((c) => c.text),
   }
 }
 
-/**
- * Build JSONL export rows and content-free counts for a normalized question list.
- * Follows the protocol's abstention and target rules (`answer-ids` and `upstream`
- * skip abstention questions; `paper` scores every question as published).
- */
-export function exportRerankRows(
-  questions,
-  { retriever = 'bm25', protocol = 'answer-ids', topK = 25 } = {},
-) {
+function validateExportOptions(retriever, protocol, topK) {
   if (!EXPORT_RETRIEVERS.includes(retriever)) {
     throw new ContentFreeError(
       `unknown --retriever '${retriever}': expected ${EXPORT_RETRIEVERS.join(' or ')}`,
@@ -145,7 +150,11 @@ export function exportRerankRows(
   if (!Number.isInteger(topK) || topK <= 0) {
     throw new ContentFreeError('--top-k must be a positive integer')
   }
-  const rows = []
+  return rule
+}
+
+function selectExportQuestions(questions, rule) {
+  const selected = []
   let abstentionSkipped = 0
   let noTargetSkipped = 0
   for (const q of questions) {
@@ -157,8 +166,34 @@ export function exportRerankRows(
       noTargetSkipped++
       continue
     }
-    rows.push(buildExportRow(q, retriever, rule, topK))
+    selected.push(q)
   }
+  return { selected, abstentionSkipped, noTargetSkipped }
+}
+
+/**
+ * Build JSONL export rows synchronously for offline retrievers (`bm25`, `lexical`).
+ * Follows the protocol's abstention and target rules (`answer-ids` and `upstream`
+ * skip abstention questions; `paper` scores every question as published).
+ */
+export function exportRerankRows(
+  questions,
+  { retriever = 'bm25', protocol = 'answer-ids', topK = 25 } = {},
+) {
+  const rule = validateExportOptions(retriever, protocol, topK)
+  if (retriever === 'real') {
+    throw new ContentFreeError("retriever 'real' requires exportRerankRowsAsync")
+  }
+  const { selected, abstentionSkipped, noTargetSkipped } = selectExportQuestions(questions, rule)
+  const rows = selected.map((q) => {
+    const top = rankSessionsWithText(
+      retriever,
+      q.question,
+      q.haystack_sessions,
+      q.question_id,
+    ).slice(0, topK)
+    return buildExportRowFromTop(q, top, rule)
+  })
   return {
     rows,
     summary: {
@@ -168,6 +203,74 @@ export function exportRerankRows(
       retriever,
       protocol,
       top_k: topK,
+    },
+  }
+}
+
+/**
+ * Resolve an async retriever (including `--retriever real` via `retriever.mjs`,
+ * honoring `EVAL_EMBED_CACHE`) and fail closed with a ContentFreeError if missing.
+ */
+export async function resolveExportRetriever(
+  retrieverName,
+  { env = process.env, resolveRetrieverImpl = resolveRetriever } = {},
+) {
+  if (retrieverName !== 'real') return null
+  const { retriever, skipReason } = await resolveRetrieverImpl('real', env)
+  if (!retriever) {
+    throw new ContentFreeError(`--retriever=real skipped: ${skipReason ?? 'unavailable'}`)
+  }
+  return retriever
+}
+
+/**
+ * Build JSONL export rows asynchronously for any retriever (`bm25`, `lexical`, or
+ * `real` / injected `retrieverInstance`). Calls `prepare`/`finish` on the real
+ * retriever so `EVAL_EMBED_CACHE` prefills and saves cleanly.
+ */
+export async function exportRerankRowsAsync(
+  questions,
+  {
+    retriever = 'bm25',
+    protocol = 'answer-ids',
+    topK = 25,
+    retrieverInstance = null,
+    env = process.env,
+    resolveRetrieverImpl = resolveRetriever,
+  } = {},
+) {
+  const rule = validateExportOptions(retriever, protocol, topK)
+  if (retriever !== 'real' && !retrieverInstance) {
+    return exportRerankRows(questions, { retriever, protocol, topK })
+  }
+  const active =
+    retrieverInstance ?? (await resolveExportRetriever(retriever, { env, resolveRetrieverImpl }))
+  const { selected, abstentionSkipped, noTargetSkipped } = selectExportQuestions(questions, rule)
+  const rows = []
+  try {
+    await active.prepare?.(selected)
+    for (const q of selected) {
+      const ranked =
+        q.haystack_sessions.length === 0
+          ? []
+          : await active.rankSessions(q.question, q.haystack_sessions)
+      const top = attachSessionText(ranked, q.haystack_sessions, q.question_id).slice(0, topK)
+      rows.push(buildExportRowFromTop(q, top, rule))
+    }
+  } finally {
+    active.finish?.()
+  }
+  const cacheStats = active.stats?.()
+  return {
+    rows,
+    summary: {
+      exported: rows.length,
+      abstention_skipped: abstentionSkipped,
+      no_target_skipped: noTargetSkipped,
+      retriever,
+      protocol,
+      top_k: topK,
+      ...(cacheStats === undefined ? {} : { embedding_cache: cacheStats }),
     },
   }
 }
@@ -250,8 +353,13 @@ async function loadQuestions({ download, fixture, dataset, sample }) {
 async function main() {
   try {
     const opts = parseCliArgs(process.argv.slice(2))
+    validateExportOptions(opts.retriever, opts.protocol, opts.topK)
+    const retrieverInstance = await resolveExportRetriever(opts.retriever)
     const questions = await loadQuestions(opts)
-    const { rows, summary } = exportRerankRows(questions, opts)
+    const { rows, summary } = await exportRerankRowsAsync(questions, {
+      ...opts,
+      retrieverInstance,
+    })
     mkdirSync(dirname(opts.safeOut), { recursive: true })
     const body = rows.length > 0 ? `${rows.map((r) => JSON.stringify(r)).join('\n')}\n` : ''
     writeFileSync(opts.safeOut, body, 'utf8')
