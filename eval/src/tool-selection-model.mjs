@@ -25,49 +25,23 @@
 // (clear log line, exit 0) when LLM_GATEWAY_API_KEY is absent — never a
 // silent network dependency.
 //
-// GATEWAY: same OpenAI-compatible HTTP contract as judge.mjs's
+// GATEWAY: OpenAI-compatible HTTP contract matching judge.mjs's
 // createGatewayFromEnv (LLM_GATEWAY_API_KEY / LLM_GATEWAY_URL, 30s timeout,
-// throws on a non-OK response, '' treated as an unset LLM_GATEWAY_URL). Model
-// override is LLM_TOOL_SELECTION_MODEL (default 'gpt-4o-mini', same default
-// judge.mjs uses) — a distinct env var from judge.mjs's LLM_JUDGE_MODEL so the
-// two advisory lanes can be pointed at different models independently. No
-// concurrency limit: judge.mjs's runJudge has none either, and this makes one
-// sequential call per scenario the same way. Every request also sets
-// `max_completion_tokens: 32` (a registered tool name is short; this caps a
-// prose-happy model well before the gateway default, on every one of the
-// sequential calls) and `temperature: 0` (single-sample determinism is
-// load-bearing for the week-over-week comparison this slice exists for, not
-// a quality preference — see createGatewayFromEnv for the parameter-name
-// rationale).
+// throws on non-OK response). Model override is LLM_TOOL_SELECTION_MODEL
+// (default 'gpt-4o-mini'). Requests set `max_completion_tokens` (default 1024,
+// configurable via LLM_TOOL_SELECTION_MAX_TOKENS so thinking/reasoning models
+// do not truncate answers) and `temperature: 0` for single-sample determinism.
 //
-// FORCED STRUCTURED ANSWER: the prompt asks for exactly one bare tool name.
-// Anything that is not an EXACT match to a registered tool name is scored as
-// an incorrect selection and counted in unparseable_rate — never thrown as a
-// harness error. A model ignoring the instruction is a measurement, not a
-// bug in this script.
+// FORCED STRUCTURED ANSWER: exact match to a registered tool name; any other
+// completion is scored as incorrect and counted in `unparseable_rate`.
 //
-// PARTIAL-RUN RESILIENCE: dozens of sequential live calls means a single transient
-// gateway error must not discard every completed scenario. A per-scenario
-// gateway failure is caught and recorded as its OWN pick class,
-// `gateway_error` — deliberately kept OUT of unparseable_rate (that metric is
-// about MODEL behavior; a dropped connection is infrastructure, not the model
-// declining to answer in-vocabulary). model_selection_accuracy_at_1 and
-// unparseable_rate are both computed over `n_answered` (scenarios that got a
-// real completion), with `n`, `n_answered` and `gateway_error_count` all
-// reported explicitly so the denominator is never implicit.
+// PARTIAL-RUN RESILIENCE: per-scenario gateway failures are caught as
+// `gateway_error` (excluded from accuracy/unparseable_rate) with `n`,
+// `n_answered`, and `gateway_error_count` reported explicitly.
 //
-// PROVENANCE: the response body's `model` field is recorded as
-// `served_model` (first observed value) plus `served_model_varied` (true if
-// the provider served more than one model across calls) — the env override
-// is a floating alias (e.g. 'gpt-4o-mini'), so week-over-week drift is only
-// attributable if the ACTUAL served model is on record.
-//
-// PROXY REUSE: the deterministic proxy's per-scenario top-1 pick is computed
-// with tool-selection.mjs's own exported `rankTools` (cosine-ranking) — the
-// SAME math the gate slice uses, never re-derived here. It only runs when
-// `runToolSelectionSlice` reports the embeddings fixture as valid ('ok');
-// absent or corrupt fixtures skip the agreement section with a clear note
-// (loadProxyOrReason), never a failure (report-only end to end).
+// PROVENANCE & PROXY REUSE: records response `served_model` /
+// `served_model_varied`, and compares against tool-selection.mjs's `rankTools`
+// when the embeddings fixture is valid (otherwise sets `agreement_note`).
 //
 // Usage: node eval/src/tool-selection-model.mjs [--json] [--embeddings-model openai-large-1536]
 import { readFileSync } from 'node:fs'
@@ -83,6 +57,20 @@ import { embeddingsFixtureName, rankTools, runToolSelectionSlice } from './tool-
 
 export const GATEWAY_API_KEY_ENV = 'LLM_GATEWAY_API_KEY'
 export const MODEL_ENV = 'LLM_TOOL_SELECTION_MODEL'
+export const MAX_TOKENS_ENV = 'LLM_TOOL_SELECTION_MAX_TOKENS'
+export const DEFAULT_MAX_COMPLETION_TOKENS = 1024
+
+/** Parse a positive integer max_completion_tokens budget, falling back to 1024. */
+export function parseMaxCompletionTokens(raw) {
+  if (typeof raw === 'number') {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : DEFAULT_MAX_COMPLETION_TOKENS
+  }
+  if (typeof raw !== 'string') return DEFAULT_MAX_COMPLETION_TOKENS
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return DEFAULT_MAX_COMPLETION_TOKENS
+  const parsed = Number(trimmed)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : DEFAULT_MAX_COMPLETION_TOKENS
+}
 
 const round = (n) => +n.toFixed(4)
 
@@ -131,26 +119,16 @@ export function parseToolAnswer(completion, toolNames) {
 }
 
 /**
- * OpenAI-compatible HTTP gateway — same contract as judge.mjs's
- * createGatewayFromEnv (30s timeout, throws on a non-OK response). Returns
- * null when the secret is absent so the caller skips the live lane cleanly.
- *
- * UNLIKE judge.mjs's gateway, `complete` resolves `{ text, model }` rather
- * than a bare string: `model` is the response body's served-model field
- * (provenance for `served_model` — see module header), not just the
- * requested alias.
+ * OpenAI-compatible HTTP gateway returning `{ text, model }` for served-model
+ * provenance. Returns null when the gateway API key is absent.
  */
 export function createGatewayFromEnv(env = process.env) {
   const apiKey = env[GATEWAY_API_KEY_ENV]
   if (!apiKey) return null
-  // `||` (not `??`) for BOTH: CI exports LLM_GATEWAY_URL from an optional
-  // secret and LLM_TOOL_SELECTION_MODEL from an optional Actions variable, so
-  // either arrives as '' when unset — treat empty string as unset for both,
-  // same convention judge.mjs uses for LLM_GATEWAY_URL (#122 class of bug: a
-  // step that unconditionally sets an env var from an unset vars./secrets.
-  // context passes '', and `??` would ship that empty string as the model).
+  // Treat '' as unset for optional CI secrets/variables (#122).
   const baseUrl = normalizeGatewayBaseUrl(env.LLM_GATEWAY_URL)
   const model = env[MODEL_ENV] || 'gpt-4o-mini'
+  const maxCompletionTokens = parseMaxCompletionTokens(env[MAX_TOKENS_ENV])
   return {
     async complete(prompt) {
       let res
@@ -161,23 +139,10 @@ export function createGatewayFromEnv(env = process.env) {
           body: JSON.stringify({
             model,
             messages: [{ role: 'user', content: prompt }],
-            // A registered tool name is at most 20 chars (~a handful of
-            // tokens); 32 leaves headroom for a stray wrapper (backticks,
-            // quotes) without ever truncating a valid name, but caps a
-            // prose-happy model well short of the gateway default on every
-            // one of the ~55 sequential calls this slice makes. `max_tokens`
-            // is DEPRECATED by OpenAI in favor of `max_completion_tokens`
-            // (and unsupported by o-series/reasoning models); neither judge.mjs
-            // nor packages/llm's OpenAI gateway sets a token cap today, so
-            // there is no existing convention to match — use the current,
-            // non-deprecated name.
-            max_completion_tokens: 32,
-            // Determinism is LOAD-BEARING here, not a quality preference: this
-            // slice is read week-over-week for drift against the deterministic
-            // proxy, and an unset temperature can default to a nonzero value on
-            // an OpenAI-compatible gateway, making single-sample picks vary
-            // night to night — noise indistinguishable from the drift being
-            // measured.
+            // Default 1024 (configurable via LLM_TOOL_SELECTION_MAX_TOKENS) so
+            // thinking/reasoning models do not exhaust budget before emitting a name.
+            max_completion_tokens: maxCompletionTokens,
+            // Single-sample determinism for week-over-week drift comparison.
             temperature: 0,
           }),
           signal: AbortSignal.timeout(30_000),

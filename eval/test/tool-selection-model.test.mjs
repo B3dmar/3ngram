@@ -253,7 +253,7 @@ test('createGatewayFromEnv returns a gateway when the secret is set', () => {
   assert.equal(typeof gateway.complete, 'function')
 })
 
-test('createGatewayFromEnv sends max_completion_tokens:32 and temperature:0 on every request', async () => {
+test('createGatewayFromEnv sends max_completion_tokens:1024 and temperature:0 on every request', async () => {
   // No real network: swap the global fetch for an inspecting fake for the
   // duration of this test only, then restore it — pins the exact request
   // body createGatewayFromEnv sends without a live gateway.
@@ -278,7 +278,7 @@ test('createGatewayFromEnv sends max_completion_tokens:32 and temperature:0 on e
   }
   assert.equal(requests.length, 2)
   for (const body of requests) {
-    assert.equal(body.max_completion_tokens, 32)
+    assert.equal(body.max_completion_tokens, 1024)
     assert.equal(body.temperature, 0)
   }
 })

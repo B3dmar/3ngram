@@ -49,6 +49,7 @@
 //   node eval/src/longmemeval.mjs --download [--force] [--k 5] [--json]
 //   node eval/src/longmemeval.mjs --download --sample longmemeval-s-sample-50 [--retriever real]
 //   node eval/src/longmemeval.mjs --judge [--fixture …] [--k 5] [--json]
+//   node eval/src/longmemeval.mjs --download [--sample …] --judge [--k 5] [--json]
 //
 // --ranks-out <path> also writes one JSON line per scored question with its
 // gold sessions' ranks (ids and numbers only, never text; #517), so a miss can
@@ -358,7 +359,16 @@ async function resolveOracleRetriever() {
   return retriever
 }
 
-if (args.includes('--download')) {
+const fixtureGiven = args.some((a) => a === '--fixture' || a.startsWith('--fixture='))
+if (fixtureGiven && args.includes('--download')) {
+  refuse('--fixture cannot be combined with --download')
+}
+
+async function loadInputDataset() {
+  if (!args.includes('--download')) {
+    const fixtureName = flag('fixture', 'longmemeval-s-subset')
+    return { dataset: loadFixture(fixtureName), fixture: fixtureName, provenance: {} }
+  }
   const { path, cached, bytes, sha256, url } = await ensureDataset({
     force: args.includes('--force'),
     variant: datasetName,
@@ -366,40 +376,47 @@ if (args.includes('--download')) {
   process.stderr.write(
     `dataset ${cached ? 'cached' : 'downloaded'} (${bytes} bytes${sha256 ? `, sha256 ${sha256}` : ''}) from ${url}\n`,
   )
-  let questions = normalizeQuestions([...readJsonArray(path)])
+  let dataset = [...readJsonArray(path)]
   if (sampleName !== undefined) {
     try {
-      questions = applySample(questions, loadSample(sampleName), sha256)
+      dataset = applySample(dataset, loadSample(sampleName), sha256)
     } catch (error) {
       refuse(`--sample ${sampleName}: ${error.message}`)
     }
   }
-  assertScorable(questions)
-  const retriever = await resolveOracleRetriever()
-  emit({
-    ...(await scoreQuestions(questions, { fixture: `longmemeval-${datasetName}-500q`, retriever })),
-    ...(sampleName === undefined ? {} : { sample: sampleName }),
-    source: 'download',
-  })
-} else if (args.includes('--judge')) {
-  const fixtureName = flag('fixture', 'longmemeval-s-subset')
-  const dataset = loadFixture(fixtureName)
+  return {
+    dataset,
+    fixture: `longmemeval-${datasetName}-500q`,
+    provenance: { ...(sampleName === undefined ? {} : { sample: sampleName }), source: 'download' },
+  }
+}
+
+async function runJudgeLane({ dataset, fixture, provenance }) {
+  const normalized = normalizeQuestions(dataset)
+  if (normalized.length === 0) refuse('no questions to judge')
   let gateway = createGatewayFromEnv()
   let mode = 'live'
   if (!gateway) {
     process.stderr.write(
       `--judge: ${GATEWAY_API_KEY_ENV} not set; using deterministic fake gateway (no live model).\n`,
     )
-    const golds = new Map(normalizeQuestions(dataset).map((q) => [q.question, q.answer]))
+    const golds = new Map(normalized.map((q) => [q.question, q.answer]))
     gateway = createFakeJudgeGateway(golds)
     mode = 'fake'
   }
-  const result = await runJudge(dataset, gateway, { k, fixture: fixtureName })
-  emit({ ...result, gateway: mode })
+  const result = await runJudge(dataset, gateway, { k, fixture })
+  emit({ ...result, ...provenance, gateway: mode })
+}
+
+const input = await loadInputDataset()
+if (args.includes('--judge')) {
+  await runJudgeLane(input)
 } else {
-  const fixtureName = flag('fixture', 'longmemeval-s-subset')
-  const questions = normalizeQuestions(loadFixture(fixtureName))
+  const questions = normalizeQuestions(input.dataset)
   assertScorable(questions)
   const retriever = await resolveOracleRetriever()
-  emit(await scoreQuestions(questions, { fixture: fixtureName, retriever }))
+  emit({
+    ...(await scoreQuestions(questions, { fixture: input.fixture, retriever })),
+    ...input.provenance,
+  })
 }
