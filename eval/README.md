@@ -179,9 +179,15 @@ The MAB metric **shape differs** from LongMemEval: it is **accuracy-over-turns**
 
 Default path (the only path PR-lane unit tests touch) is a deterministic, zero-dep, offline accuracy oracle over `fixtures/memoryagentbench-subset.json` (synthetic + license-clean): it ranks haystack sessions by lexical token-overlap (`lib.rankSessions`, shared with the LongMemEval oracle), then breaks ties by **recency** (newest `session_date` first — the Conflict Resolution semantic: an old and new session can match equally on tokens, so the agent must return the *newest* value), extracts the predicted answer from the top session's `has_answer` turns, and scores a hit iff the gold answer is contained there. Swap `lib.rankSessions` for the real Phase-1B retriever when it lands — identical to the LongMemEval lane.
 
-Opt-in `--download` slice: streams the **official MIT-licensed** upstream subsets (`ai-hyz/MemoryAgentBench` on HuggingFace — `Conflict_Resolution` + `Test_Time_Learning` parquet) into the gitignored cache, **pinning** `url` + `sha256` + `bytes` per subset (same empty-string-safe env-override contract as the LongMemEval lane; overridable via `MAB_<SUBSET>_URL` / `_SHA256` / `_BYTES`).
+Opt-in `--download` slice: streams the **official MIT-licensed** upstream subsets (`ai-hyz/MemoryAgentBench` on HuggingFace — `Conflict_Resolution` + `Test_Time_Learning` parquet) into the gitignored cache, **pinning** `url` + `sha256` + `bytes` per subset (same empty-string-safe env-override contract as the LongMemEval lane; overridable via `MAB_<SUBSET>_URL` / `_SHA256` / `_BYTES`), decodes the verified Parquet files with the zero-dependency reader (`src/parquet-reader.mjs` + `src/mab-parquet.mjs` — Thrift Compact Protocol, Snappy/uncompressed/GZIP/ZSTD, `PLAIN` + `RLE_DICTIONARY`, `DATA_PAGE` / `DATA_PAGE_V2`, failing closed with `ContentFreeError` per hard rule 6), and runs `runAccuracyOracle` over the decoded rows, emitting content-free accuracy metrics (`overall`, `by_subset`, `questions_scored`) alongside the per-subset `integrity` metadata.
 
-> **Deferred (no dependency added this batch):** parquet **decoding** of the downloaded subsets. The single lockfile slot was owned by another track, so no parquet-reader dependency was added. The `--download` lane therefore verifies pinned integrity (url/sha256/bytes) and reports a content-free result, but does **not** yet run the oracle over the decoded official rows — the default offline lane uses the synthetic fixture. Wiring the decode (vendored or zero-dep reader) is a follow-up.
+Observed offline-lexical baseline on the pinned official subsets (`node eval/src/memoryagentbench.mjs --download --json`, 1,500 questions across 14 rows):
+
+| Subset | Rows | Questions | Offline-lexical accuracy |
+|---|---:|---:|---:|
+| `conflict-resolution` | 8 | 800 | `0.4063` |
+| `test-time-learning` | 6 | 700 | `0.3486` |
+| **Overall** | **14** | **1,500** | **`0.3793`** |
 
 ## Tool-selection + description overlap (gated)
 
