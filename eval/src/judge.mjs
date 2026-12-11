@@ -18,6 +18,11 @@
 //     nightly lane SKIPS live calls instead of failing — never a silent
 //     network dependency in the default path.
 
+import {
+  ContentFreeError,
+  normalizeGatewayBaseUrl,
+  parseGatewayJson,
+} from './content-free-error.mjs'
 import { normalizeQuestions, rankSessions, sessionText } from './lib.mjs'
 
 export const SYNTH_OPERATION = 'longmemeval-answer-synthesis'
@@ -115,22 +120,40 @@ export function createGatewayFromEnv(env = process.env) {
   // `??` the model line shipped that empty string as the requested model, the
   // same #122 class of bug tool-selection-model.mjs already documents at its own
   // createGatewayFromEnv.
-  const baseUrl = (env.LLM_GATEWAY_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
+  const baseUrl = normalizeGatewayBaseUrl(env.LLM_GATEWAY_URL)
   const model = env.LLM_JUDGE_MODEL || 'gpt-4o-mini'
+  let firstServedModel = null
+  let servedModelVaried = false
   return {
+    servedModel() {
+      return firstServedModel
+    },
+    servedModelVaried() {
+      return servedModelVaried
+    },
     embed() {
       return Promise.reject(new Error('embed not used by --judge'))
     },
     async complete(prompt, _operation) {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }] }),
-        signal: AbortSignal.timeout(30_000),
-      })
-      if (!res.ok) throw new Error(`gateway error: ${res.status} ${res.statusText}`)
-      const data = await res.json()
-      return data.choices?.[0]?.message?.content ?? ''
+      let res
+      try {
+        res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }] }),
+          signal: AbortSignal.timeout(30_000),
+        })
+      } catch (err) {
+        const name = err instanceof Error ? err.name : 'Error'
+        throw new ContentFreeError(`gateway error: ${name}`)
+      }
+      const data = await parseGatewayJson(res)
+      if (typeof data.model === 'string' && data.model.length > 0) {
+        if (firstServedModel === null) firstServedModel = data.model
+        else if (data.model !== firstServedModel) servedModelVaried = true
+      }
+      const content = data.choices?.[0]?.message?.content
+      return typeof content === 'string' ? content : ''
     },
   }
 }
@@ -162,11 +185,18 @@ export async function runJudge(dataset, gateway, { k = 5, fixture = 'unknown' } 
     if (isCorrect) perType[q.question_type].correct++
   }
   const n = questions.length || 1
+  const servedModel = gateway.servedModel?.() ?? null
   return {
     harness: 'longmemeval-judge',
     tier: 'advisory',
     fixture,
     k,
+    ...(servedModel
+      ? {
+          served_model: servedModel,
+          served_model_varied: gateway.servedModelVaried?.() ?? false,
+        }
+      : {}),
     questions: questions.length,
     metrics: { answer_accuracy: +(correct / n).toFixed(4) },
     by_question_type: Object.fromEntries(
