@@ -285,6 +285,45 @@ passes it from the `LLM_TOOL_SELECTION_MODEL` repo/org Actions **variable**
 LLM_GATEWAY_API_KEY=… pnpm --filter @3ngram/eval run tool-selection-model [-- --json]
 ```
 
+### Gemini gateway & offline GPU rerank spike (#609)
+
+Both `src/judge.mjs` and `src/tool-selection-model.mjs` work against Gemini's OpenAI-compatible
+endpoint (`LLM_GATEWAY_URL=https://generativelanguage.googleapis.com/v1beta/openai/`, with or
+without a trailing slash), preserve `served_model` (including `models/gemini-...`), and emit
+content-free errors (`status`, `code`, `type`, `param` only — never `error.message`) for both
+OpenAI-shaped and Google-shaped object/array error payloads:
+
+```bash
+LLM_GATEWAY_API_KEY=… \
+LLM_GATEWAY_URL=https://generativelanguage.googleapis.com/v1beta/openai/ \
+LLM_TOOL_SELECTION_MODEL=gemini-2.5-flash \
+  pnpm --filter @3ngram/eval run tool-selection-model -- --json
+
+LLM_GATEWAY_API_KEY=… \
+LLM_GATEWAY_URL=https://generativelanguage.googleapis.com/v1beta/openai/ \
+LLM_JUDGE_MODEL=gemini-2.5-flash \
+  node eval/src/longmemeval.mjs --judge --json
+```
+
+For offline GPU cross-encoder reranking without adding workspace dependencies, export top-k
+candidates (into gitignored `eval/.cache/` or an external path — tracked repo paths are refused),
+rerank them on a GPU runtime (e.g. Colab), and score baseline vs reranked metrics locally:
+
+```bash
+# 1. Export top-25 BM25 candidates (prints content-free counts only)
+node eval/scripts/rerank-export.mjs \
+  --download --sample longmemeval-s-sample-50 --retriever bm25 --top-k 25 \
+  --out eval/.cache/lme-s-50-bm25-top25.jsonl
+
+# 2. Run a cross-encoder reranker on GPU (produces JSONL with question_id + scores or ranked_session_ids)
+
+# 3. Compare baseline vs reranked LongMemEval metrics (content-free JSON)
+node eval/scripts/rerank-score.mjs \
+  --export eval/.cache/lme-s-50-bm25-top25.jsonl \
+  --reranked eval/.cache/lme-s-50-reranked.jsonl \
+  --k 5 --json
+```
+
 ## Regenerating fixtures (`pipeline/`)
 
 Manual, network-using, in order: export (psql from the production database) → `anonymize.mjs` (Claude Haiku; PII scan after) → `gen-queries.mjs` → `embed.mjs openai-large-1536`. Regeneration invalidates floors — re-record and justify in the PR.

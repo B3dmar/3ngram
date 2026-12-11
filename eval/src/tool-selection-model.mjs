@@ -73,6 +73,11 @@
 import { readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import {
+  ContentFreeError,
+  normalizeGatewayBaseUrl,
+  parseGatewayJson,
+} from './content-free-error.mjs'
 import { parseFlag } from './lib.mjs'
 import { embeddingsFixtureName, rankTools, runToolSelectionSlice } from './tool-selection.mjs'
 
@@ -144,40 +149,48 @@ export function createGatewayFromEnv(env = process.env) {
   // same convention judge.mjs uses for LLM_GATEWAY_URL (#122 class of bug: a
   // step that unconditionally sets an env var from an unset vars./secrets.
   // context passes '', and `??` would ship that empty string as the model).
-  const baseUrl = (env.LLM_GATEWAY_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
+  const baseUrl = normalizeGatewayBaseUrl(env.LLM_GATEWAY_URL)
   const model = env[MODEL_ENV] || 'gpt-4o-mini'
   return {
     async complete(prompt) {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'user', content: prompt }],
-          // A registered tool name is at most 20 chars (~a handful of
-          // tokens); 32 leaves headroom for a stray wrapper (backticks,
-          // quotes) without ever truncating a valid name, but caps a
-          // prose-happy model well short of the gateway default on every
-          // one of the ~55 sequential calls this slice makes. `max_tokens`
-          // is DEPRECATED by OpenAI in favor of `max_completion_tokens`
-          // (and unsupported by o-series/reasoning models); neither judge.mjs
-          // nor packages/llm's OpenAI gateway sets a token cap today, so
-          // there is no existing convention to match — use the current,
-          // non-deprecated name.
-          max_completion_tokens: 32,
-          // Determinism is LOAD-BEARING here, not a quality preference: this
-          // slice is read week-over-week for drift against the deterministic
-          // proxy, and an unset temperature can default to a nonzero value on
-          // an OpenAI-compatible gateway, making single-sample picks vary
-          // night to night — noise indistinguishable from the drift being
-          // measured.
-          temperature: 0,
-        }),
-        signal: AbortSignal.timeout(30_000),
-      })
-      if (!res.ok) throw new Error(`gateway error: ${res.status} ${res.statusText}`)
-      const data = await res.json()
-      return { text: data.choices?.[0]?.message?.content ?? '', model: data.model }
+      let res
+      try {
+        res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: 'user', content: prompt }],
+            // A registered tool name is at most 20 chars (~a handful of
+            // tokens); 32 leaves headroom for a stray wrapper (backticks,
+            // quotes) without ever truncating a valid name, but caps a
+            // prose-happy model well short of the gateway default on every
+            // one of the ~55 sequential calls this slice makes. `max_tokens`
+            // is DEPRECATED by OpenAI in favor of `max_completion_tokens`
+            // (and unsupported by o-series/reasoning models); neither judge.mjs
+            // nor packages/llm's OpenAI gateway sets a token cap today, so
+            // there is no existing convention to match — use the current,
+            // non-deprecated name.
+            max_completion_tokens: 32,
+            // Determinism is LOAD-BEARING here, not a quality preference: this
+            // slice is read week-over-week for drift against the deterministic
+            // proxy, and an unset temperature can default to a nonzero value on
+            // an OpenAI-compatible gateway, making single-sample picks vary
+            // night to night — noise indistinguishable from the drift being
+            // measured.
+            temperature: 0,
+          }),
+          signal: AbortSignal.timeout(30_000),
+        })
+      } catch (err) {
+        const name = err instanceof Error ? err.name : 'Error'
+        throw new ContentFreeError(`gateway error: ${name}`)
+      }
+      const data = await parseGatewayJson(res)
+      const content = data.choices?.[0]?.message?.content
+      const servedModel =
+        typeof data.model === 'string' && data.model.length > 0 ? data.model : undefined
+      return { text: typeof content === 'string' ? content : '', model: servedModel }
     },
   }
 }
