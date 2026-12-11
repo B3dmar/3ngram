@@ -35,6 +35,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { formatReport } from './forgetting-eval-report.mjs'
 import {
   assertThresholdMode,
   barEvidence,
@@ -401,77 +402,7 @@ export async function runForgettingEval(options = {}) {
   return metrics
 }
 
-const cell = (p) =>
-  p.precision === null ? '-' : `${p.precision.toFixed(3)} (${p.correct}/${p.proposed})`
-const col = (s, w) => String(s).padEnd(w)
-
-/** The compact table the CLI prints. Ids, counts and scores only. */
-export function formatReport(m) {
-  const lines = [
-    `forgetting eval (report-only, not gated): mode ${m.mode}, model ${m.model ?? 'n/a'}`,
-    `golden ${m.golden.sha256.slice(0, 12)}: ${m.golden.memories} memories, ${m.golden.labels} labels (${Object.entries(
-      m.golden.bySlice,
-    )
-      .map(([s, n]) => `${s} ${n}`)
-      .join(', ')})`,
-    `pass${m.thresholds.frozen ? ' (built-in thresholds)' : ''}: items ${m.pass.items}, batches ${m.pass.batches}, proposed ${m.pass.proposed}, dismissed ${m.pass.dismissed}, skipped ${m.pass.skipped}`,
-    `verdicts: ${m.verdicts.total} total, ${m.verdicts.proposed} proposed, ${m.verdicts.dismissed} below threshold, ${m.verdicts.keep} keep`,
-    '',
-    `${col('split', 8)}${col('archive', 14)}${col('supersede', 14)}${col('combined', 14)}${col('conflict', 14)}${col('keep-rate', 12)}${col('collapses', 10)}ece`,
-  ]
-  for (const [name, s] of Object.entries(m.splits)) {
-    const keep =
-      s.keepRate.rate === null
-        ? '-'
-        : `${s.keepRate.rate.toFixed(2)} (${s.keepRate.kept}/${s.keepRate.stillValid})`
-    lines.push(
-      `${col(name, 8)}${col(cell(s.precision.archive), 14)}${col(cell(s.precision.supersede), 14)}${col(cell(s.precision.combined), 14)}${col(cell(s.precision.conflict), 14)}${col(keep, 12)}${col(s.falseCollapses.count, 10)}${s.ece.value ?? '-'}`,
-    )
-  }
-  lines.push('', 'by type (all):')
-  for (const [type, actions] of Object.entries(m.splits.all.precision.byType)) {
-    const parts = Object.entries(actions).map(([a, p]) => `${a} ${cell(p)}`)
-    lines.push(`  ${col(type, 12)}${parts.join('  ')}`)
-  }
-  const actions = (t) =>
-    ['archive', 'supersede', 'conflict'].map((a) => `${a} ${t[a] ?? 'none'}`).join(', ')
-  if (m.thresholds.frozen) {
-    lines.push(
-      '',
-      `frozen thresholds (calibration ${m.thresholds.source.sha256.slice(0, 12)}, model ${m.thresholds.model}): ${actions(m.thresholds.frozen)}`,
-    )
-    const e = m.barEvidence
-    if (e) {
-      const verdict = (met) => (met ? 'met' : 'not met')
-      lines.push(
-        `bar diagnostics, all items whatever their split (provenance: ${e.provenance}):`,
-        `  archive ${cell(e.archive)}, needs >= ${e.bar.archivePrecision} over >= ${e.bar.minArchiveProposals}: ${verdict(e.met.archive)}`,
-        `  episodic collapses ${e.recurringEpisodicCollapses}, needs ${e.bar.recurringEpisodicCollapses}: ${verdict(e.met.recurringEpisodicCollapses)}`,
-        e.met.overall === null
-          ? '  bar overall: not evaluated (personal evidence not asserted)'
-          : `  bar overall (report-only, enables nothing): ${verdict(e.met.overall)}`,
-      )
-    }
-    return lines.join('\n')
-  }
-  const use = m.golden.calibration ? 'selection input' : 'diagnostic only, never a selection'
-  lines.push(
-    '',
-    `threshold sweep on the ${m.thresholds.split} split (${use}; precision, correct/proposals):`,
-  )
-  lines.push(
-    `  left out of the sweep: ${m.thresholds.excludedSlices.join(', ')} (production never sends these rows)`,
-  )
-  lines.push(`  ${col('t', 6)}${col('archive', 16)}${col('supersede', 16)}conflict`)
-  for (const [i, row] of m.thresholds.archive.entries()) {
-    const at = (a) => cell(m.thresholds[a][i])
-    lines.push(
-      `  ${col(row.threshold.toFixed(2), 6)}${col(at('archive'), 16)}${col(at('supersede'), 16)}${at('conflict')}`,
-    )
-  }
-  if (m.selected) lines.push('', `selected by the pre-registered rule: ${actions(m.selected)}`)
-  return lines.join('\n')
-}
+export { formatReport }
 
 /** CLI args to options. A threshold flag given without a path throws: no silent fallback. */
 export function cliOptions(args) {

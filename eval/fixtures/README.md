@@ -63,18 +63,18 @@ whatever its fixed split label (the private set's two `dev`-labelled items inclu
 thresholds frozen from this fixture's dev split. Synthetic results, this fixture's included, never
 count toward it, and nothing here enables the pass.
 
-**Amended by the owner decision of 2026-12-05, after two live calibration runs (#598).** The
-selection sweep leaves out the `recurring-episodic` slice (`SELECTION_EXCLUDED_SLICES`), for all
-three actions, because production never sends those rows to the pass: `event` and `note` rows enter
-neither stale singles nor conflict pairing. Selection therefore reads 160 of the 190 labels. That
-reach is the reason. What prompted it is narrower and is one run's figure. Both runs used
-`jev-1.14.0` on 2026-12-04, and the rule selected nothing in either. The first reported archive at
-39 of 46 at the 0.50 cut-off and kept no per-item verdicts, so its wrong archives are not
-attributed. The second kept them, privately and outside this repository: archive 39 of 43 at 0.50,
-with all four wrong archives on recurring-episodic rows. This is a change made after seeing
-results, and is recorded as one. What it does not change: the slice still counts as collapses in
-every report, and the bar's zero-collapse condition on the private set stands. A thresholds file
-selected before the amendment (version 1) is refused.
+**Amended by the owner decision of 2026-12-05, after two live calibration runs with the shipped
+wording (#598).** The selection sweep leaves out the `recurring-episodic` slice
+(`SELECTION_EXCLUDED_SLICES`), for all three actions, because production never sends those rows to
+the pass: `event` and `note` rows enter neither stale singles nor conflict pairing. Selection
+therefore reads 160 of the 190 labels. That reach is the reason. What prompted it is narrower and
+is one run's figure. Both runs used `jev-1.14.0` on 2026-12-04, and the rule selected nothing in
+either. The first reported archive at 39 of 46 at the 0.50 cut-off and kept no per-item verdicts,
+so its wrong archives are not attributed. The second kept them, privately and outside this
+repository: archive 39 of 43 at 0.50, with all four wrong archives on recurring-episodic rows. This
+is a change made after seeing results, and is recorded as one. What it does not change: the slice
+still counts as collapses in every report, and the bar's zero-collapse condition on the private set
+stands. A thresholds file selected before the amendment (version 1) is refused.
 
 Same schema, wholly invented: a fictional software studio (projects wren, heron, sorrel, larkspur,
 kestrel, studio-ops) and its lead's fictional personal life, written without reference to any

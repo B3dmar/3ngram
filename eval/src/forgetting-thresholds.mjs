@@ -51,12 +51,12 @@ export const SELECTION_RULE = Object.freeze({
  * conflict pairing (docs/concepts/forgetting-pass.mdx, "Eval plan").
  *
  * AMENDMENT to the pre-registration, owner decision of 2026-12-05, made after
- * two live calibration runs and recorded as such (issue #598). The reason is
- * the reach of the shipped pass, not a figure. What prompted it: in the run that
- * kept per-item verdicts (jev-1.14.0, archive 39 of 43 at the 0.50 cut-off) all
- * four wrong archives were recurring-episodic rows. The slice still counts
- * where it always did: the report's collapse count and the enablement bar's
- * zero-collapse condition are unchanged.
+ * two live calibration runs with the shipped wording and recorded as such
+ * (issue #598). The reason is the reach of the shipped pass, not a figure. What
+ * prompted it: in the run that kept per-item verdicts (jev-1.14.0, archive 39
+ * of 43 at the 0.50 cut-off) all four wrong archives were recurring-episodic
+ * rows. The slice still counts where it always did: the report's collapse count
+ * and the enablement bar's zero-collapse condition are unchanged.
  */
 export const SELECTION_EXCLUDED_SLICES = Object.freeze(['recurring-episodic'])
 
