@@ -233,6 +233,32 @@ test('fails closed with ContentFreeError on corrupt/truncated/unsupported parque
       err.message.includes('unsupported compression codec invalid') &&
       !err.message.includes(footerSentinel),
   )
+
+  // Null elements inside questions or answers lists must NOT be silently dropped -> fail closed
+  const nullQuestion = buildSyntheticMabParquet(
+    [[{ context: 'Here is a list of facts:\n0. A.\n', questions: [null, 'q'], answers: [['A']] }]],
+    { codec: 0 },
+  )
+  assert.throws(
+    () => decodeMabParquet(nullQuestion, { subset: 'conflict-resolution' }),
+    ContentFreeError,
+  )
+  const nullAnswer = buildSyntheticMabParquet(
+    [
+      [
+        {
+          context: 'Here is a list of facts:\n0. A.\n',
+          questions: ['q'],
+          answers: [[null, 'A']],
+        },
+      ],
+    ],
+    { codec: 0 },
+  )
+  assert.throws(
+    () => decodeMabParquet(nullAnswer, { subset: 'conflict-resolution' }),
+    ContentFreeError,
+  )
 })
 
 test('runDownloadEval scores synthetic parquet offline and emits zero content (hard rule 6)', async () => {

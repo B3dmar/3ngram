@@ -243,12 +243,16 @@ function encodeStringList(rows, maxDef) {
   for (const list of rows) {
     if (list.length === 0) {
       reps.push(0)
-      defs.push(maxDef - 1)
+      defs.push(maxDef - 2)
     } else {
       for (let i = 0; i < list.length; i++) {
         reps.push(i === 0 ? 0 : 1)
-        defs.push(maxDef)
-        values.push(list[i])
+        if (list[i] === null) {
+          defs.push(maxDef - 1)
+        } else {
+          defs.push(maxDef)
+          values.push(list[i])
+        }
       }
     }
   }
@@ -274,8 +278,12 @@ function encodeNestedStringList(rows) {
       }
       for (let j = 0; j < inner.length; j++) {
         reps.push(j === 0 ? (i === 0 ? 0 : 1) : 2)
-        defs.push(5)
-        values.push(inner[j])
+        if (inner[j] === null) {
+          defs.push(4)
+        } else {
+          defs.push(5)
+          values.push(inner[j])
+        }
       }
     }
   }

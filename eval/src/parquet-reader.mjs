@@ -302,17 +302,20 @@ export function materializeScalarColumn(col, numRows) {
   return rows
 }
 
-/** Materialize a 1D list leaf column (maxRep === 1) into one array per row. */
+/** Materialize a 1D list leaf column (maxRep === 1) into one array per row, preserving null elements. */
 export function materializeListColumn(col, numRows) {
   if (col.maxRep !== 1) throw failParquet(`expected 1D list column for ${col.path}`)
+  const elemPresentDef = col.repDefLevels[0] ?? 1
   const rows = []
   let vi = 0
   for (let i = 0; i < col.repLevels.length; i++) {
     const rep = col.repLevels[i]
+    const def = col.defLevels[i]
     if (rep === 0) rows.push([])
     else if (rep !== 1 || rows.length === 0)
       throw failParquet(`invalid repetition level in ${col.path}`)
-    if (col.defLevels[i] === col.maxDef) rows[rows.length - 1].push(col.values[vi++])
+    if (def === col.maxDef) rows[rows.length - 1].push(col.values[vi++])
+    else if (def >= elemPresentDef) rows[rows.length - 1].push(null)
   }
   if (rows.length !== numRows || vi !== col.values.length) {
     throw failParquet(`row count mismatch in list column ${col.path}`)
@@ -320,10 +323,11 @@ export function materializeListColumn(col, numRows) {
   return rows
 }
 
-/** Materialize a 2D nested-list leaf column (maxRep === 2) into string[][] per row. */
+/** Materialize a 2D nested-list leaf column (maxRep === 2) into (string|null)[][] per row. */
 export function materializeNestedListColumn(col, numRows) {
   if (col.maxRep !== 2) throw failParquet(`expected 2D list column for ${col.path}`)
   const outerPresentDef = col.repDefLevels[0] ?? 1
+  const innerPresentDef = col.repDefLevels[1] ?? col.maxDef
   const rows = []
   let vi = 0
   for (let i = 0; i < col.repLevels.length; i++) {
@@ -342,8 +346,11 @@ export function materializeNestedListColumn(col, numRows) {
     } else {
       throw failParquet(`invalid repetition level ${rep} in ${col.path}`)
     }
-    if (def === col.maxDef)
+    if (def === col.maxDef) {
       rows[rows.length - 1][rows[rows.length - 1].length - 1].push(col.values[vi++])
+    } else if (def >= innerPresentDef) {
+      rows[rows.length - 1][rows[rows.length - 1].length - 1].push(null)
+    }
   }
   if (rows.length !== numRows || vi !== col.values.length) {
     throw failParquet(`row count mismatch in nested-list column ${col.path}`)
