@@ -436,4 +436,47 @@ test('exportRerankRows skips abstention and upstream no-target questions; scoreR
   assert.equal(scored.delta.metrics.session_recall_at_1, 1)
   assert.equal(scored.delta.metrics.session_mrr, 0.5)
   assert.equal(scored.delta.metrics.session_ndcg_any_at_5, 0)
+
+  // paper protocol exports every question (including abstention), matching longmemeval.mjs.
+  const paperExport = exportRerankRows(syntheticQuestions, {
+    retriever: 'lexical',
+    protocol: 'paper',
+    topK: 5,
+  })
+  assert.equal(paperExport.summary.exported, 3)
+  assert.equal(paperExport.summary.abstention_skipped, 0)
+
+  // ranked_session_ids must be a permutation of candidate_session_ids (no dropped or invented IDs).
+  assert.throws(
+    () =>
+      scoreRerankComparison(
+        [
+          {
+            question_id: 'q_perm',
+            ability: 'information-extraction',
+            gold_session_ids: ['g1', 'g2'],
+            candidate_session_ids: ['d1', 'g1'],
+          },
+        ],
+        [{ question_id: 'q_perm', ranked_session_ids: ['g1', 'g2'] }],
+        { k: 1, protocol: 'answer-ids' },
+      ),
+    ContentFreeError,
+  )
+  assert.throws(
+    () =>
+      scoreRerankComparison(
+        [
+          {
+            question_id: 'q_dup',
+            ability: 'information-extraction',
+            gold_session_ids: ['g1'],
+            candidate_session_ids: ['d1', 'g1'],
+          },
+        ],
+        [{ question_id: 'q_dup', ranked_session_ids: ['g1', 'g1'] }],
+        { k: 1, protocol: 'answer-ids' },
+      ),
+    ContentFreeError,
+  )
 })

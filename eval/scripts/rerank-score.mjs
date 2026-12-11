@@ -82,17 +82,38 @@ function corpusForScoring(candidateIds, goldIds) {
   return [...candidateIds, ...missingGold]
 }
 
+/** Assert `ranked` is a multiset permutation of `candidates` (no dropped, duplicated, or invented IDs). */
+function assertCandidatePermutation(qid, ranked, candidates) {
+  if (ranked.length !== candidates.length) {
+    throw new ContentFreeError(
+      `${qid}: ranked_session_ids length (${ranked.length}) does not match candidate_session_ids (${candidates.length})`,
+    )
+  }
+  const counts = new Map()
+  for (const id of candidates) counts.set(id, (counts.get(id) ?? 0) + 1)
+  for (const id of ranked) {
+    if (typeof id !== 'string') {
+      throw new ContentFreeError(`${qid}: ranked_session_ids must contain only strings`)
+    }
+    const remaining = counts.get(id) ?? 0
+    if (remaining === 0) {
+      throw new ContentFreeError(
+        `${qid}: ranked_session_ids is not a permutation of candidate_session_ids`,
+      )
+    }
+    counts.set(id, remaining - 1)
+  }
+}
+
 /** Resolve one question's reranked session order from `ranked_session_ids` or parallel `scores`. */
 export function resolveRerankedIds(exportRow, rerankRow) {
   const qid = exportRow.question_id
+  const candidates = exportRow.candidate_session_ids
   if (Array.isArray(rerankRow.ranked_session_ids)) {
-    if (!rerankRow.ranked_session_ids.every((id) => typeof id === 'string')) {
-      throw new ContentFreeError(`${qid}: ranked_session_ids must contain only strings`)
-    }
+    assertCandidatePermutation(qid, rerankRow.ranked_session_ids, candidates)
     return rerankRow.ranked_session_ids
   }
   if (Array.isArray(rerankRow.scores)) {
-    const candidates = exportRow.candidate_session_ids
     if (rerankRow.scores.length !== candidates.length) {
       throw new ContentFreeError(
         `${qid}: scores length (${rerankRow.scores.length}) does not match candidate_session_ids (${candidates.length})`,
@@ -178,6 +199,32 @@ function accumulateRow(state, row, rerankRow, k) {
   tally(state.rerankByAbility[ability], rerankScore)
 }
 
+function buildComparisonReport(
+  state,
+  { k, protocol, totalQuestions, abstentionSkipped, noTargetSkipped },
+) {
+  const baselineMetrics = rates(state.baseTotal, k)
+  const rerankedMetrics = rates(state.rerankTotal, k)
+  const baselineAbilities = abilityRows(state.baseByAbility, k)
+  const rerankedAbilities = abilityRows(state.rerankByAbility, k)
+  return {
+    harness: 'longmemeval-rerank-score',
+    tier: 'advisory',
+    k,
+    protocol,
+    questions: totalQuestions,
+    scored: state.baseTotal.n,
+    abstention_skipped: abstentionSkipped,
+    ...(protocol === 'upstream' ? { no_target_skipped: noTargetSkipped } : {}),
+    baseline: { metrics: baselineMetrics, by_ability: baselineAbilities },
+    reranked: { metrics: rerankedMetrics, by_ability: rerankedAbilities },
+    delta: {
+      metrics: diffMetrics(baselineMetrics, rerankedMetrics),
+      by_ability: diffAbilities(baselineAbilities, rerankedAbilities),
+    },
+  }
+}
+
 /** Compute baseline, reranked, and delta LongMemEval retrieval metrics over exported rows. */
 export function scoreRerankComparison(
   exportRows,
@@ -230,28 +277,13 @@ export function scoreRerankComparison(
   if (state.baseTotal.n === 0) {
     throw new ContentFreeError(`no scorable questions under --protocol ${protocol}`)
   }
-
-  const baselineMetrics = rates(state.baseTotal, k)
-  const rerankedMetrics = rates(state.rerankTotal, k)
-  const baselineAbilities = abilityRows(state.baseByAbility, k)
-  const rerankedAbilities = abilityRows(state.rerankByAbility, k)
-
-  return {
-    harness: 'longmemeval-rerank-score',
-    tier: 'advisory',
+  return buildComparisonReport(state, {
     k,
     protocol,
-    questions: exportRows.length,
-    scored: state.baseTotal.n,
-    abstention_skipped: abstentionSkipped,
-    ...(protocol === 'upstream' ? { no_target_skipped: noTargetSkipped } : {}),
-    baseline: { metrics: baselineMetrics, by_ability: baselineAbilities },
-    reranked: { metrics: rerankedMetrics, by_ability: rerankedAbilities },
-    delta: {
-      metrics: diffMetrics(baselineMetrics, rerankedMetrics),
-      by_ability: diffAbilities(baselineAbilities, rerankedAbilities),
-    },
-  }
+    totalQuestions: exportRows.length,
+    abstentionSkipped,
+    noTargetSkipped,
+  })
 }
 
 function flagGiven(args, name) {

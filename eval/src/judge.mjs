@@ -122,13 +122,14 @@ export function createGatewayFromEnv(env = process.env) {
   // createGatewayFromEnv.
   const baseUrl = normalizeGatewayBaseUrl(env.LLM_GATEWAY_URL)
   const model = env.LLM_JUDGE_MODEL || 'gpt-4o-mini'
-  const servedModels = []
+  let firstServedModel = null
+  let servedModelVaried = false
   return {
     servedModel() {
-      return servedModels[0] ?? null
+      return firstServedModel
     },
     servedModelVaried() {
-      return new Set(servedModels).size > 1
+      return servedModelVaried
     },
     embed() {
       return Promise.reject(new Error('embed not used by --judge'))
@@ -148,7 +149,8 @@ export function createGatewayFromEnv(env = process.env) {
       }
       const data = await parseGatewayJson(res)
       if (typeof data.model === 'string' && data.model.length > 0) {
-        servedModels.push(data.model)
+        if (firstServedModel === null) firstServedModel = data.model
+        else if (data.model !== firstServedModel) servedModelVaried = true
       }
       const content = data.choices?.[0]?.message?.content
       return typeof content === 'string' ? content : ''

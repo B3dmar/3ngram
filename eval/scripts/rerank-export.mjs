@@ -18,7 +18,7 @@
 //   node eval/scripts/rerank-export.mjs --download [--dataset s|m] \
 //     [--sample longmemeval-s-sample-50] --out eval/.cache/pairs.jsonl
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { bm25Scores, rankByScore, spaceTokens, userTurnsText } from '../src/bm25.mjs'
 import { ContentFreeError } from '../src/content-free-error.mjs'
@@ -59,7 +59,7 @@ function resolveCanonicalPath(targetPath) {
 /** True when `child` is `parent` or a descendant of `parent`. */
 function isInsideDir(child, parent) {
   const rel = relative(parent, child)
-  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+  return rel === '' || (rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel))
 }
 
 /**
@@ -105,10 +105,27 @@ function rankSessionsWithText(retrieverName, question, sessions) {
   })
 }
 
+function buildExportRow(q, retriever, rule, topK) {
+  const goldSessionIds = rule.gold(q)
+  const top = rankSessionsWithText(retriever, q.question, q.haystack_sessions).slice(0, topK)
+  const candidateSessionIds = top.map((c) => c.session_id)
+  const goldSet = new Set(goldSessionIds)
+  const firstGold = candidateSessionIds.findIndex((id) => goldSet.has(id))
+  return {
+    question_id: q.question_id,
+    ability: abilityOf(q),
+    gold_session_ids: goldSessionIds,
+    candidate_session_ids: candidateSessionIds,
+    gold_index: firstGold === -1 ? null : firstGold,
+    query: q.question,
+    candidates: top.map((c) => c.text),
+  }
+}
+
 /**
  * Build JSONL export rows and content-free counts for a normalized question list.
- * Abstention questions are always skipped (no retrieval target to rerank); under
- * `--protocol upstream`, questions without a flagged user turn are skipped too.
+ * Follows the protocol's abstention and target rules (`answer-ids` and `upstream`
+ * skip abstention questions; `paper` scores every question as published).
  */
 export function exportRerankRows(
   questions,
@@ -132,7 +149,7 @@ export function exportRerankRows(
   let abstentionSkipped = 0
   let noTargetSkipped = 0
   for (const q of questions) {
-    if (isAbstention(q.question_id)) {
+    if (!rule.scoresAbstention && isAbstention(q.question_id)) {
       abstentionSkipped++
       continue
     }
@@ -140,20 +157,7 @@ export function exportRerankRows(
       noTargetSkipped++
       continue
     }
-    const goldSessionIds = rule.gold(q)
-    const top = rankSessionsWithText(retriever, q.question, q.haystack_sessions).slice(0, topK)
-    const candidateSessionIds = top.map((c) => c.session_id)
-    const goldSet = new Set(goldSessionIds)
-    const firstGold = candidateSessionIds.findIndex((id) => goldSet.has(id))
-    rows.push({
-      question_id: q.question_id,
-      ability: abilityOf(q),
-      gold_session_ids: goldSessionIds,
-      candidate_session_ids: candidateSessionIds,
-      gold_index: firstGold === -1 ? null : firstGold,
-      query: q.question,
-      candidates: top.map((c) => c.text),
-    })
+    rows.push(buildExportRow(q, retriever, rule, topK))
   }
   return {
     rows,
