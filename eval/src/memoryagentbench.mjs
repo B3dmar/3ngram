@@ -43,7 +43,7 @@
 import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { ContentFreeError } from './content-free-error.mjs'
+import { ContentFreeError, safeErrorField } from './content-free-error.mjs'
 import { ensureMemoryAgentBenchSubset, MAB_SUBSETS } from './download.mjs'
 import { parseFlag, rankSessions, sessionText, tokenize } from './lib.mjs'
 import { readMabParquetFile } from './mab-parquet.mjs'
@@ -262,7 +262,10 @@ async function runDownloadEval(targets, { force = false, log = () => {} } = {}, 
   const integrity = {}
   for (const name of targets) {
     if (!MAB_SUBSETS.includes(name)) {
-      throw new ContentFreeError(`unknown MAB subset: ${name} (known: ${MAB_SUBSETS.join(', ')})`)
+      const safeName = safeErrorField(name) ?? 'invalid'
+      throw new ContentFreeError(
+        `unknown MAB subset: ${safeName} (known: ${MAB_SUBSETS.join(', ')})`,
+      )
     }
     const dl = await ensureSubset(name, { force })
     log(

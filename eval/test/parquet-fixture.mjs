@@ -425,7 +425,11 @@ function writeColumnChunk(col, state, options) {
         [1, 5, 6],
         [2, 9, [5, [0, 3, 8]]],
         [3, 9, [8, col.path]],
-        [4, 5, options.codec],
+        [
+          4,
+          options.rawCodecField ? options.rawCodecField[0] : 5,
+          options.rawCodecField ? options.rawCodecField[1] : options.codec,
+        ],
         [5, 6, BigInt(col.defs.length)],
         [6, 6, BigInt(totalUncomp)],
         [7, 6, BigInt(totalComp)],

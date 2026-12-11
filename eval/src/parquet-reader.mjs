@@ -13,6 +13,7 @@ import {
   decompressPage,
   failParquet,
   readThriftStruct,
+  safeCode,
   safeInt,
   snappyUncompress,
 } from './parquet-codecs.mjs'
@@ -21,6 +22,15 @@ const MAGIC = 'PAR1'
 const PAGE_TYPE = Object.freeze({ DATA: 0, DICTIONARY: 2, DATA_V2: 3 })
 const ENCODING = Object.freeze({ PLAIN: 0, PLAIN_DICT: 2, RLE: 3, RLE_DICT: 8 })
 const PHYS_TYPE = Object.freeze({ BOOLEAN: 0, INT32: 1, BYTE_ARRAY: 6 })
+
+function isStruct(value) {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    !Array.isArray(value) &&
+    !(value instanceof Uint8Array)
+  )
+}
 
 export { snappyUncompress }
 
@@ -54,7 +64,7 @@ function decodePlainValues(buf, state, end, physType, count) {
     }
     return out
   }
-  throw failParquet(`unsupported physical type ${physType}`)
+  throw failParquet(`unsupported physical type ${safeCode(physType)}`)
 }
 
 function parseSchema(elements) {
@@ -65,6 +75,7 @@ function parseSchema(elements) {
   function walk(path, maxRep, maxDef, repDefLevels, isRoot) {
     if (idx >= elements.length) throw failParquet('truncated schema tree')
     const elem = elements[idx++]
+    if (!isStruct(elem)) throw failParquet('invalid schema element')
     const name = elem[4] instanceof Uint8Array ? elem[4].toString('utf8') : ''
     const repType = elem[3]
     let nextRep = maxRep
@@ -78,7 +89,7 @@ function parseSchema(elements) {
         nextRepDefs.push(nextDef)
       }
     }
-    const numChildren = elem[5] ?? 0
+    const numChildren = elem[5] === undefined ? 0 : safeInt(elem[5], 'num_children')
     const nextPath = isRoot ? path : [...path, name]
     if (numChildren > 0) {
       for (let i = 0; i < numChildren; i++) walk(nextPath, nextRep, nextDef, nextRepDefs, false)
@@ -114,13 +125,13 @@ function decodePageValues(raw, state, end, encoding, physType, dict, nonNull, ou
     for (const v of decodePlainValues(raw, state, end, physType, nonNull)) outValues.push(v)
     return
   }
-  throw failParquet(`unsupported page encoding ${encoding}`)
+  throw failParquet(`unsupported page encoding ${safeCode(encoding)}`)
 }
 
 function readV1Levels(raw, state, maxLevel, encoding, count, label) {
   if (maxLevel === 0) return new Array(count).fill(0)
   if (encoding !== ENCODING.RLE)
-    throw failParquet(`unsupported ${label} level encoding ${encoding}`)
+    throw failParquet(`unsupported ${label} level encoding ${safeCode(encoding)}`)
   if (state.pos + 4 > raw.length) throw failParquet(`truncated ${label} level length`)
   const len = raw.readUInt32LE(state.pos)
   state.pos += 4
@@ -142,7 +153,7 @@ function appendLevels(reps, defs, maxDef, acc) {
 
 function readDataPageV1(raw, header, colSpec, dict, acc) {
   const dph = header[5]
-  if (!dph) throw failParquet('missing data page v1 header')
+  if (!isStruct(dph)) throw failParquet('missing data page v1 header')
   const count = safeInt(dph[1], 'page num_values')
   const state = { pos: 0 }
   const reps = readV1Levels(raw, state, colSpec.maxRep, dph[4], count, 'repetition')
@@ -153,7 +164,7 @@ function readDataPageV1(raw, header, colSpec, dict, acc) {
 
 function readDataPageV2(pageBytes, header, codec, colSpec, dict, acc) {
   const dph2 = header[8]
-  if (!dph2) throw failParquet('missing data page v2 header')
+  if (!isStruct(dph2)) throw failParquet('missing data page v2 header')
   const count = safeInt(dph2[1], 'page v2 num_values')
   const defLen = safeInt(dph2[5] ?? 0, 'page v2 def_len')
   const repLen = safeInt(dph2[6] ?? 0, 'page v2 rep_len')
@@ -190,9 +201,9 @@ function readDataPageV2(pageBytes, header, codec, colSpec, dict, acc) {
 
 function readDictionaryPage(pageBytes, header, codec, colSpec) {
   const dh = header[7]
-  if (!dh) throw failParquet('missing dictionary page header')
+  if (!isStruct(dh)) throw failParquet('missing dictionary page header')
   if (dh[2] !== ENCODING.PLAIN && dh[2] !== ENCODING.PLAIN_DICT) {
-    throw failParquet(`unsupported dictionary encoding ${dh[2]}`)
+    throw failParquet(`unsupported dictionary encoding ${safeCode(dh[2])}`)
   }
   const raw = decompressPage(pageBytes, codec, safeInt(header[2], 'uncompressed_page_size'))
   return decodePlainValues(raw, { pos: 0 }, raw.length, colSpec.type, safeInt(dh[1], 'dict count'))
@@ -203,7 +214,7 @@ function readColumnChunk(buf, footerStart, colChunk, colSpec, acc) {
     throw failParquet('external column chunk files are not supported')
   }
   const meta = colChunk[3]
-  if (!meta) throw failParquet('missing column metadata')
+  if (!isStruct(meta)) throw failParquet('missing column metadata')
   const codec = meta[4]
   const expectedValues = safeInt(meta[5], 'column num_values')
   const dataOff = safeInt(meta[9], 'data_page_offset')
@@ -227,7 +238,7 @@ function readColumnChunk(buf, footerStart, colChunk, colSpec, acc) {
       const raw = decompressPage(pageBytes, codec, safeInt(ph[2], 'uncompressed_page_size'))
       readDataPageV1(raw, ph, colSpec, dict, acc)
     } else if (ph[1] === PAGE_TYPE.DATA_V2) readDataPageV2(pageBytes, ph, codec, colSpec, dict, acc)
-    else throw failParquet(`unsupported page type ${ph[1]}`)
+    else throw failParquet(`unsupported page type ${safeCode(ph[1])}`)
   }
   if (acc.defLevels.length - beforeLevels !== expectedValues) {
     throw failParquet(`column value count mismatch in ${colSpec.path}`)
@@ -259,9 +270,17 @@ export function readParquetColumns(buf, requestedPaths) {
     const spec = schema.get(path)
     if (spec) columns.set(path, { ...spec, repLevels: [], defLevels: [], values: [] })
   }
-  for (const rg of meta[4] ?? []) {
+  const rowGroups = meta[4] ?? []
+  if (!Array.isArray(rowGroups)) throw failParquet('invalid row_groups list')
+  for (const rg of rowGroups) {
+    if (!isStruct(rg) || !Array.isArray(rg[1] ?? [])) throw failParquet('invalid row group')
     for (const colChunk of rg[1] ?? []) {
-      const colPath = (colChunk[3]?.[3] ?? []).map((b) => b.toString('utf8')).join('.')
+      if (!isStruct(colChunk)) throw failParquet('invalid column chunk')
+      const pathElems = colChunk[3]?.[3] ?? []
+      if (!Array.isArray(pathElems) || !pathElems.every((b) => b instanceof Uint8Array)) {
+        throw failParquet('invalid column path')
+      }
+      const colPath = pathElems.map((b) => b.toString('utf8')).join('.')
       const acc = columns.get(colPath)
       if (acc) readColumnChunk(buf, footerStart, colChunk, acc, acc)
     }

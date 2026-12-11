@@ -3,7 +3,7 @@
 // decompression, GZIP/ZSTD wrappers, and RLE/Bit-Packing Hybrid decoding.
 // Zero npm dependencies; fails closed with ContentFreeError (hard rule 6).
 
-import { gunzipSync, zstdDecompressSync } from 'node:zlib'
+import * as zlib from 'node:zlib'
 import { ContentFreeError } from './content-free-error.mjs'
 
 export const CODEC = Object.freeze({ UNCOMPRESSED: 0, SNAPPY: 1, GZIP: 2, ZSTD: 6 })
@@ -15,9 +15,15 @@ export function failParquet(reason) {
 }
 
 export function safeInt(n, label) {
+  if (typeof n !== 'number' && typeof n !== 'bigint') throw failParquet(`invalid ${label}`)
   const num = Number(n)
   if (!Number.isSafeInteger(num) || num < 0) throw failParquet(`invalid ${label}`)
   return num
+}
+
+/** Content-free formatting for a Thrift enum/code field; never echoes buffers/strings. */
+export function safeCode(value) {
+  return typeof value === 'number' && Number.isInteger(value) ? String(value) : 'invalid'
 }
 
 export function bitWidth(maxVal) {
@@ -205,11 +211,11 @@ export function decompressPage(bytes, codec, expectedSize) {
     return bytes
   }
   if (codec === CODEC.SNAPPY) return snappyUncompress(bytes, expectedSize)
-  if (codec === CODEC.GZIP) return decompressWithZlib(gunzipSync, bytes, expectedSize, 'gzip')
-  if (codec === CODEC.ZSTD && typeof zstdDecompressSync === 'function') {
-    return decompressWithZlib(zstdDecompressSync, bytes, expectedSize, 'zstd')
+  if (codec === CODEC.GZIP) return decompressWithZlib(zlib.gunzipSync, bytes, expectedSize, 'gzip')
+  if (codec === CODEC.ZSTD && typeof zlib.zstdDecompressSync === 'function') {
+    return decompressWithZlib(zlib.zstdDecompressSync, bytes, expectedSize, 'zstd')
   }
-  throw failParquet(`unsupported compression codec ${codec}`)
+  throw failParquet(`unsupported compression codec ${safeCode(codec)}`)
 }
 
 function readBitPackedGroup(buf, state, end, bw, groups, count, out) {
@@ -234,7 +240,9 @@ function readBitPackedGroup(buf, state, end, bw, groups, count, out) {
 
 /** Decode Parquet RLE / Bit-Packing Hybrid values of `bw` bits. */
 export function decodeRleHybrid(buf, start, end, bw, count) {
-  if (bw < 0 || bw > 32) throw failParquet(`invalid RLE bit width ${bw}`)
+  if (typeof bw !== 'number' || !Number.isInteger(bw) || bw < 0 || bw > 32) {
+    throw failParquet(`invalid RLE bit width ${safeCode(bw)}`)
+  }
   if (count === 0) return []
   if (bw === 0) return new Array(count).fill(0)
   const out = []

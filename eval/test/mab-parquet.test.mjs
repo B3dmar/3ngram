@@ -219,6 +219,20 @@ test('fails closed with ContentFreeError on corrupt/truncated/unsupported parque
     (err) => err instanceof ContentFreeError && /ENOENT/.test(err.message),
   )
   assert.throws(() => splitContextIntoSessions('   '), ContentFreeError)
+
+  // Malformed Thrift footer with binary sentinel in codec field -> never leaked in ContentFreeError
+  const footerSentinel = 'FOOTER_SECRET_SENTINEL_7711'
+  const badCodecFooter = buildSyntheticMabParquet(
+    [[{ context: 'Here is a list of facts:\n0. A.\n', questions: ['q'], answers: [['A']] }]],
+    { codec: 0, rawCodecField: [8, footerSentinel] },
+  )
+  assert.throws(
+    () => decodeMabParquet(badCodecFooter, { subset: 'conflict-resolution' }),
+    (err) =>
+      err instanceof ContentFreeError &&
+      err.message.includes('unsupported compression codec invalid') &&
+      !err.message.includes(footerSentinel),
+  )
 })
 
 test('runDownloadEval scores synthetic parquet offline and emits zero content (hard rule 6)', async () => {
