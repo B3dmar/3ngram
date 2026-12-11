@@ -2,7 +2,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -151,245 +150,83 @@ type hiddenCounts struct {
 	Relationships int `json:"relationships"`
 }
 
-// historyShape is the presence view of a history answer. Each group the route
-// always sends is a pointer, so an omitted or null group is told apart from an
-// empty one. sections is optional by contract: older servers omit it, and that
-// means every section loaded. Omitted is not null, though, so it is kept raw.
-type historyShape struct {
-	Memory  *json.RawMessage `json:"memory"`
-	Lineage *struct {
-		Nodes     *[]json.RawMessage `json:"nodes"`
-		Edges     *[]json.RawMessage `json:"edges"`
-		Truncated *bool              `json:"truncated"`
-	} `json:"lineage"`
-	DirectRelationships *struct {
-		Predecessors *[]json.RawMessage `json:"predecessors"`
-		Successors   *[]json.RawMessage `json:"successors"`
-		Truncated    *bool              `json:"truncated"`
-	} `json:"directRelationships"`
-	AuditEvents     *[]json.RawMessage `json:"auditEvents"`
-	EventsTruncated *bool              `json:"eventsTruncated"`
-	Sections        json.RawMessage    `json:"sections"`
-}
-
-type historySectionsShape struct {
-	Lineage *string `json:"lineage"`
-	Events  *string `json:"events"`
-}
-
-// decodeHistory accepts a history answer only when it is about memoryID and
-// complete. A group that is missing would otherwise decode as an empty one,
-// and an empty lineage reads as a searched window with nothing in it.
-func decodeHistory(raw json.RawMessage, memoryID string) (historyResponse, *readError) {
-	bad := &readError{Kind: kindBadResponse, Route: "history"}
-	var shape historyShape
-	var h historyResponse
-	if json.Unmarshal(raw, &shape) != nil || json.Unmarshal(raw, &h) != nil {
-		return historyResponse{}, bad
-	}
-	l, d := shape.Lineage, shape.DirectRelationships
-	if shape.Memory == nil || l == nil || l.Nodes == nil || l.Edges == nil || l.Truncated == nil ||
-		d == nil || d.Predecessors == nil || d.Successors == nil || d.Truncated == nil ||
-		shape.AuditEvents == nil || shape.EventsTruncated == nil {
-		return historyResponse{}, bad
-	}
-	if shape.Sections != nil {
-		var sec *historySectionsShape
-		if json.Unmarshal(shape.Sections, &sec) != nil || sec == nil ||
-			!knownSectionStatus(sec.Lineage) || !knownSectionStatus(sec.Events) {
-			return historyResponse{}, bad
-		}
-		// An unavailable section comes back empty; one that carries rows
-		// anyway says two things at once, and neither can be trusted.
-		lineageRows := len(*l.Nodes) + len(*l.Edges) + len(*d.Predecessors) + len(*d.Successors)
-		if (*sec.Lineage == "unavailable" && lineageRows > 0) || (*sec.Events == "unavailable" && len(*shape.AuditEvents) > 0) {
-			return historyResponse{}, bad
-		}
-	}
-	// Every memory the history names carries the identity fields the output
-	// shows; a missing one would be emitted as a zero value (a successor
-	// reported as not current, a blank recordedAt).
-	if !hasFields(*shape.Memory, historyIdentityFields, historyIdentityNullable) {
-		return historyResponse{}, bad
-	}
-	for _, node := range *l.Nodes {
-		if !hasFields(node, historyIdentityFields, historyIdentityNullable) {
-			return historyResponse{}, bad
-		}
-	}
-	for _, raw := range append(append([]json.RawMessage{}, *d.Predecessors...), *d.Successors...) {
-		var rel struct {
-			Memory json.RawMessage `json:"memory"`
-		}
-		if json.Unmarshal(raw, &rel) != nil || !hasFields(rel.Memory, historyIdentityFields, historyIdentityNullable) {
-			return historyResponse{}, bad
-		}
-	}
-	if !strings.EqualFold(h.Memory.ID, memoryID) {
-		return historyResponse{}, bad
-	}
-	// Every memory the history names must state its filing. Without it the
-	// memory can neither be shown nor honestly counted as outside the selector.
-	for _, node := range h.Lineage.Nodes {
-		if node.ID == "" || !statesFiling(node.Scope, node.Project) {
-			return historyResponse{}, bad
-		}
-	}
-	for _, edge := range h.Lineage.Edges {
-		if !edgeComplete(edge) {
-			return historyResponse{}, bad
-		}
-	}
-	// The audit events are what the source block and the event list read.
-	for _, ev := range h.AuditEvents {
-		if ev.EventKind == "" || ev.ActorKind == "" || ev.CreatedAt == "" {
-			return historyResponse{}, bad
-		}
-	}
-	// A direct relationship's edge must be whole and join the inspected memory
-	// to that relationship's memory, in the direction its group says: a
-	// predecessor's edge starts at the inspected memory, a successor's ends
-	// there. An edge that does not would be skipped as evidence in silence.
-	for _, rel := range h.DirectRelationships.Predecessors {
-		if !relationshipComplete(rel) || !strings.EqualFold(rel.Edge.FromID, memoryID) || !strings.EqualFold(rel.Edge.ToID, rel.Memory.ID) {
-			return historyResponse{}, bad
-		}
-	}
-	for _, rel := range h.DirectRelationships.Successors {
-		if !relationshipComplete(rel) || !strings.EqualFold(rel.Edge.ToID, memoryID) || !strings.EqualFold(rel.Edge.FromID, rel.Memory.ID) {
-			return historyResponse{}, bad
-		}
-	}
-	return h, nil
-}
-
-// The identity fields every memory in a history answer carries, null or not.
-var (
-	historyIdentityFields   = []string{"id", "memoryType", "topic", "scope", "status", "recordedAt", "isCurrent", "lifecycleState"}
-	historyIdentityNullable = []string{"project", "validTo"}
-)
-
-// The fields the detail shows from GET /api/v1/memories/:id. commitmentStatus
-// is left out: the route omits it when it is not set.
-var (
-	memoryDetailFields   = []string{"id", "memoryType", "topic", "content", "scope", "status", "validFrom", "recordedAt"}
-	memoryDetailNullable = []string{"project", "validTo", "tags"}
-)
-
-// hasFields reports whether raw is a JSON object with every key in required
-// set to a non-null value, and every key in nullable present, null or not.
-func hasFields(raw json.RawMessage, required, nullable []string) bool {
-	var fields map[string]json.RawMessage
-	if json.Unmarshal(raw, &fields) != nil || fields == nil {
-		return false
-	}
-	for _, key := range required {
-		if v, ok := fields[key]; !ok || bytes.Equal(bytes.TrimSpace(v), []byte("null")) {
-			return false
-		}
-	}
-	for _, key := range nullable {
-		if _, ok := fields[key]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
-func edgeComplete(e historyEdge) bool {
-	return e.ID != "" && e.FromID != "" && e.ToID != "" && e.EdgeType != ""
-}
-
-func relationshipComplete(rel historyRelationship) bool {
-	return rel.Memory.ID != "" && statesFiling(rel.Memory.Scope, rel.Memory.Project) && edgeComplete(rel.Edge)
-}
-
-func knownSectionStatus(status *string) bool {
-	return status != nil && (*status == "ok" || *status == "unavailable")
-}
-
-// statesFiling reports whether an answer said where a memory is filed: a
-// scope (never empty in a real row) and a project field, null or not.
-func statesFiling(scope string, project jsonNullable) bool {
-	return scope != "" && project.Present
-}
-
-// memoryInSelector decides membership exactly as the briefing filter does:
-// kind=project matches the project in any scope; scope_project matches the
-// scope and project, plus a null project only when unscoped records were asked
-// for.
-//
-// project must have been in the answer: an omitted project is not a null one,
-// and a memory whose filing the answer does not state is outside.
-func memoryInSelector(scope string, project jsonNullable, sel briefingSelector) (bool, string) {
-	if !project.Present {
-		return false, ""
-	}
-	switch sel.Kind {
-	case "project":
-		if project.Value != nil && *project.Value == sel.Project {
-			return true, filingProject
-		}
-	case "scope_project":
-		if scope != sel.Scope {
-			return false, ""
-		}
-		if project.Value != nil && *project.Value == sel.Project {
-			return true, filingProject
-		}
-		if project.Value == nil && sel.IncludeUnscoped != nil && *sel.IncludeUnscoped {
-			return true, filingUnscoped
-		}
-	}
-	return false, ""
-}
-
 // showCommitment runs the detail read under the operation's deadline in ctx.
 func showCommitment(ctx context.Context, cfg readConfig, env commitmentsEnvelope, memoryID, expect string, gh githubOptions, stderr io.Writer) commitmentsEnvelope {
-	if cfg.key == "" {
-		return failEnvelope(env, &readError{Kind: kindNoKey, Route: "config"})
+	memoryURL, err := validateShowRequest(cfg, env.Context, memoryID, expect)
+	if err != nil {
+		return failEnvelope(env, err)
 	}
-	if selErr := validateCommitmentsSelector(env.Context); selErr != nil {
-		return failEnvelope(env, selErr)
+	sel := env.Context.Requested
+	memory, filing, err := fetchCommitmentMemory(ctx, cfg, memoryURL, memoryID, sel, stderr)
+	if err != nil {
+		return failEnvelope(env, err)
+	}
+	memoryID = memory.ID
+	historyURL, _ := memoryPath(memoryID, "/history")
+	history, historyErr, proposals, proposalsErr := fetchHistoryAndProposals(ctx, cfg, historyURL, memoryID)
+
+	env.Commitment = buildCommitmentDetail(memory, filing)
+	env.Source = &commitmentSource{SessionReason: "not_exposed"}
+	visible := applyShowHistory(&env, memoryID, history, historyErr, sel, stderr)
+
+	env.Evidence = collectEvidence(ctx, cfg, memoryID, sel, env.History, visible, proposals, proposalsErr, stderr)
+	if gh.enabled {
+		attachGitHubEvidence(ctx, memory, filing, sel, gh, env.Evidence)
+	}
+	env.Partial = append(env.Partial, env.Evidence.partial...)
+	env.Missing = []string{"owner", "sourceSession", "resolveReason"}
+	env.OK = true
+	return env
+}
+
+func validateShowRequest(cfg readConfig, reqCtx commitmentsContext, memoryID, expect string) (string, *readError) {
+	if cfg.key == "" {
+		return "", &readError{Kind: kindNoKey, Route: "config"}
+	}
+	if selErr := validateCommitmentsSelector(reqCtx); selErr != nil {
+		return "", selErr
 	}
 	memoryURL, okID := memoryPath(memoryID, "")
 	// Compared first, before any request: a detail asked for under a context
 	// that has since changed is refused without reading anything.
-	if expect != "" && expect != env.Context.Fingerprint {
-		return failEnvelope(env, &readError{Kind: kindContextChanged, Route: "context"})
+	if expect != "" && expect != reqCtx.Fingerprint {
+		return "", &readError{Kind: kindContextChanged, Route: "context"}
 	}
 	if !okID {
-		return failEnvelope(env, &readError{Kind: kindUsage, Route: "args", Hint: "show needs a memory id"})
+		return "", &readError{Kind: kindUsage, Route: "args", Hint: "show needs a memory id"}
 	}
-	sel := env.Context.Requested
+	return memoryURL, nil
+}
 
+func fetchCommitmentMemory(ctx context.Context, cfg readConfig, memoryURL, memoryID string, sel briefingSelector, stderr io.Writer) (memoryDetail, string, *readError) {
 	var memoryRaw json.RawMessage
 	if err := apiGet(ctx, cfg, "memory", memoryURL, &memoryRaw); err != nil {
 		logReadFailure(stderr, err)
-		return failEnvelope(env, err)
+		return memoryDetail{}, "", err
 	}
 	// An answer missing a field the detail shows is not this memory: it would
 	// come back with blank timestamps or a false "no longer current".
 	var memory memoryDetail
 	if json.Unmarshal(memoryRaw, &memory) != nil || !hasFields(memoryRaw, memoryDetailFields, memoryDetailNullable) {
-		return failEnvelope(env, &readError{Kind: kindBadResponse, Route: "memory", Hint: "memory fields missing"})
+		return memoryDetail{}, "", &readError{Kind: kindBadResponse, Route: "memory", Hint: "memory fields missing"}
 	}
 	// From here on the id is the server's own spelling of it. The requested
 	// one may differ in case (uuid matching ignores it), and every later
 	// comparison, against history and proposal ids, uses the server's form.
 	if !strings.EqualFold(memory.ID, memoryID) {
-		return failEnvelope(env, &readError{Kind: kindBadResponse, Route: "memory", Hint: "the server answered for another id"})
+		return memoryDetail{}, "", &readError{Kind: kindBadResponse, Route: "memory", Hint: "the server answered for another id"}
 	}
 	if !memory.ValidTo.Present {
-		return failEnvelope(env, &readError{Kind: kindBadResponse, Route: "memory", Hint: "validTo missing"})
+		return memoryDetail{}, "", &readError{Kind: kindBadResponse, Route: "memory", Hint: "validTo missing"}
 	}
-	memoryID = memory.ID
-	historyURL, _ := memoryPath(memoryID, "/history")
 	inside, filing := memoryInSelector(memory.Scope, memory.Project, sel)
 	if !inside || memory.MemoryType != "commitment" {
-		return failEnvelope(env, &readError{Kind: kindOutsideSelector, Route: "memory"})
+		return memoryDetail{}, "", &readError{Kind: kindOutsideSelector, Route: "memory"}
 	}
+	return memory, filing, nil
+}
 
+func fetchHistoryAndProposals(ctx context.Context, cfg readConfig, historyURL, memoryID string) (historyResponse, *readError, proposalsResponse, *readError) {
 	var history historyResponse
 	var historyRaw json.RawMessage
 	var proposals proposalsResponse
@@ -412,132 +249,43 @@ func showCommitment(ctx context.Context, cfg readConfig, env commitmentsEnvelope
 	if proposalsErr == nil && (proposals.Proposals == nil || !proposalsComplete(*proposals.Proposals)) {
 		proposalsErr = &readError{Kind: kindBadResponse, Route: "proposals"}
 	}
+	return history, historyErr, proposals, proposalsErr
+}
 
+func buildCommitmentDetail(memory memoryDetail, filing string) *commitmentDetail {
 	if memory.Tags == nil {
 		memory.Tags = []string{}
 	}
-	env.Commitment = &commitmentDetail{
+	return &commitmentDetail{
 		MemoryID: memory.ID, MemoryType: memory.MemoryType, Topic: memory.Topic, Content: memory.Content,
 		Scope: memory.Scope, Project: memory.Project.Value, Filing: filing, Status: memory.Status,
 		CommitmentStatus: memory.CommitmentStatus, Current: memory.ValidTo.Value == nil && memory.Status == "active",
 		Tags: memory.Tags, ValidFrom: memory.ValidFrom, ValidTo: memory.ValidTo.Value, RecordedAt: memory.RecordedAt,
 	}
-	env.Source = &commitmentSource{SessionReason: "not_exposed"}
+}
 
-	var visible map[string]bool
+func applyShowHistory(env *commitmentsEnvelope, memoryID string, history historyResponse, historyErr *readError, sel briefingSelector, stderr io.Writer) map[string]bool {
 	if historyErr != nil {
 		logReadFailure(stderr, historyErr)
 		env.Partial = append(env.Partial, partialPart{Part: "history", Reason: historyErr.Kind})
-		visible = map[string]bool{memoryID: true}
-	} else {
-		env.History, visible = redactHistory(memoryID, history, sel)
-		env.Source.CreatedBy, env.Source.CreatedAt = creationOf(history.AuditEvents)
-		env.Partial = append(env.Partial, historySectionParts(history)...)
+		return map[string]bool{memoryID: true}
 	}
-
-	env.Evidence = collectEvidence(ctx, cfg, memoryID, sel, env.History, visible, proposals, proposalsErr, stderr)
-	if gh.enabled {
-		// Topic and content are scanned apart, so the end of one field never
-		// changes how the start of the other reads.
-		bare := bareRepoFor(gh.remote, filing, sel)
-		refs, window := capRefs([]refScan{extractGitHubRefs(memory.Topic, bare), extractGitHubRefs(memory.Content, bare)})
-		found, failure, checked := githubBatch(ctx, refs)
-		window.Checked = checked
-		env.Evidence.GitHub = sortedEvidence(refs, found)
-		env.Evidence.Inspected.GitHub = &window
-		env.Evidence.partial = append(env.Evidence.partial, githubParts(window, failure)...)
-		env.Evidence.decideVerdict()
-	}
-	env.Partial = append(env.Partial, env.Evidence.partial...)
-	env.Missing = []string{"owner", "sourceSession", "resolveReason"}
-	env.OK = true
-	return env
+	var visible map[string]bool
+	env.History, visible = redactHistory(memoryID, history, sel)
+	env.Source.CreatedBy, env.Source.CreatedAt = creationOf(history.AuditEvents)
+	env.Partial = append(env.Partial, historySectionParts(history)...)
+	return visible
 }
 
-// redactHistory keeps what the history says about the commitment itself and
-// about memories inside the selector, and reduces everything else to counts.
-// It returns the set of memory ids the caller may show, which edges and
-// proposals are then checked against.
-func redactHistory(memoryID string, h historyResponse, sel briefingSelector) (*commitmentHistory, map[string]bool) {
-	out := &commitmentHistory{
-		lineageOK:              h.Sections.Lineage != "unavailable",
-		Events:                 h.AuditEvents,
-		EventsTruncated:        h.EventsTruncated,
-		Lineage:                []historyMemory{},
-		Edges:                  []historyEdge{},
-		Relationships:          []historyRelationship{},
-		LineageTruncated:       h.Lineage.Truncated,
-		RelationshipsTruncated: h.DirectRelationships.Truncated,
-	}
-	if out.Events == nil {
-		out.Events = []auditEvent{}
-	}
-	visible := map[string]bool{memoryID: true}
-	for _, node := range h.Lineage.Nodes {
-		if node.ID == memoryID {
-			continue
-		}
-		if ok, _ := memoryInSelector(node.Scope, node.Project, sel); ok {
-			visible[node.ID] = true
-			out.Lineage = append(out.Lineage, node)
-		} else {
-			out.Hidden.Nodes++
-		}
-	}
-	keepRelationship := func(rel historyRelationship) {
-		if ok, _ := memoryInSelector(rel.Memory.Scope, rel.Memory.Project, sel); ok {
-			visible[rel.Memory.ID] = true
-			out.Relationships = append(out.Relationships, rel)
-		} else {
-			out.Hidden.Relationships++
-		}
-	}
-	for _, rel := range h.DirectRelationships.Successors {
-		keepRelationship(rel)
-	}
-	for _, rel := range h.DirectRelationships.Predecessors {
-		keepRelationship(rel)
-	}
-	// An edge is shown only when BOTH its ends are: its ids alone would
-	// otherwise confirm that a hidden memory exists and how it relates.
-	for _, edge := range h.Lineage.Edges {
-		if visible[edge.FromID] && visible[edge.ToID] {
-			out.Edges = append(out.Edges, edge)
-		} else {
-			out.Hidden.Edges++
-		}
-	}
-	return out, visible
-}
-
-// creationOf reads who and when from the commitment's create (or import)
-// event, when the bounded event list reached back that far.
-func creationOf(events []auditEvent) (*string, *string) {
-	for _, ev := range events {
-		if ev.EventKind == "create" || ev.EventKind == "import" {
-			actor, at := ev.ActorKind, ev.CreatedAt
-			return &actor, &at
-		}
-	}
-	return nil, nil
-}
-
-func historySectionParts(h historyResponse) []partialPart {
-	var parts []partialPart
-	if h.Sections.Lineage == "unavailable" {
-		parts = append(parts, partialPart{Part: "lineage", Reason: kindUnavailable})
-	}
-	if h.Sections.Events == "unavailable" {
-		parts = append(parts, partialPart{Part: "events", Reason: kindUnavailable})
-	}
-	if h.Lineage.Truncated {
-		parts = append(parts, partialPart{Part: "lineage", Reason: "truncated"})
-	}
-	if h.DirectRelationships.Truncated {
-		parts = append(parts, partialPart{Part: "relationships", Reason: "truncated"})
-	}
-	if h.EventsTruncated {
-		parts = append(parts, partialPart{Part: "events", Reason: "truncated"})
-	}
-	return parts
+func attachGitHubEvidence(ctx context.Context, memory memoryDetail, filing string, sel briefingSelector, gh githubOptions, ev *commitmentEvidence) {
+	// Topic and content are scanned apart, so the end of one field never
+	// changes how the start of the other reads.
+	bare := bareRepoFor(gh.remote, filing, sel)
+	refs, window := capRefs([]refScan{extractGitHubRefs(memory.Topic, bare), extractGitHubRefs(memory.Content, bare)})
+	found, failure, checked := githubBatch(ctx, refs)
+	window.Checked = checked
+	ev.GitHub = sortedEvidence(refs, found)
+	ev.Inspected.GitHub = &window
+	ev.partial = append(ev.partial, githubParts(window, failure)...)
+	ev.decideVerdict()
 }
