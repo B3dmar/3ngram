@@ -398,12 +398,12 @@ export async function listGarbageCollectableClients(cutoff: Date): Promise<strin
  * skipped and its fresh tokens/codes are not CASCADE-orphaned (TOCTOU guard).
  *
  * Before the DELETE, in its transaction, `auth_lock_collectable_client_codes`
- * (migration 0057) picks the clients it can remove and locks their codes, in
- * id order across all of them: the cascade alone takes them in scan order, and
- * could deadlock with a disconnect, a reset or an erasure, which lock an
- * account's codes in id order (issue #572). The DELETE takes only the clients
- * it picked: one that became collectable since has unlocked codes, and waits
- * for the next pass.
+ * (migration 0057) picks the clients it can remove, locks their rows (so no
+ * code can join them), then locks their codes in id order across all of them:
+ * the cascade alone takes them in scan order, and could deadlock with a
+ * disconnect, a reset or an erasure, which lock an account's codes in id order
+ * (issue #572). The DELETE takes only the clients it picked; one with an
+ * insert in flight, or that became collectable since, waits for the next pass.
  */
 export async function deleteClients(clientIds: string[]): Promise<number> {
   if (clientIds.length === 0) return 0

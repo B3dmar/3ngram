@@ -419,4 +419,44 @@ describe('the idle-client cleanup against a disconnect (issue #572)', () => {
     expect(await gc).toBe(1)
     expect(await getClientByClientId(late)).toBeDefined()
   })
+
+  it('lets no code join a client it picked until it is done', async () => {
+    const client = await idleClientWithCodes('gc-join')
+    const holder = holdLowCode()
+    await holder.ready
+
+    const gc = track(deleteClients([client]))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    // Minted and consumed with no token, so not a live grant: had it gone in,
+    // the cascade would have taken it unlocked.
+    const joining = track(
+      ownerPool.query(
+        `INSERT INTO oauth_codes
+           (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, expires_at, used_at)
+         VALUES ($1, $2, $3, 'https://cb', 'chal', 'mcp', now() + interval '1 minute', now())`,
+        [`gc-join-${randomUUID()}`, client, user],
+      ),
+    )
+    await waitForLockWait({ locktype: ROW_LOCK, count: 2 })
+
+    await holder.commit()
+    expect(await gc).toBe(1)
+    await expect(joining).rejects.toMatchObject({ code: '23503' }) // its client is gone
+  })
+
+  it('skips a client whose row an insert in flight holds', async () => {
+    const client = await seedClient('gc-inflight', STALE)
+    clients.push(client)
+    const minting = holdOpen(user, (tx) =>
+      tx.execute(sql`INSERT INTO oauth_codes
+        (code_hash, client_id, user_id, redirect_uri, code_challenge, scope, expires_at)
+        VALUES (${`gc-inflight-${randomUUID()}`}, ${client}, ${user}, 'https://cb', 'chal', 'mcp',
+                now() + interval '5 minutes')`),
+    )
+    await minting.ready
+
+    expect(await deleteClients([client])).toBe(0)
+    await minting.commit()
+    expect(await getClientByClientId(client)).toBeDefined()
+  })
 })
