@@ -8,7 +8,8 @@ import {
   resolvePickerTargets,
 } from '../src/auth/act-as.js'
 
-const LOGIN = '11111111-1111-4111-8111-111111111111'
+// LOGIN has hex letters, so a missing case fold shows: LOGIN.toUpperCase() !== LOGIN.
+const LOGIN = '1111111a-1111-4111-8111-11111111111b'
 const TENANT = 'abcdef22-2222-4222-8222-2222222222ef'
 const OTHER = '33333333-3333-4333-8333-333333333333'
 

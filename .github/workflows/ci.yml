@@ -620,6 +620,7 @@ jobs:
             test_files: >-
               test/integration/auth-api-keys.int.test.ts
               test/integration/auth-sessions.int.test.ts
+              test/integration/auth-session-reset-race.int.test.ts
               test/integration/auth-reset-tokens.int.test.ts
               test/integration/auth-email-verification.int.test.ts
               test/integration/auth-oauth-consent.int.test.ts

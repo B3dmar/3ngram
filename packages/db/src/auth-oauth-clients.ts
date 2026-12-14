@@ -396,20 +396,35 @@ export async function listGarbageCollectableClients(cutoff: Date): Promise<strin
  * too) inside the DELETE makes it idempotent with the scan invariant, so a
  * client that went live mid-pass — even if last_used_at was never stamped — is
  * skipped and its fresh tokens/codes are not CASCADE-orphaned (TOCTOU guard).
+ *
+ * Before the DELETE, in its transaction, `auth_lock_collectable_client_codes`
+ * (migration 0057) picks the clients it can remove, locks their rows (so no
+ * code can join them), then locks their codes in id order across all of them:
+ * the cascade alone takes them in scan order, and could deadlock with a
+ * disconnect, a reset or an erasure, which lock an account's codes in id order
+ * (issue #572). The DELETE takes only the clients it picked; one with an
+ * insert in flight, or that became collectable since, waits for the next pass.
  */
 export async function deleteClients(clientIds: string[]): Promise<number> {
   if (clientIds.length === 0) return 0
-  const deleted = await getAdminDb()
-    .delete(oauthClients)
-    .where(
-      and(
-        inArray(oauthClients.clientId, clientIds),
-        isNull(oauthClients.lastUsedAt),
-        hasNoTokensOrCodes(),
-      ),
+  return getAdminDb().transaction(async (tx) => {
+    const picked = await tx.execute<{ ids: string[] }>(
+      sql`SELECT auth_lock_collectable_client_codes(${sql.param(clientIds)}::text[]) AS ids`,
     )
-    .returning({ clientId: oauthClients.clientId })
-  return deleted.length
+    const collectable = picked.rows[0]?.ids ?? []
+    if (collectable.length === 0) return 0
+    const deleted = await tx
+      .delete(oauthClients)
+      .where(
+        and(
+          inArray(oauthClients.clientId, collectable),
+          isNull(oauthClients.lastUsedAt),
+          hasNoTokensOrCodes(),
+        ),
+      )
+      .returning({ clientId: oauthClients.clientId })
+    return deleted.length
+  })
 }
 
 /** Most codes one {@link purgeExpiredOauthCodes} call asks the database to take. */

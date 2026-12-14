@@ -1,6 +1,6 @@
 {
   "name": "3ngram",
-  "version": "1.15.0",
+  "version": "1.15.1",
   "description": "Command-line client for the 3ngram typed memory API.",
   "license": "Apache-2.0",
   "homepage": "https://3ngram.ai",
@@ -46,7 +46,7 @@
     "@3ngram/sdk": "workspace:*"
   },
   "devDependencies": {
-    "@types/node": "25.9.9",
+    "@types/node": "25.9.12",
     "typescript": "6.0.3",
     "vitest": "4.1.12",
     "zod": "4.6.7"

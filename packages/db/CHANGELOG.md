@@ -1,5 +1,16 @@
 # @3ngram/db
 
+## 0.20.1
+
+### Patch Changes
+
+- 3c23e82: Account erasure now also takes the per-user email-verification lock, after the account-lifecycle and password-reset locks (the order disabling sign-in uses). An account that never verified its email, erased at the same moment as a signup retry or a verification of one of its links, could deadlock with it (Postgres aborted one side with 40P01); the two now run one after the other (#585). No migration.
+- 9e8a8ff: The daily idle-client cleanup can no longer deadlock with a disconnect, a password reset or an account erasure over a collected client's authorization codes (#572). Migration 0057 adds `auth_lock_collectable_client_codes`, a `SECURITY DEFINER` function that picks the named clients the cleanup can still remove, locks their rows (so no code can join them), locks their codes in id order and returns their ids. `deleteClients` runs it and the delete in one transaction and deletes only the picked clients, so the cascade finds every code it takes already locked instead of taking them in scan order. A client with a sign-in in flight, or one that becomes removable after the pick, waits for the next pass.
+  
+  Operators: apply `packages/db/provision-roles.sql` after the migration, as for earlier resolver functions: it grants the runtime role EXECUTE on the new function. Until then the cleanup pass fails before it deletes any client, and nothing else is affected.
+- 00325ec: Migration 0056 re-creates `auth_revoke_login_grants` (0054) so it refuses a NULL login outright (#591). An unbound caller passing NULL slipped past its tenant guard and then matched no rows, so nothing was ever revoked by mistake; now it raises `null_value_not_allowed`. The rest of the function is unchanged, and `CREATE OR REPLACE` keeps its owner and grants, so `provision-roles.sql` needs no rerun for this migration. New drift tests pin `SET search_path` on the latest definition of every `SECURITY DEFINER` function and keep the function's token and code lock passes identical to the password reset's.
+- 441d238: A refresh-token rotation now reads the account's `users` row `FOR SHARE` before it revokes the predecessor, as the code exchange already does (#591). A password reset, and a password change that revokes OAuth grants, write that row first, so they now wait for a rotation in flight before their id-ordered token pass instead of meeting it on the token row: the successor pair is revoked inside that pass, which removes a rare deadlock with a concurrent disconnect and the narrow window for a second rotation of the successor. No migration.
+
 ## 0.20.0
 
 ### Minor Changes

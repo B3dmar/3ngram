@@ -20,12 +20,13 @@
 # Slice 4 (#37): full 500q LongMemEval-S download lane (--download) over the
 # deterministic oracle — runs every night, streaming the upstream haystack into
 # a gitignored cache (never committed).
-# Slice 5 (#294): MemoryAgentBench (MAB) advisory subsets — the advisory-tier
-# Conflict Resolution + Test-Time Learning subsets, accuracy-over-turns metric
-# (NOT recall@k/MRR). Deterministic offline accuracy oracle over a synthetic,
-# license-clean fixture in the default lane; the official MIT-licensed upstream
-# parquet subsets are pinned (url+sha256+bytes) and fetched only by the gated
-# --download integrity lane (parquet decoding deferred — no dependency added).
+# Slice 5 (#294, #614, #616): MemoryAgentBench (MAB) advisory subsets — the
+# advisory-tier Conflict Resolution + Test-Time Learning subsets,
+# accuracy-over-turns metric (NOT recall@k/MRR). Deterministic offline accuracy
+# oracle over a synthetic, license-clean fixture in the default lane, plus the
+# official MIT-licensed upstream parquet --download lane (pinned
+# url+sha256+bytes, decoded with a zero-dep reader into a gitignored cache;
+# never blocks on transient upstream outage).
 # Slice 6: model-in-the-loop tool-selection (src/tool-selection-model.mjs) —
 # the REAL-model counterpart to the deterministic embedding-cosine proxy that
 # runs report-only inside the BLOCKING gate (src/tool-selection.mjs). Forces a
@@ -543,6 +544,84 @@ jobs:
             node eval/src/memoryagentbench.mjs
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # --- MemoryAgentBench official download slice (#616) --------------------
+      # ADVISORY, NEVER BLOCKING (continue-on-error). Downloads, integrity-checks
+      # (pinned url+sha256+bytes in eval/src/download.mjs, overridable via
+      # MAB_* repo variables), and decodes the official MIT-licensed upstream
+      # parquet subsets into the gitignored eval/.cache/ directory, then scores
+      # them with the deterministic accuracy oracle. Writes CONTENT-FREE JSON
+      # metrics to eval-metrics/mab-official.json (uploaded by the shared step
+      # below) and logs a concise, numeric-only metric line in STEP_SUMMARY
+      # (hard rule 6). Transient HuggingFace outages skip cleanly without
+      # failing the nightly workflow.
+      - name: MemoryAgentBench official download slice (advisory, deterministic)
+        id: mab_official
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          MAB_CONFLICT_RESOLUTION_URL: ${{ vars.MAB_CONFLICT_RESOLUTION_URL }}
+          MAB_CONFLICT_RESOLUTION_SHA256: ${{ vars.MAB_CONFLICT_RESOLUTION_SHA256 }}
+          MAB_CONFLICT_RESOLUTION_BYTES: ${{ vars.MAB_CONFLICT_RESOLUTION_BYTES }}
+          MAB_TEST_TIME_LEARNING_URL: ${{ vars.MAB_TEST_TIME_LEARNING_URL }}
+          MAB_TEST_TIME_LEARNING_SHA256: ${{ vars.MAB_TEST_TIME_LEARNING_SHA256 }}
+          MAB_TEST_TIME_LEARNING_BYTES: ${{ vars.MAB_TEST_TIME_LEARNING_BYTES }}
+        run: |
+          mkdir -p eval-metrics
+          if mab_official=$(node eval/src/memoryagentbench.mjs --download --json); then
+            if summary_line=$(printf '%s' "$mab_official" | node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              let r;
+              try {
+                r = JSON.parse(readFileSync(0, "utf8"));
+              } catch {
+                process.exit(1);
+              }
+              const acc = r?.overall?.accuracy ?? r?.metrics?.accuracy;
+              const n = r?.questions_scored ?? r?.instances;
+              if (!Number.isFinite(acc) || !Number.isFinite(n)) process.exit(1);
+              const parts = [`overall=${acc} (n=${n})`];
+              const bySubset =
+                r?.by_subset && typeof r.by_subset === "object" && !Array.isArray(r.by_subset)
+                  ? r.by_subset
+                  : {};
+              for (const [subset, stats] of Object.entries(bySubset).sort(([a], [b]) =>
+                a.localeCompare(b),
+              )) {
+                if (
+                  /^[a-z0-9-]+$/.test(subset) &&
+                  Number.isFinite(stats?.accuracy) &&
+                  Number.isFinite(stats?.instances)
+                ) {
+                  parts.push(`${subset}=${stats.accuracy} (n=${stats.instances})`);
+                }
+              }
+              process.stdout.write(parts.join(", "));
+            '); then
+              printf '%s\n' "$mab_official" > eval-metrics/mab-official.json
+              printf 'MemoryAgentBench official: %s\n' "$summary_line"
+              {
+                echo
+                echo '### MemoryAgentBench official download slice (#616)'
+                echo
+                printf 'Metrics: `%s` (artifact: `eval-metrics/mab-official.json`).\n' "$summary_line"
+              } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "SKIP: MemoryAgentBench official download slice (#616) — invalid metrics JSON. Advisory, never blocks."
+              {
+                echo
+                echo '### MemoryAgentBench official download slice: skipped'
+                echo 'Invalid metrics JSON from official MemoryAgentBench lane (#616); skipped. Advisory only.'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "SKIP: MemoryAgentBench official download slice (#616) — dataset fetch, integrity check, or decode failed. Advisory, never blocks."
+            {
+              echo
+              echo '### MemoryAgentBench official download slice: skipped'
+              echo 'Upstream MemoryAgentBench parquet fetch, integrity check, or decode failed (#616); skipped. Advisory only.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       # Persist per-run metrics as a build artifact (#172 AC: JSON, not text-only
       # step summary, so week-over-week variance is computable). Contents are

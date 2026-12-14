@@ -24,6 +24,12 @@ import { createLocalJWKSet, importJWK, type JSONWebKeySet, jwtVerify, SignJWT } 
 const RS256 = 'RS256' as const
 
 /**
+ * The JOSE `typ` of a login proof (login-proof.ts); no other token this server
+ * signs carries it, and {@link verifyAccessToken} refuses it (issue #583).
+ */
+export const LOGIN_PROOF_TYP = '3ngram-login-proof+jwt'
+
+/**
  * A private RS256 signing key in JWK form. Structurally a superset of a JWK
  * (jose validates the crypto fields at use), pinned to the fields the RS reads.
  * Defined HERE (not imported from config) so core stays decoupled from the env
@@ -248,6 +254,9 @@ export async function verifyAccessToken(
       // trailing-slash variants pass. aud is an exact RFC 8707 match here.
       audience: config.resource,
     })
+    // A login proof is never an access token. Its audience already differs;
+    // this refuses one even if that ever changed (issue #583).
+    if (verified.protectedHeader.typ === LOGIN_PROOF_TYP) return failure
     payload = verified.payload
   } catch {
     return failure

@@ -15,6 +15,8 @@ import {
   formatReport,
   loadGolden,
   runForgettingEval,
+  scoreLabels,
+  thresholdSweep,
 } from '../src/forgetting-eval.mjs'
 import {
   barEvidence,
@@ -25,9 +27,13 @@ import {
   fileSha256,
   labelsSha256,
   loadFrozenThresholds,
+  SELECTION_EXCLUDED_SLICES,
   SELECTION_RULE,
+  SELECTION_VERSION,
+  selectionLabels,
   selectThresholds,
 } from '../src/forgetting-thresholds.mjs'
+import { GIVEAWAY, stumpGain, TIME_CUE, UPDATE_CUE } from './forgetting-leakage.mjs'
 
 const golden = loadGolden(CALIBRATION_GOLDEN)
 const { singles, pairs, neighbours } = golden.candidates
@@ -91,26 +97,6 @@ test('every label is a judged candidate, in the candidate query shape', () => {
   }
 })
 
-// Cue words a lexical shortcut would use: update words on a pair's newer side, time-bound words on a single.
-const UPDATE_CUE = /\b(since|from|now|after|moved|new|became|changed|switched)\b/i
-const TIME_CUE = /\b(during|until|while|this|next|before|week|weekend|day)\b/i
-
-/** Best one-feature threshold rule's accuracy above the majority baseline. */
-function stumpGain(xs, ys) {
-  const pos = ys.filter(Boolean).length
-  const base = Math.max(pos, ys.length - pos)
-  const order = xs.map((x, i) => [x, ys[i]]).sort((a, b) => a[0] - b[0])
-  let best = base
-  let leftPos = 0
-  order.forEach(([x, y], i) => {
-    leftPos += y ? 1 : 0
-    if (order[i + 1]?.[0] === x) return
-    const left = i + 1
-    best = Math.max(best, left - 2 * leftPos + pos, ys.length - left + 2 * leftPos - pos)
-  })
-  return (best - base) / ys.length
-}
-
 test('no label is recoverable from a trivial feature', () => {
   const now = golden.now.getTime()
   const age = (d) => (now - d.getTime()) / 86_400_000
@@ -152,10 +138,8 @@ test('no label is recoverable from a trivial feature', () => {
       assert.ok(gain <= 0.15, `${task}: ${name} recovers labels (gain ${gain.toFixed(3)})`)
     }
   }
-  const giveaway =
-    /\b(obsolete|supersed\w*|deprecat\w*|outdated|no longer|stale|legacy|archiv\w*|replac\w*|instead of|anymore|formerly|previously|used to|old|expired)\b/i
   for (const m of [...singles, ...neighbours, ...pairs.flatMap((p) => [p.older, p.newer])]) {
-    assert.ok(!giveaway.test(`${m.topic} ${m.content}`), `give-away word in ${m.id}`)
+    assert.ok(!GIVEAWAY.test(`${m.topic} ${m.content}`), `give-away word in ${m.id}`)
   }
 })
 
@@ -312,9 +296,13 @@ test('the protocol refuses a selection off the fixture and foreign thresholds', 
     return path
   }
   const good = {
-    version: 1,
+    version: SELECTION_VERSION,
     rule: SELECTION_RULE,
-    source: { sha256: CALIBRATION_SHA256, labelsSha256: CALIBRATION_LABELS_SHA256 },
+    source: {
+      sha256: CALIBRATION_SHA256,
+      labelsSha256: CALIBRATION_LABELS_SHA256,
+      excludedSlices: [...SELECTION_EXCLUDED_SLICES],
+    },
     model: 'jev-x',
     thresholds: { archive: 0.9, supersede: 0.9, conflict: null },
   }
@@ -322,6 +310,9 @@ test('the protocol refuses a selection off the fixture and foreign thresholds', 
     [{ source: { ...good.source, sha256: 'f'.repeat(64) } }, /not selected on the pinned/],
     [{ source: { ...good.source, labelsSha256: 'f'.repeat(64) } }, /pinned label checksum/],
     [{ rule: { ...SELECTION_RULE, archive: { minPrecision: 0.9, minProposals: 10 } } }, /rule/],
+    // A file from before the 2026-12-05 amendment was selected over the excluded slices too.
+    [{ version: 1 }, /version must be 2/],
+    [{ source: { ...good.source, excludedSlices: [] } }, /excludedSlices/],
     [{ thresholds: { ...good.thresholds, archive: 0.83 } }, /archive must be null or a swept/],
     [{ thresholds: { ...good.thresholds, conflict: 2 } }, /conflict must be null or a swept/],
   ]
@@ -389,4 +380,46 @@ test('selection takes the lowest qualifying threshold, and none when none qualif
     [SELECTION_RULE.conflict.minPrecision, SELECTION_RULE.conflict.minProposals],
     [0.8, 10],
   )
+})
+
+test('the selection sweep leaves out slices production never sends (amendment 2026-12-05)', async () => {
+  assert.deepEqual([...SELECTION_EXCLUDED_SLICES], ['recurring-episodic'])
+  const labels = {
+    a: { slice: 'stale-archive', expected: 'archive', split: 'dev' },
+    e: { slice: 'recurring-episodic', expected: 'keep', split: 'dev' },
+  }
+  assert.deepEqual(Object.keys(selectionLabels(labels)), ['a'])
+  // An archive on an episodic row no longer lowers the swept archive precision,
+  const verdicts = [
+    { memoryId: 'a', action: 'archive', probability: 0.9 },
+    { memoryId: 'e', action: 'archive', probability: 0.9 },
+  ]
+  const sweep = thresholdSweep(verdicts, labels, 'dev')
+  assert.deepEqual([sweep.archive[0].proposed, sweep.archive[0].correct], [1, 1])
+  assert.deepEqual(sweep.excludedSlices, ['recurring-episodic'])
+  // but it is still one collapse where the reports and the bar read it.
+  const types = new Map([
+    ['a', 'fact'],
+    ['e', 'event'],
+  ])
+  const scored = scoreLabels(verdicts, labels, types)
+  assert.deepEqual(scored.falseCollapses.memoryIds, ['e'])
+  assert.deepEqual([scored.precision.archive.proposed, scored.precision.archive.correct], [2, 1])
+  // Through the harness: the fake's three episodic supersedes at 0.50 leave the sweep (21/29
+  // with them), and the selection file records what the sweep left out.
+  const dir = tmp()
+  const selectPath = join(dir, 'thresholds.json')
+  const calibration = await runForgettingEval({
+    goldenPath: CALIBRATION_GOLDEN,
+    answersPath: CALIBRATION_FAKE_ANSWERS,
+    outPath: join(dir, 'calibration.json'),
+    selectPath,
+  })
+  const at50 = calibration.thresholds.supersede[0]
+  assert.deepEqual([at50.threshold, at50.correct, at50.proposed], [0.5, 21, 26])
+  assert.deepEqual(calibration.thresholds.excludedSlices, ['recurring-episodic'])
+  const file = JSON.parse(readFileSync(selectPath, 'utf8'))
+  assert.deepEqual([file.version, file.source.excludedSlices], [2, ['recurring-episodic']])
+  assert.equal(calibration.splits.all.falseCollapses.recurringEpisodic, 30)
+  assert.match(formatReport(calibration), /left out of the sweep: recurring-episodic/)
 })

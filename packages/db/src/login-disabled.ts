@@ -28,21 +28,24 @@ import { auditLog } from './schema/ops.js'
  * connectors are meant to keep working, so none may survive, and none is
  * minted while the flag is set (insertPasswordResetToken checks it).
  *
- * Locks: account-lifecycle, then password-reset (the erasure's order), then
- * email-verification. The first serializes this against reset-token minting,
+ * Locks: account-lifecycle, then password-reset, then email-verification (the
+ * erasure's order, issue #585). The first serializes this against reset-token minting,
  * the second against a reset in flight: that reset either committed before
  * this (and happened first) or waits and finds its token burned. The third
  * orders this against the SQL functions that touch the verification links
  * (issue #580). Redeeming a link locks a token row and then `users`, the
  * reverse of this function's writes, so without the lock the two could
- * deadlock. A signup retry and a resend cannot deadlock with this; they need
- * the order so that a link one of them inserts cannot survive the delete here.
+ * deadlock. A signup retry and a resend cannot deadlock with this. A signup
+ * retry takes the lock too, but its row lock and flag predicate (migration
+ * 0053) already order it; only a resend needs the lock, so that the link it
+ * inserts cannot survive the delete here.
  *
  * An account that never verified its email also loses its verification links
- * (as in erasure): verifying one mints a session. While the flag is set no
- * link is issued: a signup retry reads the flag under that same lock
- * (migration 0053), a resend needs a live link, which this removed, and
- * insertEmailVerificationToken reads the flag under the lifecycle lock. One
+ * (as in erasure): redeeming one would mark the email verified, though it
+ * mints no session. While the flag is set no link is issued: a signup retry
+ * reads the flag under that same lock (migration 0053), a resend needs a live
+ * link, which this removed, and insertEmailVerificationToken reads the flag
+ * under the lifecycle lock. One
  * that ran first has its link deleted here. The links are removed on every
  * call, also when the flag was already set.
  *

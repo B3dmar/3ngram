@@ -400,16 +400,34 @@ async function buildTokenPair(
  * Tell the transport's observer about a committed exchange. The code is burned
  * or the predecessor refresh revoked by now, so an observer that throws must
  * not cost the client its tokens (issue #548): the error is dropped.
+ *
+ * The parameter type `(grant) => void` also admits an async function. Its
+ * rejection would arrive after the exchange returned, as an unhandled
+ * rejection, so a returned thenable gets a handler that drops it too (issue
+ * #569).
  */
 function notifyIssued(
   onIssued: ((grant: IssuedOAuthGrant) => void) | undefined,
   grant: IssuedOAuthGrant,
 ): void {
   try {
-    onIssued?.(grant)
+    const result: unknown = onIssued?.(grant)
+    if (isThenable(result)) result.then(undefined, ignoreRejection)
   } catch {
     // Deliberately empty: the audit row the observer feeds is fire-and-forget.
   }
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  )
+}
+
+function ignoreRejection(): void {
+  // Deliberately empty: see notifyIssued.
 }
 
 /**

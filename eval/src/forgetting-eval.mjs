@@ -26,15 +26,21 @@
 // frozen thresholds instead of the pass's built-in ones, prints no sweep, and
 // reports the bar's inputs over every item, whatever its split label.
 //
+// RULES: --rule quiet-project applies the quiet-project rule (issue #606, measured
+// in the eval only) instead of the pass's per-action thresholds; its veto is
+// selected and frozen by forgetting-quiet-project.mjs.
+//
 // Observability (hard rule 6): the report and the out file carry memory IDS,
 // counts, hashes and scores only. No topic or content string is ever printed or written.
 //
 // Usage: node eval/src/forgetting-eval.mjs [--golden <path>] [--answers <path>]
 //          [--live] [--out <path>] [--select-thresholds <path> | --thresholds <path>]
 //          [--personal-evidence] (caller asserts personal corpus; requires --thresholds)
+//          [--rule quiet-project]
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
+import { formatReport } from './forgetting-eval-report.mjs'
 import {
   assertThresholdMode,
   barEvidence,
@@ -43,6 +49,8 @@ import {
   labelsSha256,
   loadFrozenThresholds,
   proposedUnder,
+  SELECTION_EXCLUDED_SLICES,
+  selectionLabels,
   THRESHOLD_GRID,
   writeSelection,
 } from './forgetting-thresholds.mjs'
@@ -59,9 +67,11 @@ export const FORGET_DECIDE_OPERATION = 'memory.forget.decide'
 export const SLICES = ['stale-archive', 'conflicting-pair', 'still-valid', 'recurring-episodic']
 export const EXPECTED = ['archive', 'supersede', 'conflict', 'keep']
 export const SPLITS = ['dev', 'heldout']
+/** Rules that replace the pass's per-action thresholds; each lives in its own module. */
+export const RULES = ['quiet-project']
 const PROPOSAL_ACTIONS = ['archive', 'supersede', 'conflict']
 /** Any tenant id: the fixture repo ignores it, and nothing is written anywhere. */
-const EVAL_USER = '00000000-0000-7000-8000-00000000e7a1'
+export const EVAL_USER = '00000000-0000-7000-8000-00000000e7a1'
 const ECE_BINS = 10
 
 const round = (n) => +n.toFixed(4)
@@ -95,8 +105,12 @@ function reviveMemory(m, where) {
   }
 }
 
-/** Read and validate a golden file; dates come back as Date objects. */
-export function loadGolden(path) {
+/**
+ * Read and validate a golden file; dates come back as Date objects. `slices` is the slice set
+ * its labels may use (a rule's golden file names its own); `nowFromFile` says whether the
+ * file set the pass's clock.
+ */
+export function loadGolden(path, slices = SLICES) {
   const raw = readJson(path, 'golden')
   if (raw.version !== 1) throw new Error('golden: version must be 1')
   const c = raw.candidates
@@ -107,7 +121,7 @@ export function loadGolden(path) {
     throw new Error('golden: labels must be an object keyed by memory id')
   }
   for (const [id, label] of Object.entries(raw.labels)) {
-    if (!SLICES.includes(label?.slice)) throw new Error(`golden: label ${id} has an unknown slice`)
+    if (!slices.includes(label?.slice)) throw new Error(`golden: label ${id} has an unknown slice`)
     if (!EXPECTED.includes(label.expected)) {
       throw new Error(`golden: label ${id} has an unknown expected verdict`)
     }
@@ -115,6 +129,7 @@ export function loadGolden(path) {
   }
   return {
     now: raw.now === undefined ? new Date() : reviveDate(raw.now, 'now'),
+    nowFromFile: raw.now !== undefined,
     labels: raw.labels,
     candidates: {
       singles: c.singles.map((m, i) => reviveMemory(m, `singles[${i}]`)),
@@ -262,15 +277,18 @@ export function scoreLabels(verdicts, labels, types, isProposedBy = isProposed) 
  * Precision and proposal count per action at thresholds 0.50..0.95, over the
  * labelled verdicts of ONE split. The caller passes the dev split: thresholds
  * are chosen on dev and precision is reported on heldout (the #166 protocol).
+ * Slices production never sends are left out (the 2026-12-05 amendment), and
+ * the result says which, so a selection file records what its sweep really read.
  */
 export function thresholdSweep(verdicts, labels, split) {
-  const labelled = verdicts.filter((v) => Object.hasOwn(labels, v.memoryId))
-  const sweep = { split }
+  const read = selectionLabels(labels)
+  const labelled = verdicts.filter((v) => Object.hasOwn(read, v.memoryId))
+  const sweep = { split, excludedSlices: [...SELECTION_EXCLUDED_SLICES] }
   for (const action of PROPOSAL_ACTIONS) {
     sweep[action] = []
     for (const threshold of THRESHOLD_GRID) {
       const at = labelled.filter((v) => v.action === action && v.probability >= threshold)
-      sweep[action].push({ threshold, ...precision(at, labels) })
+      sweep[action].push({ threshold, ...precision(at, read) })
     }
   }
   return sweep
@@ -297,7 +315,7 @@ function pickSplit(labels, split) {
 }
 
 /** Build the judge: recorded answers through the fake, or the live Jev gateway from env. */
-async function createGateway({ live, answersPath, env }) {
+export async function createGateway({ live, answersPath, env }) {
   const llm = await import('@3ngram/llm')
   if (!live) {
     const answers = readJson(answersPath, 'answers')
@@ -323,6 +341,11 @@ async function createGateway({ live, answersPath, env }) {
  * threshold step that breaks the protocol (forgetting-thresholds.mjs).
  */
 export async function runForgettingEval(options = {}) {
+  if (options.rule !== undefined) {
+    if (!RULES.includes(options.rule)) throw new Error(`--rule must be one of: ${RULES.join(', ')}`)
+    const { runQuietProjectEval } = await import('./forgetting-quiet-project.mjs')
+    return runQuietProjectEval(options)
+  }
   const goldenPath = options.goldenPath ?? DEFAULT_GOLDEN
   const outPath = options.outPath ?? DEFAULT_OUT
   const golden = loadGolden(goldenPath)
@@ -396,87 +419,30 @@ export async function runForgettingEval(options = {}) {
   return metrics
 }
 
-const cell = (p) =>
-  p.precision === null ? '-' : `${p.precision.toFixed(3)} (${p.correct}/${p.proposed})`
-const col = (s, w) => String(s).padEnd(w)
-
-/** The compact table the CLI prints. Ids, counts and scores only. */
-export function formatReport(m) {
-  const lines = [
-    `forgetting eval (report-only, not gated): mode ${m.mode}, model ${m.model ?? 'n/a'}`,
-    `golden ${m.golden.sha256.slice(0, 12)}: ${m.golden.memories} memories, ${m.golden.labels} labels (${Object.entries(
-      m.golden.bySlice,
-    )
-      .map(([s, n]) => `${s} ${n}`)
-      .join(', ')})`,
-    `pass${m.thresholds.frozen ? ' (built-in thresholds)' : ''}: items ${m.pass.items}, batches ${m.pass.batches}, proposed ${m.pass.proposed}, dismissed ${m.pass.dismissed}, skipped ${m.pass.skipped}`,
-    `verdicts: ${m.verdicts.total} total, ${m.verdicts.proposed} proposed, ${m.verdicts.dismissed} below threshold, ${m.verdicts.keep} keep`,
-    '',
-    `${col('split', 8)}${col('archive', 14)}${col('supersede', 14)}${col('combined', 14)}${col('conflict', 14)}${col('keep-rate', 12)}${col('collapses', 10)}ece`,
-  ]
-  for (const [name, s] of Object.entries(m.splits)) {
-    const keep =
-      s.keepRate.rate === null
-        ? '-'
-        : `${s.keepRate.rate.toFixed(2)} (${s.keepRate.kept}/${s.keepRate.stillValid})`
-    lines.push(
-      `${col(name, 8)}${col(cell(s.precision.archive), 14)}${col(cell(s.precision.supersede), 14)}${col(cell(s.precision.combined), 14)}${col(cell(s.precision.conflict), 14)}${col(keep, 12)}${col(s.falseCollapses.count, 10)}${s.ece.value ?? '-'}`,
-    )
-  }
-  lines.push('', 'by type (all):')
-  for (const [type, actions] of Object.entries(m.splits.all.precision.byType)) {
-    const parts = Object.entries(actions).map(([a, p]) => `${a} ${cell(p)}`)
-    lines.push(`  ${col(type, 12)}${parts.join('  ')}`)
-  }
-  const actions = (t) =>
-    ['archive', 'supersede', 'conflict'].map((a) => `${a} ${t[a] ?? 'none'}`).join(', ')
-  if (m.thresholds.frozen) {
-    lines.push(
-      '',
-      `frozen thresholds (calibration ${m.thresholds.source.sha256.slice(0, 12)}, model ${m.thresholds.model}): ${actions(m.thresholds.frozen)}`,
-    )
-    const e = m.barEvidence
-    if (e) {
-      const verdict = (met) => (met ? 'met' : 'not met')
-      lines.push(
-        `bar diagnostics, all items whatever their split (provenance: ${e.provenance}):`,
-        `  archive ${cell(e.archive)}, needs >= ${e.bar.archivePrecision} over >= ${e.bar.minArchiveProposals}: ${verdict(e.met.archive)}`,
-        `  episodic collapses ${e.recurringEpisodicCollapses}, needs ${e.bar.recurringEpisodicCollapses}: ${verdict(e.met.recurringEpisodicCollapses)}`,
-        e.met.overall === null
-          ? '  bar overall: not evaluated (personal evidence not asserted)'
-          : `  bar overall (report-only, enables nothing): ${verdict(e.met.overall)}`,
-      )
-    }
-    return lines.join('\n')
-  }
-  const use = m.golden.calibration ? 'selection input' : 'diagnostic only, never a selection'
-  lines.push(
-    '',
-    `threshold sweep on the ${m.thresholds.split} split (${use}; precision, correct/proposals):`,
-  )
-  lines.push(`  ${col('t', 6)}${col('archive', 16)}${col('supersede', 16)}conflict`)
-  for (const [i, row] of m.thresholds.archive.entries()) {
-    const at = (a) => cell(m.thresholds[a][i])
-    lines.push(
-      `  ${col(row.threshold.toFixed(2), 6)}${col(at('archive'), 16)}${col(at('supersede'), 16)}${at('conflict')}`,
-    )
-  }
-  if (m.selected) lines.push('', `selected by the pre-registered rule: ${actions(m.selected)}`)
-  return lines.join('\n')
-}
+export { formatReport }
 
 /** CLI args to options. A threshold flag given without a path throws: no silent fallback. */
 export function cliOptions(args) {
   const flag = (name, fallback) => parseFlag(args, name, fallback)
   return {
-    goldenPath: flag('golden', DEFAULT_GOLDEN),
-    answersPath: flag('answers', DEFAULT_ANSWERS),
+    // Unset paths stay undefined, so each run picks its own default files (a rule has its own).
+    goldenPath: flag('golden', undefined),
+    answersPath: flag('answers', undefined),
     outPath: flag('out', DEFAULT_OUT),
     live: args.includes('--live'),
     personalEvidence: args.includes('--personal-evidence'),
     selectPath: parsePathFlag(args, 'select-thresholds'),
     thresholdsPath: parsePathFlag(args, 'thresholds'),
+    rule: parseRule(args),
   }
+}
+
+/** `--rule <name>`: absent is undefined; present without a known rule is an error, never a fallback. */
+function parseRule(args) {
+  if (!args.some((a) => a === '--rule' || a.startsWith('--rule='))) return undefined
+  const value = parseFlag(args, 'rule', '')
+  if (!RULES.includes(value)) throw new Error(`--rule must be one of: ${RULES.join(', ')}`)
+  return value
 }
 
 async function main(args) {
