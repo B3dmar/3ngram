@@ -163,3 +163,103 @@ verdict is a boolean. These fields replace version 1's inferred `synthetic` fiel
 remains report-only and enables nothing. The `pass` line still
 uses the pass's built-in thresholds, and says so. `verdicts`, every split and the bar evidence use
 the frozen ones.
+
+## Forgetting quiet-project fixture (`forgetting-quiet-project.json`)
+
+The quiet-project rule (issue #606) is **measured in the eval only**. It is not in the shipped
+pass, whose candidate query, thresholds, judge state and criteria are unchanged. The rule
+(`eval/src/forgetting-quiet-project.mjs`):
+
+1. A candidate is a stale single (freshness older than 30 days) of type decision, preference or
+   fact, filed under a project that has had no write for N = 120 days at the file's `now`. A row
+   without a project, a blocker, an event or a note is never a candidate.
+2. A project's last write is the newest `recorded_at` among the memories filed under it, of any
+   type and status. `updated_at` is not used: archive, move and reaffirm stamp it.
+3. N was fixed at 120 beforehand. Invented dates carry no information about real projects, so
+   the fixture does not select it.
+4. The judge is asked exactly what the pass asks today: the same state, the same criteria and no
+   project last write. A `keep` at or above the veto removes the candidate.
+5. A candidate the judge calls superseded by a shown neighbour is never an archive proposal; it
+   belongs to the supersede path.
+6. Every other candidate is an archive proposal, one per memory, for review.
+
+The harness sends only step-1 candidates to the judge, as the rule's candidate query would.
+
+Schema: the version 1 golden schema above, plus `projectLastWriteAt` on every single (an ISO date,
+the same for every memory of a project and never before its own `recordedAt`; `null` without a
+project). The file must set `now`, `pairs` must be empty, and labels use these slices:
+
+| Slice | Labels | Rule candidate | Expected |
+|---|---|---|---|
+| `quiet-finished` | 70 (28 decision, 18 preference, 24 fact) | yes | archive |
+| `quiet-still-valid` | 50, of which 25 in the standing projects | yes | keep |
+| `quiet-superseded` | 20, each with its replacing neighbour as `relatedMemoryId` | yes | supersede, never an archive proposal |
+| `active-project` | 30, of which 10 in projects quiet 100 to 119 days | no | keep: never proposed |
+| `no-project` | 15 | no | keep: never proposed |
+| `recurring-episodic` | 20 (event, dated note) in quiet projects | no | keep: never proposed |
+
+Wholly invented: a fictional three-person product studio and its lead's fictional personal life,
+written without reference to any personal source. It names no real person, company or client.
+The 205 labels are all `dev`. Eleven quiet projects hold the 140 candidates, none more than 15:
+eight finished ones (tern, plover, dunlin, avocet, curlew, godwit, sanderling, whimbrel) and three
+standing projects that are quiet but alive (bookkeeping, allotment, harbour-boat). Four projects
+are active (redshank, knot, and turnstone and stint, quiet about 104 and 117 days). Every quiet
+project mixes all three labels, so a project's quiet days recover little (see below). Keeps are over-represented against the design
+set on purpose, so the veto has something to be selected on.
+
+Candidates have zero to three newer same-type neighbours: the replacing memory for a
+`quiet-superseded` row, a project's closing note, or unrelated memories. Three keeps were reviewed
+after their project went quiet, so their freshness is later than the project's last write, as step
+2 expects. `eval/test/forgetting-quiet-project.test.mjs` checks that, within the candidates, no
+single feature recovers a label more than 0.15 above the majority baseline (each label against the
+rest, and archive against keep): length, position, age, neighbour count and similarity (highest
+gain 0.079), the project's quiet days (0.064), and the calibration test's cue-word lists,
+time-bound words on the single (0.000) and update words on its neighbours (0.086). No memory or
+neighbour carries a give-away word.
+
+**Frozen before any judge run.** The harness pins both checksums and the unit test recomputes them:
+
+- file SHA-256: `458c31484bfaa9284ce2eb2004197b158e952db0f3a96c36dee3f175afd27c8c`;
+- label checksum: `c6604a6dc00738543008f77f048b0db714781e19f9aa23ddd79f4e35e35f1125`, computed as for
+  the calibration fixture.
+
+`forgetting-quiet-project-fake-answers.json` is a deterministic wiring fake for CI, not judge
+output. A veto selected with it records model `fake-judgment`, and a live run refuses it.
+
+The rule takes `--rule quiet-project`. Selection and a frozen run:
+
+```bash
+# 1. Select the veto on the pinned fixture (refused on any other file). The first complete live
+#    run selects; the file is never overwritten.
+node eval/src/forgetting-eval.mjs --golden eval/fixtures/forgetting-quiet-project.json \
+  --rule quiet-project --live --select-thresholds eval/private/quiet-project-thresholds.json
+# 1b. A second run, for run-to-run variance only: the same, without --select-thresholds.
+node eval/src/forgetting-eval.mjs --golden eval/fixtures/forgetting-quiet-project.json \
+  --rule quiet-project --live
+# 2. Score a frozen, labelled capture with that veto (no sweep is reported).
+node eval/src/forgetting-eval.mjs --golden eval/private/<capture>.json --rule quiet-project \
+  --live --thresholds eval/private/quiet-project-thresholds.json --personal-evidence
+```
+
+The selection rule (`VETO_SELECTION`) takes the **highest** veto on the grid 0.50 to 0.95 (steps of
+0.05) at which archive precision on the fixture reaches 0.97 over at least 10 proposals, judged on
+the unrounded ratio. A higher veto removes fewer candidates, so the highest qualifying value gives
+the most proposals. When none qualifies, the selection records `null` and the rule proposes
+nothing. Both runs print the counts per grid value. A run that left a candidate unjudged cannot
+select.
+
+The selection file records the rule, N, the grid value chosen (or none), the fixture hash, the
+label checksum, the judge model, the sweep, and a digest of the question text the judge was asked:
+each question's instructions and each choice's criterion, with positional refs normalised (#600).
+Step 2 refuses a selection file whose version, rule, N, selection rule, fixture hash, label
+checksum, model or criteria digest does not match, a veto off the grid, and the calibration step's
+thresholds file. As with the calibration step, that is a guard against applying the wrong file by
+accident, not proof of where a file came from. Any file other than the pinned fixture is scored
+only with `--thresholds`, so no sweep is ever printed for a capture.
+
+A frozen run reports, over every item together: archive proposals, how many are correct, precision,
+recurring-episodic collapses, `met` or `not met` for each bar condition (judged on the unrounded
+ratio), and proposals per project under anonymous keys (`project-1` has the most) with the largest
+project's share. The overall verdict requires `--personal-evidence`, which is refused on the pinned
+fixture. The report and the out file carry counts, hashes and scores only: no topic, content,
+project name or per-item verdict.
