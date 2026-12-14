@@ -18,7 +18,6 @@
 //
 // Hard rule 6: counts, hashes and scores only, with projects under anonymous keys. No topic,
 // content, project name or per-item verdict is printed or written.
-import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -32,6 +31,13 @@ import {
   loadGolden,
   memoryTypes,
 } from './forgetting-eval.mjs'
+import {
+  askedWithin,
+  criteriaParts,
+  partsSha256,
+  recordDecide,
+  runModel,
+} from './forgetting-judge-record.mjs'
 import {
   barEvidence,
   CALIBRATION_SHA256,
@@ -89,7 +95,6 @@ export const QUIET_SLICES = Object.freeze(Object.keys(QUIET_SLICE_EXPECTED))
 const DAY_MS = 86_400_000
 const EPISODIC_TYPES = ['event', 'note']
 const round = (n) => +n.toFixed(4)
-const sha256 = (text) => createHash('sha256').update(text).digest('hex')
 const plain = (value) => JSON.parse(JSON.stringify(value))
 
 /** Steps 1 and 2: is this single a candidate at `now`? Fails closed on a missing last write. */
@@ -244,46 +249,6 @@ export function quietBar(score, personalEvidence) {
   return barEvidence(all, personalEvidence === true)
 }
 
-const REF = /\b[sp]\d+(?:n\d+)?\b/g
-
-/**
- * Digest of the server-authored question text the judge was asked (#600): each question's
- * type and instructions and each choice key with its criterion, positional refs normalised, as
- * a sorted set. The same wording gives the same digest on any candidate set.
- */
-export function criteriaSha256(requests) {
-  const lines = new Set()
-  for (const request of requests) {
-    for (const q of Object.values(request.questions)) {
-      lines.add(JSON.stringify(['question', q.type, q.instructions.replace(REF, '<ref>')]))
-      for (const [key, text] of Object.entries(q.criteria ?? {})) {
-        lines.add(
-          JSON.stringify(['criterion', key.replace(REF, '<ref>'), text.replace(REF, '<ref>')]),
-        )
-      }
-    }
-  }
-  return lines.size === 0 ? null : sha256(JSON.stringify([...lines].sort()))
-}
-
-/** A gateway that records every decide() request before passing it on. */
-export function recordDecide(gateway) {
-  const requests = []
-  const recorded = new Proxy(gateway, {
-    get(target, prop) {
-      if (prop === 'decide') {
-        return (request, operation) => {
-          requests.push(request)
-          return target.decide(request, operation)
-        }
-      }
-      const value = Reflect.get(target, prop)
-      return typeof value === 'function' ? value.bind(target) : value
-    },
-  })
-  return { gateway: recorded, requests }
-}
-
 /** Refuse a selection off the pinned fixture, a sweep of any other file, and a stray assertion. */
 export function assertQuietMode({ selectPath, thresholdsPath, personalEvidence }, fixture) {
   if (selectPath !== undefined && thresholdsPath !== undefined) {
@@ -322,6 +287,7 @@ export function writeQuietSelection(path, run) {
     mode: run.mode,
     model: run.model,
     criteriaSha256: run.criteriaSha256,
+    criteriaParts: run.criteriaParts,
     veto: selectVeto(run.sweep),
     sweep: run.sweep,
   }
@@ -364,17 +330,21 @@ export function loadQuietSelection(path) {
   if (raw.source?.sha256 !== QUIET_PROJECT_SHA256) fail('not selected on the pinned fixture')
   if (raw.source.labelsSha256 !== QUIET_PROJECT_LABELS_SHA256) fail('not the pinned label checksum')
   if (typeof raw.model !== 'string') fail('model must be a string')
-  if (!/^[0-9a-f]{64}$/.test(raw.criteriaSha256 ?? '')) fail('criteriaSha256 must be a digest')
+  const parts = raw.criteriaParts
+  if (!Array.isArray(parts) || !parts.every((x) => /^[0-9a-f]{64}$/.test(x))) {
+    fail('criteriaParts must be a list of digests')
+  }
+  if (raw.criteriaSha256 !== partsSha256(parts)) fail('criteriaSha256 does not match its parts')
   if (!(raw.veto === null || THRESHOLD_GRID.includes(raw.veto))) fail('veto must be null or swept')
   return raw
 }
 
-/** Refuse a frozen run whose judge model or question text differs from the selection's. */
-export function assertFrozenMatches(frozen, model, criteria) {
+/** Refuse a frozen run whose model differs, or that asked text the selection never asked. */
+export function assertFrozenMatches(frozen, model, parts) {
   if (frozen.model !== model) {
     throw new Error(`the veto was selected with model ${frozen.model}; this run used ${model}`)
   }
-  if (frozen.criteriaSha256 !== criteria) {
+  if (!askedWithin(parts, frozen.criteriaParts)) {
     throw new Error('the judge was asked different criteria text than when the veto was selected')
   }
 }
@@ -400,16 +370,18 @@ export async function runQuietProjectEval(options = {}) {
     options.thresholdsPath === undefined ? null : loadQuietSelection(options.thresholdsPath)
   const run = await judgeCandidates(golden, options)
   if (run.skipped) return run
-  const model = run.staged[0]?.model ?? null
-  const criteria = criteriaSha256(run.requests)
-  if (frozen) assertFrozenMatches(frozen, model, criteria)
+  const model = runModel(run.staged)
+  const parts = criteriaParts(run.requests)
+  const criteria = partsSha256(parts)
+  if (frozen) assertFrozenMatches(frozen, model, parts)
   const metrics = quietMetrics({ golden, sha256, fixture, run, model, criteria, frozen })
   if (frozen && !fixture) {
     metrics.barEvidence = quietBar(metrics.quietProject.scoring, options.personalEvidence)
   }
   if (options.selectPath !== undefined) {
     const { sweep } = metrics.quietProject
-    const selection = { ...metrics.golden, mode: run.mode, model, criteriaSha256: criteria }
+    const asked = { criteriaSha256: criteria, criteriaParts: parts }
+    const selection = { ...metrics.golden, mode: run.mode, model, ...asked }
     metrics.selected = {
       veto: writeQuietSelection(options.selectPath, {
         ...selection,

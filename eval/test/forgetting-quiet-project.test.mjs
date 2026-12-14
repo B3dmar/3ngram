@@ -21,8 +21,15 @@ import {
   runForgettingEval,
 } from '../src/forgetting-eval.mjs'
 import {
-  applyQuietProjectRule,
+  askedWithin,
+  criteriaParts,
   criteriaSha256,
+  partsSha256,
+  recordDecide,
+  runModel,
+} from '../src/forgetting-judge-record.mjs'
+import {
+  applyQuietProjectRule,
   prepareQuietGolden,
   QUIET_PROJECT_FAKE_ANSWERS,
   QUIET_PROJECT_GOLDEN,
@@ -30,7 +37,6 @@ import {
   QUIET_PROJECT_SHA256,
   QUIET_SLICES,
   quietBar,
-  recordDecide,
   selectVeto,
 } from '../src/forgetting-quiet-project.mjs'
 import {
@@ -67,6 +73,8 @@ test('the judge is asked only about candidates, in the state the pass sends toda
   assert.equal(pass.items, 140)
   assert.equal(asked.requests.length, fake.calls.decide.length)
   for (const { state } of asked.requests) {
+    // Today's state, unchanged: it already names the memory's own project. What #604 measured
+    // and the spec keeps out is a project signal (projectLastWriteAt or quiet days) added to it.
     assert.doesNotMatch(state, /projectLastWriteAt/, 'no project last write is sent')
     const items = JSON.parse(state.split('\n').find((line) => line.startsWith('{'))).items
     for (const item of items) {
@@ -84,7 +92,7 @@ test('the judge is asked only about candidates, in the state the pass sends toda
   // Pinned so a wording change in core shows here: a selection made under other wording is void.
   assert.equal(
     criteriaSha256(asked.requests),
-    '5b1013a6c4341af0d7657592403e7754ec17247b46e8f5ecbba6ca77e7c91a71',
+    '546b133807fd39695e829129beed186b4aca98a9a4e9d997722f7d3874d34c64',
   )
 })
 
@@ -199,6 +207,7 @@ test('selection runs on the pinned fixture once and records its provenance', asy
     labelsSha256: QUIET_PROJECT_LABELS_SHA256,
   })
   assert.equal(file.criteriaSha256, m.quietProject.criteriaSha256)
+  assert.equal(file.criteriaSha256, partsSha256(file.criteriaParts))
   assert.equal(file.sweep.length, 10)
   // The first complete run selects; a second never reselects.
   const before = readFileSync(selectPath, 'utf8')
@@ -270,6 +279,7 @@ test('a frozen run refuses a selection that does not match', async () => {
   const selectPath = join(dir, 'quiet.json')
   await quiet({ outPath: join(dir, 'out.json'), selectPath })
   const good = JSON.parse(readFileSync(selectPath, 'utf8'))
+  const reworded = [...good.criteriaParts.slice(1), 'f'.repeat(64)].sort()
   const capture = copyOfFixture(dir)
   let files = 0
   const frozenWith = (body) => {
@@ -289,7 +299,10 @@ test('a frozen run refuses a selection that does not match', async () => {
     [{ version: 2 }, /version must be 1/],
     [{ veto: 0.83 }, /veto must be null or swept/],
     [{ model: 'jev-x' }, /selected with model jev-x/],
-    [{ criteriaSha256: 'a'.repeat(64) }, /different criteria text/],
+    [{ criteriaSha256: 'a'.repeat(64) }, /criteriaSha256 does not match its parts/],
+    [{ criteriaParts: 'a'.repeat(64) }, /criteriaParts must be a list of digests/],
+    // A consistent file selected under other wording: the run asks a part it never saw.
+    [{ criteriaParts: reworded, criteriaSha256: partsSha256(reworded) }, /different criteria text/],
   ]
   for (const [edit, refusal] of forged)
     await assert.rejects(frozenWith({ ...good, ...edit }), refusal)
@@ -414,4 +427,20 @@ test('the rule flag, and digests that follow the wording, not the refs', () => {
   assert.equal(criteriaSha256([ask('s7', 'replaces it.'), ask('s9', 'replaces it.')]), digest)
   assert.notEqual(criteriaSha256([ask('s0', 'states it more currently.')]), digest)
   assert.equal(criteriaSha256([]), null)
+  // A run that never needs a choice (no neighbours, so no supersede) asks a subset: accepted.
+  // Reworded text adds a part the selection never asked: refused.
+  const selected = criteriaParts([ask('s0', 'replaces it.')])
+  const noNeighbours = {
+    questions: { s0: { ...ask('s0', '').questions.s0, criteria: { keep: 'Still true.' } } },
+  }
+  assert.ok(askedWithin(criteriaParts([noNeighbours]), selected))
+  assert.ok(!askedWithin(criteriaParts([ask('s0', 'states it more currently.')]), selected))
+  assert.ok(!askedWithin([], selected), 'a run that asked nothing matches nothing')
+  // One model per run: a batch answered by another model makes the run unscorable.
+  assert.equal(runModel([{ model: 'jev-a' }, { model: 'jev-a' }]), 'jev-a')
+  assert.equal(runModel([]), null)
+  assert.throws(
+    () => runModel([{ model: 'jev-a' }, { model: 'jev-b' }]),
+    /more than one model \(jev-a, jev-b\)/,
+  )
 })
