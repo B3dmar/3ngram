@@ -627,7 +627,6 @@ its row here even when its name and kind are unchanged.
 | `verifyCurrentPasswordHash` | function | `85beb501a326` |
 | `verifyEmail` | function | `ac0dc0ba703f` |
 | `verifyLogin` | function | `2ddbcaa82b9e` |
-| `verifyLoginProof` | function | `393874172206` |
 | `verifyPassword` | function | `ff7837e2e5df` |
 
 ## `@3ngram/db` 0.20.0

@@ -26,9 +26,10 @@ export async function insertEmailVerificationToken(
     // a login credential, so this is defense-in-depth rather than a live vector.)
     await guardCredentialIssuance(tx, userId)
     // No link for an account whose sign-in is disabled (issues #529, #580):
-    // verifying one mints a session. Read under the lifecycle lock the guard
-    // just took, which disableLogin holds, so this either committed before the
-    // disable (which then deletes the link) or is refused.
+    // redeeming one would mark the email verified, though it mints no session
+    // (insertSession refuses a disabled login). Read under the lifecycle lock
+    // the guard just took, which disableLogin holds, so this either committed
+    // before the disable (which then deletes the link) or is refused.
     const disabled = await tx.execute(
       sql`SELECT 1 FROM users WHERE id = ${userId} AND login_disabled_at IS NOT NULL`,
     )

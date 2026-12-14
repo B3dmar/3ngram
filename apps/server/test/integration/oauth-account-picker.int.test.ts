@@ -6,8 +6,9 @@
 // the credentials. What must hold: nothing is minted before the choice; the
 // choice is re-resolved, so the form alone never selects an account; a proof
 // that does not hold (forged, expired, moved to another request, older than a
-// password change) is answered exactly like a wrong password and mints
-// nothing; and the one-step POST that already names an account is unchanged.
+// password change, for a login whose sign-in is disabled) is answered exactly
+// like a wrong password and mints nothing; and the one-step POST that already
+// names an account is unchanged.
 
 import { loadOAuthConfig } from '@3ngram/config'
 import { createUser, type LoginHandle, signLoginProof, verifyLogin } from '@3ngram/core/auth'
@@ -378,6 +379,8 @@ describe('the account picker on consent (issue #506)', () => {
     } finally {
       await ownerPool.query('UPDATE users SET login_disabled_at = NULL WHERE id = $1', [loginA])
     }
+    // Re-enabled, the same proof holds: each refusal above was for the flag.
+    expect((await choose(page, accountB)).status).toBe(302)
   })
 
   it('holds the picker POST to the client, redirect and resource checks', async () => {
@@ -412,6 +415,8 @@ describe('the account picker on consent (issue #506)', () => {
       hookFails = false
     }
     expect(await codes(client.client_id)).toEqual([])
+    // With the resolver back, the same page mints: each 500 was the resolver's.
+    expect((await choose(page, accountB)).status).toBe(302)
   })
 
   it('holds the picker POST to the CSRF pair and to the schema', async () => {
