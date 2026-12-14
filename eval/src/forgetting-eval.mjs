@@ -26,12 +26,17 @@
 // frozen thresholds instead of the pass's built-in ones, prints no sweep, and
 // reports the bar's inputs over every item, whatever its split label.
 //
+// RULES: --rule quiet-project applies the quiet-project rule (issue #606, measured
+// in the eval only) instead of the pass's per-action thresholds; its veto is
+// selected and frozen by forgetting-quiet-project.mjs.
+//
 // Observability (hard rule 6): the report and the out file carry memory IDS,
 // counts, hashes and scores only. No topic or content string is ever printed or written.
 //
 // Usage: node eval/src/forgetting-eval.mjs [--golden <path>] [--answers <path>]
 //          [--live] [--out <path>] [--select-thresholds <path> | --thresholds <path>]
 //          [--personal-evidence] (caller asserts personal corpus; requires --thresholds)
+//          [--rule quiet-project]
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -62,9 +67,11 @@ export const FORGET_DECIDE_OPERATION = 'memory.forget.decide'
 export const SLICES = ['stale-archive', 'conflicting-pair', 'still-valid', 'recurring-episodic']
 export const EXPECTED = ['archive', 'supersede', 'conflict', 'keep']
 export const SPLITS = ['dev', 'heldout']
+/** Rules that replace the pass's per-action thresholds; each lives in its own module. */
+export const RULES = ['quiet-project']
 const PROPOSAL_ACTIONS = ['archive', 'supersede', 'conflict']
 /** Any tenant id: the fixture repo ignores it, and nothing is written anywhere. */
-const EVAL_USER = '00000000-0000-7000-8000-00000000e7a1'
+export const EVAL_USER = '00000000-0000-7000-8000-00000000e7a1'
 const ECE_BINS = 10
 
 const round = (n) => +n.toFixed(4)
@@ -98,8 +105,12 @@ function reviveMemory(m, where) {
   }
 }
 
-/** Read and validate a golden file; dates come back as Date objects. */
-export function loadGolden(path) {
+/**
+ * Read and validate a golden file; dates come back as Date objects. `slices` is the slice set
+ * its labels may use (a rule's golden file names its own); `nowFromFile` says whether the
+ * file set the pass's clock.
+ */
+export function loadGolden(path, slices = SLICES) {
   const raw = readJson(path, 'golden')
   if (raw.version !== 1) throw new Error('golden: version must be 1')
   const c = raw.candidates
@@ -110,7 +121,7 @@ export function loadGolden(path) {
     throw new Error('golden: labels must be an object keyed by memory id')
   }
   for (const [id, label] of Object.entries(raw.labels)) {
-    if (!SLICES.includes(label?.slice)) throw new Error(`golden: label ${id} has an unknown slice`)
+    if (!slices.includes(label?.slice)) throw new Error(`golden: label ${id} has an unknown slice`)
     if (!EXPECTED.includes(label.expected)) {
       throw new Error(`golden: label ${id} has an unknown expected verdict`)
     }
@@ -118,6 +129,7 @@ export function loadGolden(path) {
   }
   return {
     now: raw.now === undefined ? new Date() : reviveDate(raw.now, 'now'),
+    nowFromFile: raw.now !== undefined,
     labels: raw.labels,
     candidates: {
       singles: c.singles.map((m, i) => reviveMemory(m, `singles[${i}]`)),
@@ -303,7 +315,7 @@ function pickSplit(labels, split) {
 }
 
 /** Build the judge: recorded answers through the fake, or the live Jev gateway from env. */
-async function createGateway({ live, answersPath, env }) {
+export async function createGateway({ live, answersPath, env }) {
   const llm = await import('@3ngram/llm')
   if (!live) {
     const answers = readJson(answersPath, 'answers')
@@ -329,6 +341,11 @@ async function createGateway({ live, answersPath, env }) {
  * threshold step that breaks the protocol (forgetting-thresholds.mjs).
  */
 export async function runForgettingEval(options = {}) {
+  if (options.rule !== undefined) {
+    if (!RULES.includes(options.rule)) throw new Error(`--rule must be one of: ${RULES.join(', ')}`)
+    const { runQuietProjectEval } = await import('./forgetting-quiet-project.mjs')
+    return runQuietProjectEval(options)
+  }
   const goldenPath = options.goldenPath ?? DEFAULT_GOLDEN
   const outPath = options.outPath ?? DEFAULT_OUT
   const golden = loadGolden(goldenPath)
@@ -408,14 +425,24 @@ export { formatReport }
 export function cliOptions(args) {
   const flag = (name, fallback) => parseFlag(args, name, fallback)
   return {
-    goldenPath: flag('golden', DEFAULT_GOLDEN),
-    answersPath: flag('answers', DEFAULT_ANSWERS),
+    // Unset paths stay undefined, so each run picks its own default files (a rule has its own).
+    goldenPath: flag('golden', undefined),
+    answersPath: flag('answers', undefined),
     outPath: flag('out', DEFAULT_OUT),
     live: args.includes('--live'),
     personalEvidence: args.includes('--personal-evidence'),
     selectPath: parsePathFlag(args, 'select-thresholds'),
     thresholdsPath: parsePathFlag(args, 'thresholds'),
+    rule: parseRule(args),
   }
+}
+
+/** `--rule <name>`: absent is undefined; present without a known rule is an error, never a fallback. */
+function parseRule(args) {
+  if (!args.some((a) => a === '--rule' || a.startsWith('--rule='))) return undefined
+  const value = parseFlag(args, 'rule', '')
+  if (!RULES.includes(value)) throw new Error(`--rule must be one of: ${RULES.join(', ')}`)
+  return value
 }
 
 async function main(args) {

@@ -33,6 +33,7 @@ import {
   selectionLabels,
   selectThresholds,
 } from '../src/forgetting-thresholds.mjs'
+import { GIVEAWAY, stumpGain, TIME_CUE, UPDATE_CUE } from './forgetting-leakage.mjs'
 
 const golden = loadGolden(CALIBRATION_GOLDEN)
 const { singles, pairs, neighbours } = golden.candidates
@@ -96,26 +97,6 @@ test('every label is a judged candidate, in the candidate query shape', () => {
   }
 })
 
-// Cue words a lexical shortcut would use: update words on a pair's newer side, time-bound words on a single.
-const UPDATE_CUE = /\b(since|from|now|after|moved|new|became|changed|switched)\b/i
-const TIME_CUE = /\b(during|until|while|this|next|before|week|weekend|day)\b/i
-
-/** Best one-feature threshold rule's accuracy above the majority baseline. */
-function stumpGain(xs, ys) {
-  const pos = ys.filter(Boolean).length
-  const base = Math.max(pos, ys.length - pos)
-  const order = xs.map((x, i) => [x, ys[i]]).sort((a, b) => a[0] - b[0])
-  let best = base
-  let leftPos = 0
-  order.forEach(([x, y], i) => {
-    leftPos += y ? 1 : 0
-    if (order[i + 1]?.[0] === x) return
-    const left = i + 1
-    best = Math.max(best, left - 2 * leftPos + pos, ys.length - left + 2 * leftPos - pos)
-  })
-  return (best - base) / ys.length
-}
-
 test('no label is recoverable from a trivial feature', () => {
   const now = golden.now.getTime()
   const age = (d) => (now - d.getTime()) / 86_400_000
@@ -157,10 +138,8 @@ test('no label is recoverable from a trivial feature', () => {
       assert.ok(gain <= 0.15, `${task}: ${name} recovers labels (gain ${gain.toFixed(3)})`)
     }
   }
-  const giveaway =
-    /\b(obsolete|supersed\w*|deprecat\w*|outdated|no longer|stale|legacy|archiv\w*|replac\w*|instead of|anymore|formerly|previously|used to|old|expired)\b/i
   for (const m of [...singles, ...neighbours, ...pairs.flatMap((p) => [p.older, p.newer])]) {
-    assert.ok(!giveaway.test(`${m.topic} ${m.content}`), `give-away word in ${m.id}`)
+    assert.ok(!GIVEAWAY.test(`${m.topic} ${m.content}`), `give-away word in ${m.id}`)
   }
 })
 
