@@ -390,6 +390,47 @@ describe('exchangeAuthorizationCode (consume-then-verify)', () => {
     expect(onIssued).toHaveBeenCalledTimes(2)
   })
 
+  it('leaves no unhandled rejection when an async observer rejects (issue #569)', async () => {
+    const unhandled: unknown[] = []
+    const record = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', record)
+    try {
+      // A plain function, not vi.fn: a vi.fn spy awaits the promise it returns
+      // (for settledResults), which handles the rejection before the code does.
+      let calls = 0
+      const onIssued = async () => {
+        calls += 1
+        throw new Error('observer failed')
+      }
+      consumeOauthCode.mockResolvedValue(consumed)
+      const issued = await provider(undefined, onIssued).exchangeAuthorizationCode(
+        CLIENT,
+        'the-code',
+        VERIFIER,
+      )
+      expect(issued.access_token).toEqual(expect.any(String))
+
+      resolveOauthToken.mockResolvedValue({
+        userId: USER_ID,
+        clientId: CLIENT.client_id,
+        kind: 'refresh',
+        scope: 'memory:read',
+        expiresAt: new Date(Date.now() + 86_400_000),
+      })
+      rotateOauthRefreshToken.mockResolvedValue({ actorUserId: null })
+      const rotated = await provider(undefined, onIssued).exchangeRefreshToken(CLIENT, 'refresh-1')
+      expect(rotated.access_token).toEqual(expect.any(String))
+      expect(calls).toBe(2)
+
+      // Node reports an unhandled rejection once the microtask queue drains;
+      // a macrotask later, any it would report has been reported.
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', record)
+    }
+  })
+
   it('validates and forwards the active-client cap on authorization-code issuance', async () => {
     consumeOauthCode.mockResolvedValue(consumed)
     const limits = vi.fn().mockResolvedValue({ maxActiveMcpClients: 2 })
