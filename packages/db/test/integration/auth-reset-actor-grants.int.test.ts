@@ -13,7 +13,7 @@ import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js
 import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
 import { rotatePasswordAndRevokeOthers } from '../../src/auth-sessions.js'
-import { closeDb, withTenant } from '../../src/client.js'
+import { closeDb, getAdminDb, withTenant } from '../../src/client.js'
 import { CredentialChangedError, LoginDisabledError } from '../../src/credential-guard.js'
 import { disableLogin, enableLogin } from '../../src/login-disabled.js'
 import {
@@ -440,6 +440,16 @@ describe('password change that also revokes OAuth grants (issue #571)', () => {
       ownerPool.query('SELECT auth_revoke_login_grants($1::uuid)', [actor]),
     ).rejects.toThrow(/caller is not the login/)
     expect(await liveActors(tenant)).toEqual([actor, actor])
+  })
+
+  it('the revoke function refuses a NULL login from an unbound caller (issue #591)', async () => {
+    // The runtime role with no tenant bound: an unset app.user_id and a NULL
+    // argument are both NULL, which the tenant guard alone let through.
+    const refused = (e: Error) =>
+      /login is required/.test(String((e as { cause?: Error }).cause?.message))
+    await expect(
+      getAdminDb().execute(sql`SELECT auth_revoke_login_grants(NULL::uuid)`),
+    ).rejects.toSatisfy(refused)
   })
 
   it('revokes a pair whose exchange was in flight when the change started', async () => {
