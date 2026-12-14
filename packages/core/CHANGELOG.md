@@ -1,5 +1,23 @@
 # @3ngram/core
 
+## 0.22.0
+
+### Minor Changes
+
+- f6b14f4: Follow-ups to the consent account picker (#583):
+  
+  - `verifyLoginProof` is no longer exported from `@3ngram/core/auth`. A transport redeems a login proof with `redeemLoginProof`, which also compares the password fingerprint; `verifyLoginProof` alone compares nothing. Nothing in the engine or the platform imported it.
+  - `verifyAccessToken` refuses a token whose JOSE `typ` is the login proof's, as defence in depth: a proof's audience already differs from the resource's.
+
+### Patch Changes
+
+- e51570a: The OAuth provider's issuance observer may now be an async function without risk: a rejection it returns is dropped like a synchronous throw, instead of surfacing as an unhandled rejection after the token exchange returned (#569). The server's own observer is synchronous, so nothing changes for it.
+- Updated dependencies [3c23e82]
+- Updated dependencies [9e8a8ff]
+- Updated dependencies [00325ec]
+- Updated dependencies [441d238]
+  - @3ngram/db@0.20.1
+
 ## 0.21.0
 
 ### Minor Changes

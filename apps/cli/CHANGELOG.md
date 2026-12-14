@@ -1,5 +1,11 @@
 # @3ngram/cli
 
+## 1.15.1
+
+### Patch Changes
+
+- @3ngram/sdk@1.15.1
+
 ## 1.15.0
 
 ### Patch Changes

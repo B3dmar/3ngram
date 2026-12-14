@@ -1,5 +1,15 @@
 # @3ngram/server
 
+## 1.15.1
+
+### Patch Changes
+
+- Updated dependencies [e51570a]
+- Updated dependencies [f6b14f4]
+- Updated dependencies [ea95fa2]
+  - @3ngram/core@0.22.0
+  - @3ngram/config@0.8.3
+
 ## 1.15.0
 
 ### Minor Changes
