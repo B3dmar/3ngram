@@ -245,8 +245,9 @@ The selection rule (`VETO_SELECTION`) takes the **highest** veto on the grid 0.5
 0.05) at which archive precision on the fixture reaches 0.97 over at least 10 proposals, judged on
 the unrounded ratio. A higher veto removes fewer candidates, so the highest qualifying value gives
 the most proposals. When none qualifies, the selection records `null` and the rule proposes
-nothing. Both runs print the counts per grid value. A run that left a candidate unjudged cannot
-select.
+nothing. Both runs print the counts per grid value, with precision to four places and whether
+each value qualifies, so 32/33 = 0.9697 reads as the miss it is, not as 0.970. A run that left a
+candidate unjudged cannot select.
 
 The selection file records the rule, N, the grid value chosen (or none), the fixture hash, the
 label checksum, the judge model, the sweep, and a digest of the question text the judge was asked:

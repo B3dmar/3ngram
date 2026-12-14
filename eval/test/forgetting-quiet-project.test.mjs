@@ -38,6 +38,7 @@ import {
   QUIET_SLICES,
   quietBar,
   selectVeto,
+  vetoQualifies,
 } from '../src/forgetting-quiet-project.mjs'
 import {
   CALIBRATION_FAKE_ANSWERS,
@@ -210,6 +211,19 @@ test('selection runs on the pinned fixture once and records its provenance', asy
   assert.deepEqual([at(0.75).proposed, at(0.75).correct], [65, 63])
   assert.equal(at(0.5).superseded, 17)
   assert.match(formatReport(m), /selected by the pre-registered rule \(highest veto .*\): 0\.70$/m)
+  // Each row says whether it meets the rule; the highest yes is the selected value.
+  assert.match(formatReport(m), /^ {2}0\.70 {2}0\.9831 \(58\/59\) +yes +64 /m)
+  assert.match(formatReport(m), /^ {2}0\.75 {2}0\.9692 \(63\/65\) +no +58 /m)
+  assert.deepEqual(
+    m.quietProject.sweep.map((row) => row.qualifies),
+    m.quietProject.sweep.map((row) => row.veto <= 0.7),
+  )
+  // The live run on 2026-12-14 just missed at 32/33: printed to three places it read 0.970.
+  const boundary = structuredClone(m)
+  boundary.quietProject.sweep[2] = { ...at(0.6), proposed: 33, correct: 32, precision: 0.9697 }
+  boundary.quietProject.sweep[2].qualifies = vetoQualifies(boundary.quietProject.sweep[2])
+  assert.match(formatReport(boundary), /^ {2}0\.60 {2}0\.9697 \(32\/33\) +no +/m)
+  assert.doesNotMatch(formatReport(boundary), / 0\.970 /)
   const file = JSON.parse(readFileSync(selectPath, 'utf8'))
   assert.deepEqual(
     [file.rule, file.quietDays, file.veto, file.model, file.mode],
@@ -257,6 +271,12 @@ test('when no veto qualifies the selection records none and the rule proposes no
     0.6,
   )
   assert.equal(selectVeto([row(0.5, 9, 9), row(0.6, 50, 48)]), null, '0.96 misses the 0.97 margin')
+  // The unrounded ratio decides: 32/33 = 0.9697 misses 0.97 although it rounds to 0.970.
+  assert.equal(vetoQualifies({ proposed: 33, correct: 32 }), false)
+  assert.equal(vetoQualifies({ proposed: 10, correct: 10 }), true)
+  assert.equal(vetoQualifies({ proposed: 9, correct: 9 }), false, 'under 10 proposals')
+  assert.equal(vetoQualifies({ proposed: 100, correct: 97 }), true, 'exactly at 0.97')
+  assert.equal(selectVeto([row(0.5, 23, 22), row(0.6, 33, 32), row(0.65, 37, 35)]), null)
   const dir = tmp()
   const answers = JSON.parse(readFileSync(QUIET_PROJECT_FAKE_ANSWERS, 'utf8'))
   candidates.forEach((m, i) => {

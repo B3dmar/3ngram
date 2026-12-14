@@ -101,17 +101,24 @@ function formatQuietHeader(m) {
   ]
 }
 
+// Four places, so a ratio just under the rule's 0.97 (32/33 = 0.9697) never prints as 0.970.
+const cell4 = (p) =>
+  p.precision === null ? '-' : `${p.precision.toFixed(4)} (${p.correct}/${p.proposed})`
+
 function formatQuietSweep(m) {
   const q = m.quietProject
   const use = m.golden.fixture ? 'selection input' : 'diagnostic only, never a selection'
+  const { minPrecision, minProposals } = q.selection
   const lines = [
     '',
     `veto sweep (${use}; archive precision, correct/proposals):`,
-    `  ${col('veto', 6)}${col('archive', 16)}${col('vetoed', 8)}${col('superseded', 12)}unjudged`,
+    `qualifies: archive precision >= ${minPrecision} over >= ${minProposals}, on the unrounded ratio`,
+    `  ${col('veto', 6)}${col('archive', 17)}${col('qualifies', 11)}${col('vetoed', 8)}${col('superseded', 12)}unjudged`,
   ]
   for (const row of q.sweep) {
+    const qualifies = row.qualifies ? 'yes' : 'no'
     lines.push(
-      `  ${col(row.veto.toFixed(2), 6)}${col(cell(row), 16)}${col(row.vetoed, 8)}${col(row.superseded, 12)}${row.unjudged}`,
+      `  ${col(row.veto.toFixed(2), 6)}${col(cell4(row), 17)}${col(qualifies, 11)}${col(row.vetoed, 8)}${col(row.superseded, 12)}${row.unjudged}`,
     )
   }
   if (m.selected) {
