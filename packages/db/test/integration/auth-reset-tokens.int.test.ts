@@ -326,6 +326,9 @@ describe('disableLogin and erasure against email verification (issues #580, #585
     clientProofHash: hash(randomUUID()),
     expiresAt: inAnHour(),
   })
+  // A Drizzle query runs once per `.then()`: hand `track` a native promise, or
+  // the test would watch one execution wait and assert on another.
+  const run = <T>(query: PromiseLike<T>): Promise<T> => track(Promise.resolve(query))
   const retry = (expected: string, next: string) => {
     const t = link()
     return sql`SELECT auth_retry_unverified_signup(${pending}, ${expected}, ${next},
@@ -402,7 +405,7 @@ describe('disableLogin and erasure against email verification (issues #580, #585
     })
     await disabling.ready
     // A retry whose caller read the flag before the disable: it runs anyway.
-    const retrying = track(getAdminDb().execute<{ retried: boolean }>(retry('H0', 'H1')))
+    const retrying = run(getAdminDb().execute<{ retried: boolean }>(retry('H0', 'H1')))
     await waitForLockWait({ locktype: 'advisory', blockedBy: disabling.pid })
     await disabling.commit()
 
@@ -538,7 +541,7 @@ describe('disableLogin and erasure against email verification (issues #580, #585
 
     // The resolver reads the link before the erasure commits, then waits on
     // the advisory lock rather than on the link row the erasure deleted.
-    const verifying = track(getAdminDb().execute(verify(t)))
+    const verifying = run(getAdminDb().execute(verify(t)))
     await waitForLockWait({ locktype: 'advisory', blockedBy: erasing.pid })
     await erasing.commit()
     expect((await verifying).rows).toEqual([])
