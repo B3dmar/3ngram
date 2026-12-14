@@ -1,5 +1,11 @@
 # @3ngram/config
 
+## 0.8.3
+
+### Patch Changes
+
+- ea95fa2: Bump `@sentry/node` to 10.78.0 (Renovate update).
+
 ## 0.8.2
 
 ### Patch Changes
