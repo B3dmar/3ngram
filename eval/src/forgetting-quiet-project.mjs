@@ -2,27 +2,22 @@
 // The quiet-project forgetting rule (issue #606), MEASURED IN THE EVAL ONLY. It is not in the
 // shipped pass: the pass's candidate query, thresholds, judge state and criteria are unchanged.
 //
-// THE RULE, fixed beforehand:
-//   1. A candidate is a stale single (freshness older than the stale predicate's 30 days) of
-//      type decision, preference or fact, filed under a project that has had no write for
-//      N = 120 days at the run's clock. A row without a project, a blocker, an event or a
-//      note is never a candidate.
-//   2. A project's last write is the newest recorded_at among the tenant's memories filed
-//      under it, of any type and status; never updated_at, which archive, move and reaffirm
-//      stamp. A golden file carries it on every single as `projectLastWriteAt`.
-//   3. N is 120, chosen on the design set. The fixture does not select it.
-//   4. The judge is asked exactly what the pass asks today. A keep whose probability is at or
-//      above the veto removes the candidate.
-//   5. A supersede verdict is never an archive proposal: that row belongs to the supersede path.
+// THE RULE, fixed beforehand (eval/fixtures/README.md gives it in full):
+//   1. Candidate: a stale (30 days) decision, preference or fact in a project with no write for
+//      N = 120 days at the run's clock. No project, blocker, event or note: never a candidate.
+//   2. A project's last write is the newest recorded_at filed under it, never updated_at. A
+//      golden file carries it on every single as `projectLastWriteAt`.
+//   3. N was fixed beforehand; the fixture does not select it.
+//   4. The judge is asked what the pass asks today; a keep at or above the veto removes it.
+//   5. A supersede verdict is never an archive proposal: it belongs to the supersede path.
 //   6. Every other candidate is an archive proposal, one per memory, for review.
 //
 // THE PROTOCOL. The veto is selected only on the pinned public fixture, by the pre-registered
 // rule below, and frozen in a selection file; any other file is scored only with a frozen veto.
 // Report-only: nothing here gates a merge or enables anything.
 //
-// Observability (hard rule 6): counts, hashes and scores only. Proposals per project are
-// reported under anonymous keys; no topic, content, project name or per-item verdict is printed
-// or written.
+// Hard rule 6: counts, hashes and scores only, with projects under anonymous keys. No topic,
+// content, project name or per-item verdict is printed or written.
 import { createHash } from 'node:crypto'
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
@@ -403,6 +398,37 @@ export async function runQuietProjectEval(options = {}) {
   assertQuietMode(options, fixture)
   const frozen =
     options.thresholdsPath === undefined ? null : loadQuietSelection(options.thresholdsPath)
+  const run = await judgeCandidates(golden, options)
+  if (run.skipped) return run
+  const model = run.staged[0]?.model ?? null
+  const criteria = criteriaSha256(run.requests)
+  if (frozen) assertFrozenMatches(frozen, model, criteria)
+  const metrics = quietMetrics({ golden, sha256, fixture, run, model, criteria, frozen })
+  if (frozen && !fixture) {
+    metrics.barEvidence = quietBar(metrics.quietProject.scoring, options.personalEvidence)
+  }
+  if (options.selectPath !== undefined) {
+    const { sweep } = metrics.quietProject
+    const selection = { ...metrics.golden, mode: run.mode, model, criteriaSha256: criteria }
+    metrics.selected = {
+      veto: writeQuietSelection(options.selectPath, {
+        ...selection,
+        complete: run.complete,
+        sweep,
+      }),
+    }
+  }
+  const outPath = options.outPath ?? DEFAULT_OUT
+  mkdirSync(dirname(outPath), { recursive: true })
+  writeFileSync(outPath, `${JSON.stringify(metrics, null, 2)}\n`)
+  return metrics
+}
+
+/**
+ * Run the shipped pass over the rule's candidates only, as the rule's candidate query would
+ * return them, recording every question the judge is asked (for the criteria digest).
+ */
+async function judgeCandidates(golden, options) {
   const judge = await createGateway({
     live: options.live === true,
     answersPath: options.answersPath ?? QUIET_PROJECT_FAKE_ANSWERS,
@@ -411,12 +437,11 @@ export async function runQuietProjectEval(options = {}) {
   if (judge.skipReason) return { skipped: judge.skipReason }
   const asked = recordDecide(judge.gateway)
   const { runForgettingPass } = await import('@3ngram/core')
-  const sent = {
+  const { repo, staged } = createFixtureRepo({
     singles: golden.ruleCandidates,
     neighbours: golden.candidates.neighbours,
     pairs: [],
-  }
-  const { repo, staged } = createFixtureRepo(sent)
+  })
   const pass = await runForgettingPass(EVAL_USER, { gateway: asked.gateway, repo, now: golden.now })
   if (judge.answerRefs) {
     assertAnswersMatchQuestions(
@@ -424,21 +449,28 @@ export async function runQuietProjectEval(options = {}) {
       asked.requests.map((request) => ({ request })),
     )
   }
-  const model = staged[0]?.model ?? null
-  const criteria = criteriaSha256(asked.requests)
-  if (frozen) assertFrozenMatches(frozen, model, criteria)
+  // Only a run that judged every candidate may select.
+  const complete =
+    pass.stopped === undefined &&
+    pass.skipped === 0 &&
+    staged.length === golden.ruleCandidates.length
+  return { mode: judge.mode, pass, staged, requests: asked.requests, complete }
+}
+
+/** The out file: counts, hashes and scores only, never a topic, content or project name. */
+function quietMetrics({ golden, sha256, fixture, run, model, criteria, frozen }) {
   const input = {
     singles: golden.candidates.singles,
     now: golden.now,
-    verdicts: staged,
+    verdicts: run.staged,
     labels: golden.labels,
   }
   const labels = Object.values(golden.labels)
-  const metrics = {
+  return {
     version: 2,
     reportOnly: true,
     rule: QUIET_PROJECT_RULE.rule,
-    mode: judge.mode,
+    mode: run.mode,
     model,
     golden: {
       sha256,
@@ -450,12 +482,12 @@ export async function runQuietProjectEval(options = {}) {
         QUIET_SLICES.map((s) => [s, labels.filter((l) => l.slice === s).length]),
       ),
     },
-    pass,
+    pass: run.pass,
     quietProject: {
       rule: ruleFields(),
       criteriaSha256: criteria,
       candidates: golden.ruleCandidates.length,
-      verdicts: countBy(staged, 'action'),
+      verdicts: countBy(run.staged, 'action'),
       // Frozen scoring carries no sweep, so nothing in it can feed a new selection.
       ...(frozen
         ? {
@@ -465,19 +497,4 @@ export async function runQuietProjectEval(options = {}) {
         : { selection: plain(VETO_SELECTION), sweep: vetoSweep(input) }),
     },
   }
-  if (frozen && !fixture) {
-    metrics.barEvidence = quietBar(metrics.quietProject.scoring, options.personalEvidence)
-  }
-  if (options.selectPath !== undefined) {
-    const complete =
-      pass.stopped === undefined && pass.skipped === 0 && staged.length === sent.singles.length
-    const run = { ...metrics.golden, mode: judge.mode, model, criteriaSha256: criteria, complete }
-    metrics.selected = {
-      veto: writeQuietSelection(options.selectPath, { ...run, sweep: metrics.quietProject.sweep }),
-    }
-  }
-  const outPath = options.outPath ?? DEFAULT_OUT
-  mkdirSync(dirname(outPath), { recursive: true })
-  writeFileSync(outPath, `${JSON.stringify(metrics, null, 2)}\n`)
-  return metrics
 }

@@ -210,12 +210,12 @@ set on purpose, so the veto has something to be selected on.
 Candidates have zero to three newer same-type neighbours: the replacing memory for a
 `quiet-superseded` row, a project's closing note, or unrelated memories. Three keeps were reviewed
 after their project went quiet, so their freshness is later than the project's last write, as step
-2 expects. `eval/test/forgetting-quiet-project.test.mjs` checks that, within the candidates, no
-single feature recovers a label more than 0.15 above the majority baseline (each label against the
-rest, and archive against keep): length, position, age, neighbour count and similarity (highest
-gain 0.079), the project's quiet days (0.064), and the calibration test's cue-word lists,
-time-bound words on the single (0.000) and update words on its neighbours (0.086). No memory or
-neighbour carries a give-away word.
+2 expects. `eval/test/forgetting-quiet-project-fixture.test.mjs` checks that, within the
+candidates, no single feature recovers a label more than 0.15 above the majority baseline (each
+label against the rest, and archive against keep): length, position, age, neighbour count and
+similarity (highest gain 0.079), the project's quiet days (0.064), and the calibration test's
+cue-word lists, time-bound words on the single (0.000) and update words on its neighbours (0.086).
+No memory or neighbour carries a give-away word.
 
 **Frozen before any judge run.** The harness pins both checksums and the unit test recomputes them:
 
