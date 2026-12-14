@@ -89,10 +89,13 @@ test('the judge is asked only about candidates, in the state the pass sends toda
       ])
     }
   }
+  // The fixture asks both question shapes, with neighbours and without, so a capture of either
+  // scores against its selection.
+  assert.equal(criteriaParts(asked.requests).length, 2)
   // Pinned so a wording change in core shows here: a selection made under other wording is void.
   assert.equal(
     criteriaSha256(asked.requests),
-    '546b133807fd39695e829129beed186b4aca98a9a4e9d997722f7d3874d34c64',
+    'e7c3d69e8fd3bab23c94ff69294353e1dbbde5392054489d098c28991e3c7bac',
   )
 })
 
@@ -181,6 +184,17 @@ test('rule steps 1 to 6 on fake verdicts', () => {
     'quiet-exactly',
   ])
   assert.deepEqual(apply(null).proposed, [], 'with no qualifying veto the rule proposes nothing')
+})
+
+test('a file that repeats a memory is refused before anything is judged', async () => {
+  // One proposal per memory (rule step 6): a repeated row would be judged and counted twice.
+  const dir = tmp()
+  const raw = JSON.parse(readFileSync(QUIET_PROJECT_GOLDEN, 'utf8'))
+  raw.candidates.singles.splice(1, 0, raw.candidates.singles[0])
+  const path = join(dir, 'repeated.json')
+  writeFileSync(path, JSON.stringify(raw))
+  assert.throws(() => prepareQuietGolden(loadGolden(path, QUIET_SLICES)), /singles\[1\] repeats/)
+  await assert.rejects(quiet({ goldenPath: path, outPath: join(dir, 'x.json') }), /repeats memory/)
 })
 
 test('selection runs on the pinned fixture once and records its provenance', async () => {
@@ -411,30 +425,37 @@ test('the rule flag, and digests that follow the wording, not the refs', () => {
     assert.throws(() => cliOptions(args), /--rule must be one of: quiet-project/, args.join(' '))
   }
   assert.deepEqual([cliOptions([]).goldenPath, cliOptions([]).answersPath], [undefined, undefined])
-  const ask = (ref, criterion) => ({
-    questions: {
-      [ref]: {
-        type: 'choice',
-        instructions: `Judge item ${ref} in the data block.`,
-        criteria: {
-          keep: 'Still true.',
-          [`supersede_by:${ref}n0`]: `Newer memory ${ref}n0 ${criterion}`,
-        },
-      },
-    },
-  })
+  // A question as the pass builds it: keep and archive always, one supersede per neighbour.
+  const ask = (ref, criterion, neighbours = 1, drop = []) => {
+    const criteria = { keep: 'Still true.', archive: 'No longer useful.' }
+    for (let n = 0; n < neighbours; n += 1) {
+      criteria[`supersede_by:${ref}n${n}`] = `Newer memory ${ref}n${n} ${criterion}`
+    }
+    for (const key of drop) delete criteria[key]
+    const question = {
+      type: 'choice',
+      instructions: `Judge item ${ref} in the data block.`,
+      criteria,
+    }
+    return { questions: { [ref]: question } }
+  }
   const digest = criteriaSha256([ask('s0', 'replaces it.')])
-  assert.equal(criteriaSha256([ask('s7', 'replaces it.'), ask('s9', 'replaces it.')]), digest)
+  assert.equal(criteriaSha256([ask('s7', 'replaces it.', 3), ask('s9', 'replaces it.')]), digest)
   assert.notEqual(criteriaSha256([ask('s0', 'states it more currently.')]), digest)
   assert.equal(criteriaSha256([]), null)
-  // A run that never needs a choice (no neighbours, so no supersede) asks a subset: accepted.
-  // Reworded text adds a part the selection never asked: refused.
-  const selected = criteriaParts([ask('s0', 'replaces it.')])
-  const noNeighbours = {
-    questions: { s0: { ...ask('s0', '').questions.s0, criteria: { keep: 'Still true.' } } },
-  }
-  assert.ok(askedWithin(criteriaParts([noNeighbours]), selected))
+  // The selection asks both shapes. A capture that needs only one (no neighbours) is accepted;
+  // reworded text, or a question that lost a choice, is a shape the selection never asked.
+  const selected = criteriaParts([ask('s0', 'replaces it.', 2), ask('s1', 'replaces it.', 0)])
+  assert.equal(selected.length, 2)
+  assert.ok(askedWithin(criteriaParts([ask('s4', 'replaces it.', 0)]), selected))
+  assert.ok(askedWithin(criteriaParts([ask('s4', 'replaces it.', 3)]), selected))
   assert.ok(!askedWithin(criteriaParts([ask('s0', 'states it more currently.')]), selected))
+  for (const drop of [['archive'], ['keep'], ['keep', 'archive']]) {
+    for (const neighbours of [0, 1]) {
+      const parts = criteriaParts([ask('s0', 'replaces it.', neighbours, drop)])
+      assert.ok(!askedWithin(parts, selected), `dropped ${drop} accepted`)
+    }
+  }
   assert.ok(!askedWithin([], selected), 'a run that asked nothing matches nothing')
   // One model per run: a batch answered by another model makes the run unscorable.
   assert.equal(runModel([{ model: 'jev-a' }, { model: 'jev-a' }]), 'jev-a')

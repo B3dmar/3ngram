@@ -130,7 +130,11 @@ export function prepareQuietGolden(golden) {
     throw new Error('golden: the quiet-project rule judges singles only; pairs must be empty')
   }
   const lastWrite = new Map()
+  const ids = new Set()
   const singles = golden.candidates.singles.map((m, i) => {
+    // One proposal per memory: a repeated row would be judged and counted twice.
+    if (ids.has(m.id)) throw new Error(`golden: singles[${i}] repeats memory ${m.id}`)
+    ids.add(m.id)
     const projectLastWriteAt = reviveLastWrite(m, `singles[${i}]`)
     if (projectLastWriteAt !== null) {
       const seen = lastWrite.get(m.project) ?? projectLastWriteAt.getTime()

@@ -7,25 +7,28 @@ import { createHash } from 'node:crypto'
 const sha256 = (text) => createHash('sha256').update(text).digest('hex')
 const REF = /\b[sp]\d+(?:n\d+)?\b/g
 
+const norm = (text) => text.replace(REF, '<ref>')
+
 /**
- * The server-authored question text the judge was asked: each question's type and instructions
- * and each choice key with its criterion, positional refs normalised, as a sorted set of
- * per-line digests. The same wording gives the same parts on any candidate set; a candidate set
- * that never needs one choice (say, no neighbours, so no supersede) gives a subset.
+ * The server-authored question text the judge was asked, as one digest per distinct question
+ * shape: a question's type and instructions with its set of choice keys and criteria,
+ * positional refs normalised. Every neighbour adds a supersede choice that normalises to the
+ * same line, so the pass asks two shapes: with neighbours and without. The same wording gives
+ * the same parts on any candidate set; a candidate set that needs only one shape gives a subset.
  */
 export function criteriaParts(requests) {
-  const lines = new Set()
+  const shapes = new Set()
   for (const request of requests) {
     for (const q of Object.values(request.questions)) {
-      lines.add(JSON.stringify(['question', q.type, q.instructions.replace(REF, '<ref>')]))
-      for (const [key, text] of Object.entries(q.criteria ?? {})) {
-        lines.add(
-          JSON.stringify(['criterion', key.replace(REF, '<ref>'), text.replace(REF, '<ref>')]),
-        )
-      }
+      const choices = new Set(
+        Object.entries(q.criteria ?? {}).map(([key, text]) =>
+          JSON.stringify([norm(key), norm(text)]),
+        ),
+      )
+      shapes.add(JSON.stringify([q.type, norm(q.instructions), [...choices].sort()]))
     }
   }
-  return [...lines].map(sha256).sort()
+  return [...shapes].map(sha256).sort()
 }
 
 /** One digest over the parts, for reports and a quick comparison; null when nothing was asked. */
@@ -39,8 +42,9 @@ export function criteriaSha256(requests) {
 }
 
 /**
- * Whether a run asked only question text the selection run also asked. A changed wording adds
- * a part the selection never saw, so it fails; a part the run never needed does not.
+ * Whether every question a run asked has a shape the selection run also asked. Changed wording,
+ * or a choice added or dropped, makes a shape the selection never saw, so it fails; a shape the
+ * run never needed (say, no candidate with a neighbour) does not.
  */
 export function askedWithin(parts, selectedParts) {
   const selected = new Set(selectedParts)

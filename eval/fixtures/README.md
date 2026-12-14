@@ -250,13 +250,14 @@ select.
 
 The selection file records the rule, N, the grid value chosen (or none), the fixture hash, the
 label checksum, the judge model, the sweep, and a digest of the question text the judge was asked:
-each question's instructions and each choice's criterion, with positional refs normalised (#600),
-kept as per-line parts with one digest over them. Step 2 refuses a selection file whose version,
-rule, N, selection rule, fixture hash, label checksum or model does not match, a veto off the
-grid, and the calibration step's thresholds file. It also refuses a run that asked any question
-text the selection run did not, so changed wording fails. A capture that never needs a choice
-(no neighbours, so no supersede question) still scores. A run answered by more than one model is
-refused. As with the calibration step, that is a guard against applying the wrong file by
+each question's instructions with its set of choices and criteria, positional refs normalised
+(#600), kept as one digest per distinct question shape with one digest over them. The pass asks
+two shapes, with neighbours and without, and the fixture asks both. Step 2 refuses a selection
+file whose version, rule, N, selection rule, fixture hash, label checksum or model does not match,
+a veto off the grid, and the calibration step's thresholds file. It also refuses a run that asked
+a question of any shape the selection run did not, so changed wording or a dropped choice fails;
+a capture whose candidates have no neighbours still scores. A run answered by more than one model,
+and a file that repeats a memory, are refused. As with the calibration step, that is a guard against applying the wrong file by
 accident, not proof of where a file came from. Any file other than the pinned fixture is scored
 only with `--thresholds`, so no sweep is ever printed for a capture.
 
