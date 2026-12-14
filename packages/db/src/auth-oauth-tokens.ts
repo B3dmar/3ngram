@@ -252,6 +252,8 @@ export async function insertOauthTokenPair(
  * lock and gated on the deletion marker: a rotation that races a
  * deletion either commits-then-gets-revoked-by-deletion, or runs after it and is
  * refused here — so it cannot resurrect a live credential on a deleted account.
+ * Ordered the same way against a password reset or a revoking password change
+ * by reading the account's users row FOR SHARE (issue #591).
  */
 export async function rotateOauthRefreshToken(
   userId: string,
@@ -279,6 +281,15 @@ export async function rotateOauthRefreshToken(
       .where(isPredecessor)
     const actorUserId = await liveActor(tx, prior?.actorUserId ?? null)
     if (actorUserId === undefined) return undefined
+    // The account's own users row too, after the actor's (the exchange's
+    // order) and before the predecessor is touched (issue #591). A password
+    // reset, and a password change that revokes grants, write this row before
+    // they lock tokens in id order and take no account-lifecycle lock, so
+    // without this read only the token row ordered them against a rotation:
+    // a successor committed during the reset's id-ordered pass was revoked
+    // outside that order. Now the reset either waits here and its pass sees
+    // the successor, or has committed and the predecessor is revoked.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share')
     const revoked = await tx
       .update(oauthTokens)
       .set({ revokedAt: sql`now()` })
