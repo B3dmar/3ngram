@@ -220,6 +220,20 @@ describe('login proof', () => {
     expect(await verifyLoginProof(await forge(overrides), REQUEST, config, NOW)).toBeUndefined()
   })
 
+  it("refuses as an access token one with the access audience but the proof's typ", async () => {
+    // Issue #583: defence in depth, should the proof's audience ever match.
+    const now = Math.floor(Date.now() / 1000)
+    const asAccess = { aud: RESOURCE, iat: now, exp: now + 60 }
+    // The same token without the typ passes, so the typ alone is refused.
+    expect((await verifyAccessToken(await forge({ ...asAccess, typ: undefined }), config)).ok).toBe(
+      true,
+    )
+    expect(await verifyAccessToken(await forge(asAccess), config)).toEqual({
+      ok: false,
+      reason: 'invalid_token',
+    })
+  })
+
   it('an access token is not a proof, and a proof is not an access token', async () => {
     const access = await signAccessToken(
       { userId: LOGIN.userId, scope: 'memory:read', expiresAt: new Date(Date.now() + 60_000) },

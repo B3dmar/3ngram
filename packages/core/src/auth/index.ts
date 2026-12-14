@@ -59,7 +59,6 @@ export {
   redeemLoginProof,
   signLoginProof,
   type VerifiedLoginProof,
-  verifyLoginProof,
 } from './login-proof.js'
 export {
   assertSigningKeysUsable,

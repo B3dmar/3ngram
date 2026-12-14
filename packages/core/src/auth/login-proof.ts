@@ -44,15 +44,17 @@ import { createHash } from 'node:crypto'
 import { getSignInPasswordHashById } from '@3ngram/db'
 import { createLocalJWKSet, importJWK, jwtVerify, SignJWT } from 'jose'
 import { type LoginHandle, openLogin, sealLogin } from './login-handle.js'
-import { derivePublicJwks, normalizeIssuer, type OAuthVerifyConfig } from './oauth.js'
+import {
+  derivePublicJwks,
+  LOGIN_PROOF_TYP,
+  normalizeIssuer,
+  type OAuthVerifyConfig,
+} from './oauth.js'
 
 const RS256 = 'RS256' as const
 
 /** How long a login proof is accepted after the credential check, in seconds. */
 export const LOGIN_PROOF_TTL_SECONDS = 300
-
-/** The JOSE `typ` of a login proof; no other token this server signs carries it. */
-const LOGIN_PROOF_TYP = '3ngram-login-proof+jwt'
 
 /** The authorization request a login proof is bound to. */
 export interface LoginProofRequest {
@@ -144,6 +146,10 @@ export async function signLoginProof(
  * `exp` says, malformed, or bound to a different request), so the caller has
  * one answer to give. A valid proof does not say the password is still the
  * same: the caller compares `passwordFingerprint` with the current row.
+ *
+ * Internal to core, and not in the `@3ngram/core/auth` barrel (issue #583): a
+ * transport redeems a proof with {@link redeemLoginProof}, which makes that
+ * comparison.
  */
 export async function verifyLoginProof(
   proof: string,

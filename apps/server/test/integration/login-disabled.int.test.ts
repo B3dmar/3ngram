@@ -243,7 +243,8 @@ describe('POST /auth/verify-email for a disabled account (issue #580)', () => {
     expect(await disableLogin(id)).toBe(true)
     const token = await leftoverLink(id)
     expect(await verify(token)).toEqual({ status: 401, body: { error: 'invalid_token' } })
-    expect((await state(id))?.sessions).toBe(0)
+    // The link was redeemed (email verified, link gone); only the session was refused.
+    expect(await state(id)).toEqual({ verified: true, sessions: 0, links: 0 })
   })
 
   it('removes a link that exists despite the flag on a second disable', async () => {

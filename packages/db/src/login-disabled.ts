@@ -35,14 +35,17 @@ import { auditLog } from './schema/ops.js'
  * orders this against the SQL functions that touch the verification links
  * (issue #580). Redeeming a link locks a token row and then `users`, the
  * reverse of this function's writes, so without the lock the two could
- * deadlock. A signup retry and a resend cannot deadlock with this; they need
- * the order so that a link one of them inserts cannot survive the delete here.
+ * deadlock. A signup retry and a resend cannot deadlock with this. A signup
+ * retry takes the lock too, but its row lock and flag predicate (migration
+ * 0053) already order it; only a resend needs the lock, so that the link it
+ * inserts cannot survive the delete here.
  *
  * An account that never verified its email also loses its verification links
- * (as in erasure): verifying one mints a session. While the flag is set no
- * link is issued: a signup retry reads the flag under that same lock
- * (migration 0053), a resend needs a live link, which this removed, and
- * insertEmailVerificationToken reads the flag under the lifecycle lock. One
+ * (as in erasure): redeeming one would mark the email verified, though it
+ * mints no session. While the flag is set no link is issued: a signup retry
+ * reads the flag under that same lock (migration 0053), a resend needs a live
+ * link, which this removed, and insertEmailVerificationToken reads the flag
+ * under the lifecycle lock. One
  * that ran first has its link deleted here. The links are removed on every
  * call, also when the flag was already set.
  *

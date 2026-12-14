@@ -32,7 +32,8 @@
 //        (issue #567), or the login's direct sign-in was disabled (issue
 //        #529), between the credential check and the code mint; the same 401
 //        again for a login proof that does not hold (forged, expired, signed
-//        for another request, or older than a password change).
+//        for another request, older than a password change, or for a login
+//        whose sign-in is disabled).
 //        403 access_denied, after the credential check, when the optional
 //        `account` field names an account this login may not authorize
 //        (issue #506; one answer for not granted, unknown, no resolver,
