@@ -105,7 +105,7 @@ describe('consent transport guards', () => {
       `SELECT count(*) AS count FROM user_sessions s JOIN users u ON u.id = s.user_id WHERE u.email = $1`,
       [ctx.email],
     )
-    // Consent confirms identity via verifyCredentials, not login — so the
+    // Consent confirms identity via verifyLogin and mints no session, so the
     // user's session count is unchanged (no orphan session left behind).
     expect(after.rows[0]?.count).toBe(before.rows[0]?.count)
   })
