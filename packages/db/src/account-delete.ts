@@ -20,7 +20,12 @@
 //
 // Observability (hard rule 6): logs NOTHING; callers log the id hash + counts only.
 import { and, asc, eq, isNull, sql } from 'drizzle-orm'
-import { lockAccountLifecycle, lockPasswordReset, type TenantTx } from './client.js'
+import {
+  lockAccountLifecycle,
+  lockEmailVerification,
+  lockPasswordReset,
+  type TenantTx,
+} from './client.js'
 import { agentSessions } from './schema/agent-sessions.js'
 import {
   apiKeys,
@@ -108,8 +113,9 @@ export async function eraseAccountData(
 ): Promise<AccountErasureResult | undefined> {
   // Serialize against EVERY concurrent credential path so none can mint a live
   // credential (or set a real password) on this account after we revoke +
-  // tombstone it (resurrection race). Two per-user advisory locks,
-  // taken in a fixed order (lifecycle then password-reset) to avoid deadlock:
+  // tombstone it (resurrection race). Three per-user advisory locks, taken in
+  // a fixed order (lifecycle, password-reset, email-verification: the order
+  // disableLogin uses) to avoid deadlock:
   //  - account-lifecycle: OAuth token issuance/rotation, API-key issuance,
   //    session creation, oauth-code / reset-token / verification-token minting —
   //    each takes this lock and, once it wins, refuses to write on a tombstoned
@@ -119,8 +125,15 @@ export async function eraseAccountData(
   //    path, which UPDATE users.password_hash by id — taking their lock here makes
   //    a password write either commit-then-get-erased-here, or run after us with
   //    its token already burned and the row tombstoned.
+  //  - auth_verify_email (issue #585): the SQL functions that touch the
+  //    verification links. Below, this deletes the links and then writes
+  //    `users`; a verification locks a link and then `users`, and a signup
+  //    retry locks `users` and then the links, so for an account that never
+  //    verified its email no statement order is safe against both. Those
+  //    functions take only this lock, so the order cannot cycle.
   await lockAccountLifecycle(tx, userId)
   await lockPasswordReset(tx, userId)
+  await lockEmailVerification(tx, userId)
   const [user] = await tx
     .select({ email: users.email })
     .from(users)

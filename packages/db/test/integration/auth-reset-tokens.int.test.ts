@@ -302,12 +302,12 @@ describe('direct sign-in disabled for an account (issue #529)', () => {
   })
 })
 
-// Issue #580: disableLogin against the email-verification paths, with real
-// concurrent transactions. The verify resolver locks a token row and then
-// `users`; the signup retry locks `users` and then the tokens. disableLogin
-// writes both tables, so it takes their advisory lock first and never meets
-// either one row by row.
-describe('disableLogin against email verification (issue #580)', () => {
+// Issues #580 and #585: disableLogin and account erasure against the
+// email-verification paths, with real concurrent transactions. The verify
+// resolver locks a token row and then `users`; the signup retry locks `users`
+// and then the tokens. disableLogin and the erasure write both tables, so they
+// take their advisory lock first and never meet either one row by row.
+describe('disableLogin and erasure against email verification (issues #580, #585)', () => {
   let pending: string
 
   const stamp = async (userId: string) =>
@@ -487,5 +487,61 @@ describe('disableLogin against email verification (issue #580)', () => {
       [pending],
     )
     expect(audit.rowCount).toBe(1)
+  })
+
+  const erase = () => withTenant(pending, (tx) => eraseAccountData(tx, pending, new Date()))
+  const verified = async () =>
+    (await ownerPool.query('SELECT email_verified_at FROM users WHERE id = $1', [pending])).rows[0]
+      ?.email_verified_at as Date | null
+  const verify = (t: ReturnType<typeof link>) =>
+    sql`SELECT user_id FROM auth_verify_email(${t.tokenHash}, ${t.clientProofHash})`
+
+  it('makes an erasure wait for a verification in flight on the advisory lock (issue #585)', async () => {
+    // Two links: the verification consumes the sibling too, the write that
+    // could meet the erasure's delete in the other order.
+    const [t, sibling] = [link(), link()]
+    await insertEmailVerificationToken(pending, t)
+    await insertEmailVerificationToken(pending, sibling)
+    const verifying = holdOpen(pending, (tx) => tx.execute(verify(t)))
+    expect((await verifying.ready).rows).toEqual([{ user_id: pending }])
+
+    const erasing = track(erase())
+    // On the advisory lock, so before it touched a link or `users`.
+    await waitForLockWait({ locktype: 'advisory', blockedBy: verifying.pid })
+    await assertPending(erasing, 'eraseAccountData')
+
+    await verifying.commit()
+    expect(await erasing).toMatchObject({ alreadyErased: false, emailVerificationTokensDeleted: 2 })
+    expect(await links()).toBe(0)
+    expect(await verified()).toBeNull()
+  })
+
+  it('makes an erasure wait for a signup retry in flight, then removes its link', async () => {
+    const retrying = holdOpen(pending, (tx) => tx.execute(retry('H0', 'H1')))
+    expect((await retrying.ready).rows).toEqual([{ retried: true }])
+
+    const erasing = track(erase())
+    await waitForLockWait({ locktype: 'advisory', blockedBy: retrying.pid })
+    await assertPending(erasing, 'eraseAccountData')
+
+    await retrying.commit()
+    expect(await erasing).toMatchObject({ alreadyErased: false, emailVerificationTokensDeleted: 1 })
+    expect(await links()).toBe(0)
+    expect(await currentHash(pending)).not.toBe('H1')
+  })
+
+  it('makes a verification wait for an erasure in flight, then verifies nothing', async () => {
+    const t = link()
+    await insertEmailVerificationToken(pending, t)
+    const erasing = holdOpen(pending, (tx) => eraseAccountData(tx, pending, new Date()))
+    expect(await erasing.ready).toMatchObject({ emailVerificationTokensDeleted: 1 })
+
+    // The resolver reads the link before the erasure commits, then waits on
+    // the advisory lock rather than on the link row the erasure deleted.
+    const verifying = track(getAdminDb().execute(verify(t)))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: erasing.pid })
+    await erasing.commit()
+    expect((await verifying).rows).toEqual([])
+    expect(await verified()).toBeNull()
   })
 })

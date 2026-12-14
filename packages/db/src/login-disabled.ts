@@ -28,8 +28,8 @@ import { auditLog } from './schema/ops.js'
  * connectors are meant to keep working, so none may survive, and none is
  * minted while the flag is set (insertPasswordResetToken checks it).
  *
- * Locks: account-lifecycle, then password-reset (the erasure's order), then
- * email-verification. The first serializes this against reset-token minting,
+ * Locks: account-lifecycle, then password-reset, then email-verification (the
+ * erasure's order, issue #585). The first serializes this against reset-token minting,
  * the second against a reset in flight: that reset either committed before
  * this (and happened first) or waits and finds its token burned. The third
  * orders this against the SQL functions that touch the verification links
