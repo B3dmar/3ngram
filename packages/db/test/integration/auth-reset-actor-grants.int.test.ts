@@ -10,7 +10,7 @@ import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { registerClient } from '../../src/auth-oauth-clients.js'
 import { consumeOauthCode, insertOauthCode } from '../../src/auth-oauth-codes.js'
-import { insertOauthTokenPair } from '../../src/auth-oauth-tokens.js'
+import { insertOauthTokenPair, rotateOauthRefreshToken } from '../../src/auth-oauth-tokens.js'
 import { insertPasswordResetToken, resetPasswordAtomic } from '../../src/auth-reset-tokens.js'
 import { rotatePasswordAndRevokeOthers } from '../../src/auth-sessions.js'
 import { closeDb, withTenant } from '../../src/client.js'
@@ -462,4 +462,70 @@ describe('password change that also revokes OAuth grants (issue #571)', () => {
     expect(await changing).toBe(true)
     expect(await liveActors(tenant)).toEqual([])
   })
+})
+
+// Issue #591: a refresh rotation of a login's own grant takes no lock a reset
+// or a revoking password change takes, apart from the token rows. It now reads
+// the account's users row FOR SHARE before it revokes the predecessor. Both
+// write that row before their id-ordered token pass, so they wait for the
+// rotation there, and the pass then sees the successor pair.
+describe('a refresh rotation in flight against a reset or a password change (issue #591)', () => {
+  // Each returns the call to start once the rotation is parked. The reset's
+  // link is minted first: minting takes the account-lifecycle lock, which the
+  // parked rotation holds.
+  const ends: Array<[string, (userId: string) => Promise<() => Promise<unknown>>]> = [
+    [
+      'a password reset',
+      async (userId) => {
+        const link = createHash('sha256').update(randomUUID()).digest('hex')
+        await insertPasswordResetToken(userId, { tokenHash: link, expiresAt: hour() })
+        return () => resetPasswordAtomic(link, `new-hash-${randomUUID()}`)
+      },
+    ],
+    [
+      'a password change that revokes grants',
+      async (userId) => {
+        const current = await passwordHash(userId)
+        return () =>
+          rotatePasswordAndRevokeOthers(userId, current, `changed-${randomUUID()}`, undefined, true)
+      },
+    ],
+  ]
+
+  for (const [label, prepare] of ends) {
+    it(`makes ${label} wait for a rotation in flight, then revokes its successor`, async () => {
+      const codeHash = await code(tenant)
+      await consumeOauthCode(codeHash)
+      const predecessor = token('refresh')
+      await insertOauthTokenPair(tenant, token('access'), predecessor, undefined, codeHash)
+      const end = await prepare(tenant)
+
+      // Park the rotation at its successor insert: by then it holds the
+      // account's users row FOR SHARE and has revoked the predecessor.
+      const holder = holdOpen(tenant, (tx) =>
+        tx.execute(sql`SELECT 1 FROM oauth_clients WHERE client_id = ${client} FOR UPDATE`),
+      )
+      await holder.ready
+      const rotating = track(
+        rotateOauthRefreshToken(tenant, predecessor.tokenHash, token('access'), token('refresh')),
+      )
+      const [rotationPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+
+      const ending = track(end())
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: rotationPid })
+      await assertPending(ending, `${label} waits for the rotation`)
+      // It waits before writing the users row, which a FOR SHARE reader can
+      // still take. Without the rotation's read it would have written that row
+      // and be waiting on the predecessor, outside its id-ordered pass.
+      const probe = await ownerPool.query('SELECT 1 FROM users WHERE id = $1 FOR SHARE NOWAIT', [
+        tenant,
+      ])
+      expect(probe.rowCount).toBe(1)
+
+      await holder.commit()
+      expect(await rotating).toEqual({ actorUserId: null })
+      expect(await ending).toBeTruthy()
+      expect(await liveActors(tenant)).toEqual([])
+    })
+  }
 })
