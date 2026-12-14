@@ -965,3 +965,61 @@ describe('retention proposals table (0045, forgetting pass)', () => {
     expect(rolesSql).not.toMatch(/DELETE[^\n]*retention_proposals/)
   })
 })
+
+/**
+ * The latest definition of each SQL function across the migrations, by name: a
+ * later CREATE OR REPLACE wins, so this is what a migrated database runs.
+ */
+function latestFunctionDefinitions(): Map<string, string> {
+  const re =
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?"?(\w+)"?\s*\([\s\S]*?\bAS\s+(\$\w*\$)[\s\S]*?\2/gi
+  const latest = new Map<string, string>()
+  for (const f of migrationFiles) {
+    for (const m of readFileSync(join(migrationsDir, f), 'utf8').matchAll(re)) {
+      latest.set(m[1] as string, m[0])
+    }
+  }
+  return latest
+}
+
+/** A definition's text before its body: the signature and its options. */
+const functionHeader = (definition: string) => definition.split(/\bAS\s+\$\w*\$/i)[0] ?? ''
+
+describe('SECURITY DEFINER functions (issue #591)', () => {
+  const latest = latestFunctionDefinitions()
+  const definers = [...latest].filter(([, d]) => /SECURITY\s+DEFINER/i.test(functionHeader(d)))
+
+  it('pins search_path in the latest definition of every definer', () => {
+    expect(definers.length).toBeGreaterThan(10)
+    const unpinned = definers
+      .filter(([, d]) => !/SET\s+search_path\s*=\s*public,\s*pg_temp\b/i.test(functionHeader(d)))
+      .map(([name]) => name)
+    expect(unpinned).toEqual([])
+  })
+
+  it("keeps auth_revoke_login_grants' token and code passes the reset's", () => {
+    // The two must take tokens, then codes, in one id order (0051, 0054), or a
+    // reset and a revoking password change could deadlock on shared rows.
+    const passes = (name: string, login: string) => {
+      const body = (latest.get(name) ?? '')
+        .replace(/--[^\n]*/g, '')
+        .replace(/\s+/g, ' ')
+        .replaceAll(login, 'LOGIN')
+      const tokens = body.match(/PERFORM 1 FROM oauth_tokens .*?UPDATE oauth_tokens [^;]*;/)
+      const codes = body.match(/PERFORM 1 FROM oauth_codes .*?DELETE FROM oauth_codes [^;]*;/)
+      // Tokens first: a block found after the other would be a different order.
+      expect(tokens?.index, `${name}: token pass before code pass`).toBeLessThan(codes?.index ?? -1)
+      return [tokens?.[0], codes?.[0]]
+    }
+    const reset = passes('auth_reset_password', 'v_user_id')
+    expect(reset.every((block) => block?.includes('ORDER BY'))).toBe(true)
+    expect(passes('auth_revoke_login_grants', 'p_login')).toEqual(reset)
+  })
+
+  it('refuses a NULL login in auth_revoke_login_grants before its tenant guard', () => {
+    const body = latest.get('auth_revoke_login_grants') ?? ''
+    const nullGuard = body.indexOf('IF p_login IS NULL THEN')
+    expect(nullGuard).toBeGreaterThan(-1)
+    expect(nullGuard).toBeLessThan(body.indexOf("current_setting('app.user_id', true)"))
+  })
+})
