@@ -16,7 +16,7 @@ import {
   revokeClientForUser,
   updateLastUsedAt,
 } from '../../src/auth-oauth-clients.js'
-import { closeDb, getAdminDb } from '../../src/client.js'
+import { closeDb } from '../../src/client.js'
 import { holdOpen, ROW_LOCK, releaseHeld, track, waitForLockWait } from './concurrency.js'
 import { closePools, ownerPool, seedUser } from './helpers.js'
 
@@ -385,10 +385,38 @@ describe('the idle-client cleanup against a disconnect (issue #572)', () => {
     await insertCode(pending)
     await insertCode(pending, '5 minutes') // a live code: a sign-in in flight
 
-    // The runtime role with no tenant bound, as the worker runs it.
-    const locked = await getAdminDb().execute<{ n: number }>(
-      sql`SELECT auth_lock_collectable_client_codes(${sql.param([idle, used, pending])}::text[]) AS n`,
+    // Held open so its locks can be probed; the definer ignores the tenant.
+    const picker = holdOpen(user, (tx) =>
+      tx.execute<{ ids: string[] }>(
+        sql`SELECT auth_lock_collectable_client_codes(${sql.param([idle, used, pending])}::text[]) AS ids`,
+      ),
     )
-    expect(locked.rows).toEqual([{ n: 2 }])
+    expect((await picker.ready).rows).toEqual([{ ids: [idle] }])
+    const probe = (client: string) =>
+      ownerPool.query('SELECT 1 FROM oauth_codes WHERE client_id = $1 FOR UPDATE NOWAIT', [client])
+    await expect(probe(idle)).rejects.toMatchObject({ code: '55P03' })
+    await probe(used)
+    await probe(pending)
+    await picker.rollback()
+  })
+
+  it('leaves a client that becomes collectable after it picks to the next pass', async () => {
+    const idle = await idleClientWithCodes('gc-pick-idle')
+    const late = await seedClient('gc-pick-late', STALE)
+    clients.push(late)
+    await insertCode(late)
+    await insertCode(late, '5 minutes') // live when the cleanup picks
+    const holder = holdLowCode()
+    await holder.ready
+
+    const gc = track(deleteClients([idle, late]))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
+    // Its live code is consumed while the cleanup waits: `late` is collectable
+    // now, but its codes are not locked, so the cascade must not reach them.
+    await ownerPool.query('UPDATE oauth_codes SET used_at = now() WHERE client_id = $1', [late])
+
+    await holder.commit()
+    expect(await gc).toBe(1)
+    expect(await getClientByClientId(late)).toBeDefined()
   })
 })
