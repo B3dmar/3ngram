@@ -1005,10 +1005,11 @@ describe('SECURITY DEFINER functions (issue #591)', () => {
         .replace(/--[^\n]*/g, '')
         .replace(/\s+/g, ' ')
         .replaceAll(login, 'LOGIN')
-      return [
-        body.match(/PERFORM 1 FROM oauth_tokens .*?UPDATE oauth_tokens [^;]*;/)?.[0],
-        body.match(/PERFORM 1 FROM oauth_codes .*?DELETE FROM oauth_codes [^;]*;/)?.[0],
-      ]
+      const tokens = body.match(/PERFORM 1 FROM oauth_tokens .*?UPDATE oauth_tokens [^;]*;/)
+      const codes = body.match(/PERFORM 1 FROM oauth_codes .*?DELETE FROM oauth_codes [^;]*;/)
+      // Tokens first: a block found after the other would be a different order.
+      expect(tokens?.index, `${name}: token pass before code pass`).toBeLessThan(codes?.index ?? -1)
+      return [tokens?.[0], codes?.[0]]
     }
     const reset = passes('auth_reset_password', 'v_user_id')
     expect(reset.every((block) => block?.includes('ORDER BY'))).toBe(true)
