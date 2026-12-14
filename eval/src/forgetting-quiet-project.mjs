@@ -189,13 +189,20 @@ function archiveCounts(proposed, labels) {
   return { proposed: proposed.length, correct, precision }
 }
 
-/** Archive precision and outcome counts at every grid value. */
+/** Whether a sweep row meets the selection rule, on the unrounded ratio (never `precision`). */
+export function vetoQualifies(row, rule = VETO_SELECTION) {
+  return row.proposed >= rule.minProposals && row.correct / row.proposed >= rule.minPrecision
+}
+
+/** Archive precision, outcome counts and whether the rule is met, at every grid value. */
 export function vetoSweep(input) {
   return VETO_SELECTION.grid.map((veto) => {
     const r = applyQuietProjectRule({ ...input, veto })
+    const counts = archiveCounts(r.proposed, input.labels)
     return {
       veto,
-      ...archiveCounts(r.proposed, input.labels),
+      ...counts,
+      qualifies: vetoQualifies(counts),
       vetoed: r.vetoed.length,
       superseded: r.superseded.length,
       unjudged: r.unjudged.length,
@@ -205,9 +212,7 @@ export function vetoSweep(input) {
 
 /** The pre-registered rule over a sweep: the highest qualifying veto, or null. */
 export function selectVeto(sweep, rule = VETO_SELECTION) {
-  const ok = sweep.filter(
-    (row) => row.proposed >= rule.minProposals && row.correct / row.proposed >= rule.minPrecision,
-  )
+  const ok = sweep.filter((row) => vetoQualifies(row, rule))
   return ok.length === 0 ? null : Math.max(...ok.map((row) => row.veto))
 }
 
