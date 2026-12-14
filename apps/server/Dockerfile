@@ -59,11 +59,12 @@ ENV NODE_ENV=production
 # npm's own transitive tooling cannot expand the production attack surface.
 RUN rm -rf /usr/local/lib/node_modules/npm \
   && rm -f /usr/local/bin/npm /usr/local/bin/npx
-# CVE-2025-6020 (pam), CVE-2026-124851 (zstd) and CVE-2026-85091 (zlib) are
-# fixed in Debian 12 security updates, while upstream node:26.13.1-bookworm-slim
-# has not been rebuilt with them yet. Upgrade only those packages, pinned to
-# their fixed versions so the build fails loudly if a candidate moves. Drop this
-# step once NODE_IMAGE ships those versions or newer.
+# CVE-2025-6020 (pam), CVE-2026-124851 (zstd), CVE-2026-85091 (zlib),
+# CVE-2026-136270 (glibc) and CVE-2026-53613 (util-linux) are fixed in Debian 12
+# security updates, while upstream node:26.13.1-bookworm-slim has not been
+# rebuilt with them yet. Upgrade only those packages, pinned to their fixed
+# versions so the build fails loudly if a candidate moves. Drop this step once
+# NODE_IMAGE ships those versions or newer.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends --only-upgrade \
     libpam-modules=1.5.2-6+deb12u3 \
@@ -72,6 +73,16 @@ RUN apt-get update \
     libpam0g=1.5.2-6+deb12u3 \
     libzstd1=1.5.4+dfsg2-5+deb12u1 \
     zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+    libc-bin=2.36-9+deb12u15 \
+    libc6=2.36-9+deb12u15 \
+    bsdutils=1:2.38.1-5+deb12u4 \
+    libblkid1=2.38.1-5+deb12u4 \
+    libmount1=2.38.1-5+deb12u4 \
+    libsmartcols1=2.38.1-5+deb12u4 \
+    libuuid1=2.38.1-5+deb12u4 \
+    mount=2.38.1-5+deb12u4 \
+    util-linux=2.38.1-5+deb12u4 \
+    util-linux-extra=2.38.1-5+deb12u4 \
   && rm -rf /var/lib/apt/lists/*
 # The server binds env.PORT (packages/config default 3000) on all interfaces
 # (Express default host = 0.0.0.0), so Railway's injected PORT is honored.
