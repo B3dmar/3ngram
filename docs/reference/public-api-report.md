@@ -400,7 +400,7 @@ its row here even when its name and kind are unchanged.
 | `UnknownSessionRunError` | class | `23f6755540c4` |
 | `UnscopedRetrievalError` | class | `8be3356bc4b7` |
 | `UnscopedWriteError` | class | `836d2ad0275b` |
-| `UserDataExport` | interface | `fa7b25dcf613` |
+| `UserDataExport` | interface | `5730847ce5f0` |
 | `UserIdentityRow` | interface | `73012f115901` |
 | `WriteScopePolicySetting` | interface | `ab65eda55f36` |
 | `WrittenCommitment` | interface | `537a8a5e4203` |
@@ -698,6 +698,7 @@ its row here even when its name and kind are unchanged.
 | `EmbedFailedMemoryRow` | interface | `92f24ef4bda7` |
 | `EnvironmentStats` | interface | `5f754665243f` |
 | `EpisodicSupersessionError` | class | `e7ffa0327350` |
+| `ExportAccountGrantRow` | interface | `855289337f09` |
 | `ExportAccountRow` | interface | `371759da5226` |
 | `ExportAgentSessionRow` | interface | `e6f3dea31e77` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
@@ -824,7 +825,7 @@ its row here even when its name and kind are unchanged.
 | `UnknownSessionRunError` | class | `23f6755540c4` |
 | `UserBudgetRow` | interface | `e0ce6cfee36e` |
 | `UserBudgetWrite` | interface | `8e6b2933fc5b` |
-| `UserDataExport` | interface | `fa7b25dcf613` |
+| `UserDataExport` | interface | `5730847ce5f0` |
 | `UserIdentityRow` | interface | `73012f115901` |
 | `UserRow` | interface | `41bacc4cab17` |
 | `VerifiedLogin` | interface | `17fc82c32761` |

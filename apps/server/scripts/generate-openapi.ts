@@ -398,6 +398,12 @@ const exportJudgmentPolicy = z
     updatedAt: isoDateTime(),
   })
   .strict()
+const exportAccountGrant = z
+  .object({
+    accountUserId: z.uuid(),
+    label: z.string(),
+  })
+  .strict()
 const accountExport = z
   .object({
     format: z.literal('3ngram.account-export.v1'),
@@ -420,6 +426,7 @@ const accountExport = z
     retrievalPolicy: exportRetrievalPolicy.nullable(),
     writeScopePolicy: exportWriteScopePolicy.nullable(),
     judgmentPolicy: exportJudgmentPolicy.nullable(),
+    accountGrants: z.array(exportAccountGrant),
     counts: z
       .object({
         memories: z.number().int().min(0),

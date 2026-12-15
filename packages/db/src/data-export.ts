@@ -48,7 +48,7 @@ import type {
   TriageAttemptLogEntry,
   WriteScopeMode,
 } from '@3ngram/schema'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
 import { RESOLUTION_PROPOSAL_COLUMNS, type ResolutionProposalRow } from './resolution-proposals.js'
 import { RETENTION_PROPOSAL_COLUMNS, type RetentionProposalRow } from './retention-proposals.js'
@@ -296,6 +296,12 @@ export interface ExportAgentSessionRow {
   closerNextAttemptAt: Date | null
 }
 
+/** An account this login may authorize a connector for (issue #639). */
+export interface ExportAccountGrantRow {
+  accountUserId: string
+  label: string
+}
+
 /** The complete user-owned dataset for a portability export. */
 export interface UserDataExport {
   account: ExportAccountRow
@@ -320,6 +326,13 @@ export interface UserDataExport {
   writeScopePolicy: ExportWriteScopePolicyRow | null
   /** Stored judgment opt-in; null if the user never set one (= off). */
   judgmentPolicy: ExportJudgmentPolicyRow | null
+  /**
+   * The other accounts this user may authorize as a login, with the label a
+   * deployment gave each: what `auth_list_account_grants` answers, so an
+   * account that is erased or has no verified email is left out. Empty on
+   * self-host, which writes no grant.
+   */
+  accountGrants: ExportAccountGrantRow[]
 }
 
 /**
@@ -609,6 +622,12 @@ export async function readUserDataExport(
     .where(eq(userJudgmentPolicy.userId, userId))
     .limit(1)
 
+  // account_grants is closed to the runtime role; its definer lists for the
+  // login the transaction is bound to (or for an unbound owner connection).
+  const accountGrantRows = await tx.execute<{ account_user_id: string; label: string }>(
+    sql`SELECT account_user_id, label FROM auth_list_account_grants(${userId}::uuid)`,
+  )
+
   const base: UserDataExport = {
     account,
     memories: memoryRows,
@@ -628,6 +647,10 @@ export async function readUserDataExport(
     retrievalPolicy: retrievalPolicyRow ?? null,
     writeScopePolicy: writeScopePolicyRow ?? null,
     judgmentPolicy: judgmentPolicyRow ?? null,
+    accountGrants: accountGrantRows.rows.map((row) => ({
+      accountUserId: row.account_user_id,
+      label: row.label,
+    })),
   }
   if (enrich === undefined) return base
   // Merge the platform hook's extra user-owned rows over the base archive in the

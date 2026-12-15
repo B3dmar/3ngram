@@ -2542,6 +2542,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       updatedAt: new Date('2026-01-05T00:00:00.000Z'),
     },
+    accountGrants: [{ accountUserId: '00000000-0000-7000-8000-0000000000b1', label: 'Team B' }],
   })
 
   it('returns the caller dataset, calls core under the key tenant, sets a download header', async () => {
@@ -2577,6 +2578,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         updatedAt: string
       } | null
       judgmentPolicy: { mode: string; updatedAt: string } | null
+      accountGrants: Array<{ accountUserId: string; label: string }>
       counts: {
         memories: number
         facts: number
@@ -2634,6 +2636,10 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     })
     // The judgment opt-in is a consent setting the owner can take with them (#225).
     expect(body.judgmentPolicy).toEqual({ mode: 'on', updatedAt: '2026-01-05T00:00:00.000Z' })
+    // The accounts this login may authorize, with their labels (#639).
+    expect(body.accountGrants).toEqual([
+      { accountUserId: '00000000-0000-7000-8000-0000000000b1', label: 'Team B' },
+    ])
     expect(body.counts).toEqual({
       memories: 1,
       facts: 1,
@@ -2765,6 +2771,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     expect(schema.required).toContain('retrievalPolicy')
     expect(schema.required).toContain('writeScopePolicy')
     expect(schema.required).toContain('judgmentPolicy')
+    expect(schema.required).toContain('accountGrants')
     expect(schema.required).toContain('agentSessions')
     const policy = schema.properties.retrievalPolicy
     const objectBranch = policy?.anyOf?.find((branch) => branch.type === 'object')
