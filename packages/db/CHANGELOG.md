@@ -1,5 +1,22 @@
 # @3ngram/db
 
+## 0.21.0
+
+### Minor Changes
+
+- 3f0d9d6: The account data export (`GET /api/v1/export`) gains `accountGrants`: the other accounts the user may authorize as a login, with the label a deployment gave each. It is an empty list on self-host. `UserDataExport` in `@3ngram/db` gains the same required field (also re-exported by `@3ngram/core`; its row type `ExportAccountGrantRow` is exported from `@3ngram/db`), so an `ExportEnricher` is unaffected but code that builds a `UserDataExport` by hand must add it.
+- 6a35868: Export `listAccountGrants`, `grantAccount` and `withdrawAccount` from `@3ngram/db` over the `account_grants` functions, and re-export `listAccountGrants` from `@3ngram/core/auth`. A deployment builds its `resolveActAs` hook on `listAccountGrants`; `grantAccount` and `withdrawAccount` are for operator code and must stay off request paths. `grantAccount` throws the new `AccountGrantRefusedError` (`same_user` or `unknown_or_erased`) when the database refuses the pair.
+- 5e331fc: Add the `account_grants` table (migration `0058`): which other accounts a login may authorize a connector for, with the display label the account picker shows. The engine stores these rows for a deployment's `resolveActAs` hook and never reads them to make a decision; self-host has no hook and writes no row.
+  
+  The runtime role gets no privilege on the table. Four `SECURITY DEFINER` functions are the only way in: `auth_list_account_grants` (live accounts with a verified email, for the login or an unbound caller), `auth_grant_account` and `auth_withdraw_account` (unbound callers only), and `auth_drop_account_grants` (an erased user's rows). `@3ngram/schema` exports `MAX_ACCOUNT_GRANT_LABEL_LENGTH` (120) and `accountGrantLabelSchema`; the label CHECK is generated from that bound.
+  
+  After migrating, run `provision-roles.sql` again: it grants the runtime role EXECUTE on the four functions.
+
+### Patch Changes
+
+- Updated dependencies [5e331fc]
+  - @3ngram/schema@0.18.0
+
 ## 0.20.1
 
 ### Patch Changes

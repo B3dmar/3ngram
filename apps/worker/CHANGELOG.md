@@ -1,5 +1,15 @@
 # @3ngram/worker
 
+## 1.16.0
+
+### Patch Changes
+
+- Updated dependencies [3f0d9d6]
+- Updated dependencies [6a35868]
+- Updated dependencies [5e331fc]
+  - @3ngram/core@0.23.0
+  - @3ngram/schema@0.18.0
+
 ## 1.15.1
 
 ### Patch Changes
