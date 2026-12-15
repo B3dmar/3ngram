@@ -13,6 +13,7 @@ export {
 } from './account-delete.js'
 export {
   type AccountGrant,
+  AccountGrantRefusedError,
   grantAccount,
   listAccountGrants,
   withdrawAccount,

@@ -18,6 +18,18 @@
 import { accountGrantLabelSchema } from '@3ngram/schema'
 import { sql } from 'drizzle-orm'
 import { getAdminDb } from './client.js'
+import { isCheckViolation, isForeignKeyViolation } from './pg-errors.js'
+
+/**
+ * The database refused a grant: `same_user` when the login and the account are
+ * one user, `unknown_or_erased` when either does not exist or is erased.
+ */
+export class AccountGrantRefusedError extends Error {
+  constructor(readonly reason: 'same_user' | 'unknown_or_erased') {
+    super(`account grant refused: ${reason}`)
+    this.name = 'AccountGrantRefusedError'
+  }
+}
 
 /** An account a login may authorize, with the label its picker shows. */
 export interface AccountGrant {
@@ -42,7 +54,8 @@ export async function listAccountGrants(loginUserId: string): Promise<AccountGra
  * Record that `loginUserId` may authorize `accountUserId`, or replace the
  * label of a grant that exists. Returns true when the grant is new. The label
  * is trimmed and bounded by accountGrantLabelSchema (a ZodError otherwise).
- * The database refuses equal ids (23514) and an unknown or erased user (23503).
+ * Equal ids, and a user that is unknown or erased, throw
+ * AccountGrantRefusedError and write nothing.
  */
 export async function grantAccount(
   loginUserId: string,
@@ -50,16 +63,24 @@ export async function grantAccount(
   label: string,
 ): Promise<boolean> {
   const parsed = accountGrantLabelSchema.parse(label)
-  const result = await getAdminDb().execute<{ inserted: boolean }>(
-    sql`SELECT auth_grant_account(${loginUserId}::uuid, ${accountUserId}::uuid, ${parsed}) AS inserted`,
-  )
-  return result.rows[0]?.inserted === true
+  try {
+    const result = await getAdminDb().execute<{ inserted: boolean }>(
+      sql`SELECT auth_grant_account(${loginUserId}::uuid, ${accountUserId}::uuid, ${parsed}) AS inserted`,
+    )
+    return result.rows[0]?.inserted === true
+  } catch (error) {
+    // The label was parsed above, so a check violation here is the equal ids.
+    if (isCheckViolation(error)) throw new AccountGrantRefusedError('same_user')
+    if (isForeignKeyViolation(error)) throw new AccountGrantRefusedError('unknown_or_erased')
+    throw error
+  }
 }
 
 /**
  * Withdraw `accountUserId` from `loginUserId`. Returns whether a grant
  * existed. This only deletes the row: the tokens the login already holds for
- * that account stay live until the caller ends them with revokeActorGrant,
+ * that account stay live until the caller ends them with revokeActorGrant
+ * (from @3ngram/core/auth),
  * AFTER this call has returned (it has then committed), retried until it
  * succeeds.
  */

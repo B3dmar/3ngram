@@ -639,6 +639,7 @@ its row here even when its name and kind are unchanged.
 | `AccountDeletedError` | class | `f886d02839f5` |
 | `AccountErasureResult` | interface | `26238d348393` |
 | `AccountGrant` | interface | `55c518343fc9` |
+| `AccountGrantRefusedError` | class | `51a9961dfea3` |
 | `ActiveMemoryNotFoundError` | class | `6ee34ec19971` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |

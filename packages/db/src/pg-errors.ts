@@ -20,6 +20,13 @@ const hasCode = (value: unknown, code: string): boolean =>
 
 const getCause = (error: unknown): unknown => (error as { cause?: unknown } | null)?.cause
 
+/** Postgres foreign-key-violation SQLSTATE. */
+const PG_FOREIGN_KEY_VIOLATION = '23503'
+
+/** True when `error` (or its wrapped `.cause`) is a foreign-key violation. */
+export const isForeignKeyViolation = (error: unknown): boolean =>
+  hasCode(error, PG_FOREIGN_KEY_VIOLATION) || hasCode(getCause(error), PG_FOREIGN_KEY_VIOLATION)
+
 /**
  * True when `error` (or its wrapped `.cause`) is a Postgres unique-constraint
  * violation. Callers translate this into a typed conflict error.

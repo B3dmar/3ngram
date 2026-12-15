@@ -5,8 +5,9 @@
 // suite calls them as that role, unbound and bound to a tenant.
 import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
 import {
+  AccountGrantRefusedError,
   closeDb,
   eraseAccountData,
   grantAccount,
@@ -14,6 +15,14 @@ import {
   withdrawAccount,
   withTenant,
 } from '../../src/index.js'
+import {
+  assertPending,
+  holdOpen,
+  ROW_LOCK,
+  releaseHeld,
+  track,
+  waitForLockWait,
+} from './concurrency.js'
 import { closePools, ownerPool, runtimePool, seedUser } from './helpers.js'
 
 let login: string
@@ -87,6 +96,8 @@ beforeEach(async () => {
   account = await verifiedUser('account')
   other = await verifiedUser('other')
 })
+
+afterEach(releaseHeld)
 
 afterAll(async () => {
   await closeDb()
@@ -225,33 +236,35 @@ describe('account_grants through its functions (runtime role)', () => {
     expect(await list(login)).toEqual([])
   })
 
-  it('a grant racing an erasure never leaves a grant on the erased account', async () => {
-    // Grant first: it holds the account's users row, the erasure waits on its
-    // tombstone UPDATE, then drops the row the grant committed.
+  it('an erasure waits behind an open grant, then removes the row it committed', async () => {
     const holder = await runtimePool.connect()
     try {
       await holder.query('BEGIN')
+      const pid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]
+        ?.pid as number
       await holder.query('SELECT auth_grant_account($1, $2, $3)', [login, account, 'Acme'])
-      const erasure = withTenant(account, (tx) => eraseAccountData(tx, account, new Date()))
-      let settled = false
-      void erasure.then(
-        () => {
-          settled = true
-        },
-        () => {
-          settled = true
-        },
-      )
-      await new Promise((resolve) => setTimeout(resolve, 300))
-      expect(settled).toBe(false)
+      const erasure = track(withTenant(account, (tx) => eraseAccountData(tx, account, new Date())))
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: pid })
+      await assertPending(erasure, 'erasure')
       await holder.query('COMMIT')
       await erasure
+    } catch (error) {
+      await holder.query('ROLLBACK').catch(() => {})
+      throw error
     } finally {
       holder.release()
     }
     expect(await rowCount()).toBe(0)
-    // Erasure first: the grant sees the tombstone and is refused.
-    await expect(grant(login, account, 'Acme')).rejects.toMatchObject({ code: '23503' })
+  })
+
+  it('a grant waits behind an open erasure, then is refused by its tombstone', async () => {
+    const held = holdOpen(account, (tx) => eraseAccountData(tx, account, new Date()))
+    await held.ready
+    const racing = track(grant(login, account, 'Acme'))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: held.pid })
+    await assertPending(racing, 'grant')
+    await held.commit()
+    await expect(racing).rejects.toMatchObject({ code: '23503' })
     expect(await rowCount()).toBe(0)
   })
 
@@ -293,10 +306,14 @@ describe('the @3ngram/db exports (unbound admin path)', () => {
       await expect(grantAccount(login, account, label)).rejects.toThrow()
     }
     await expect(grantAccount(login, login, 'Self')).rejects.toMatchObject({
-      cause: { code: '23514' },
+      name: 'AccountGrantRefusedError',
+      reason: 'same_user',
     })
+    await expect(grantAccount(login, randomUUID(), 'Ghost')).rejects.toBeInstanceOf(
+      AccountGrantRefusedError,
+    )
     await expect(grantAccount(login, randomUUID(), 'Ghost')).rejects.toMatchObject({
-      cause: { code: '23503' },
+      reason: 'unknown_or_erased',
     })
     expect(await rowCount()).toBe(0)
   })
