@@ -1,5 +1,13 @@
 # @3ngram/cli
 
+## 1.16.0
+
+### Patch Changes
+
+- Updated dependencies [5e331fc]
+  - @3ngram/schema@0.18.0
+  - @3ngram/sdk@1.16.0
+
 ## 1.15.1
 
 ### Patch Changes

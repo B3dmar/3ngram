@@ -1,5 +1,19 @@
 # @3ngram/server
 
+## 1.16.0
+
+### Minor Changes
+
+- 3f0d9d6: The account data export (`GET /api/v1/export`) gains `accountGrants`: the other accounts the user may authorize as a login, with the label a deployment gave each. It is an empty list on self-host. `UserDataExport` in `@3ngram/db` gains the same required field (also re-exported by `@3ngram/core`; its row type `ExportAccountGrantRow` is exported from `@3ngram/db`), so an `ExportEnricher` is unaffected but code that builds a `UserDataExport` by hand must add it.
+
+### Patch Changes
+
+- Updated dependencies [3f0d9d6]
+- Updated dependencies [6a35868]
+- Updated dependencies [5e331fc]
+  - @3ngram/core@0.23.0
+  - @3ngram/schema@0.18.0
+
 ## 1.15.1
 
 ### Patch Changes

@@ -1,5 +1,12 @@
 # @3ngram/sdk
 
+## 1.16.0
+
+### Patch Changes
+
+- Updated dependencies [5e331fc]
+  - @3ngram/schema@0.18.0
+
 ## 1.15.1
 
 No changes in this release.
