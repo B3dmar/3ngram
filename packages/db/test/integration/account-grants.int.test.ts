@@ -5,8 +5,24 @@
 // suite calls them as that role, unbound and bound to a tenant.
 import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
-import { afterAll, beforeEach, describe, expect, it } from 'vitest'
-import { closeDb, eraseAccountData, withTenant } from '../../src/index.js'
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
+import {
+  AccountGrantRefusedError,
+  closeDb,
+  eraseAccountData,
+  grantAccount,
+  listAccountGrants,
+  withdrawAccount,
+  withTenant,
+} from '../../src/index.js'
+import {
+  assertPending,
+  holdOpen,
+  ROW_LOCK,
+  releaseHeld,
+  track,
+  waitForLockWait,
+} from './concurrency.js'
 import { closePools, ownerPool, runtimePool, seedUser } from './helpers.js'
 
 let login: string
@@ -80,6 +96,8 @@ beforeEach(async () => {
   account = await verifiedUser('account')
   other = await verifiedUser('other')
 })
+
+afterEach(releaseHeld)
 
 afterAll(async () => {
   await closeDb()
@@ -200,20 +218,54 @@ describe('account_grants through its functions (runtime role)', () => {
     expect(await rowCount()).toBe(1)
   })
 
-  it('withdraw then grant in one transaction takes the users locks first', async () => {
+  it('withdraw holds both users rows before it deletes, so an erasure waits for it', async () => {
     await grant(login, account, 'Acme')
-    const moved = await asRuntime(async (conn) => {
+    await asRuntime(async (conn) => {
       await conn.query('SELECT auth_withdraw_account($1, $2)', [login, account])
-      const locks = await conn.query<{ n: string }>(
-        `SELECT count(*) AS n FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
-         WHERE l.pid = pg_backend_pid() AND c.relname = 'users' AND l.mode = 'RowShareLock'`,
-      )
+      // What an erasure's UPDATE of users.email needs, asked for without waiting.
+      for (const id of [login, account]) {
+        await expect(
+          ownerPool.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE NOWAIT', [id]),
+        ).rejects.toMatchObject({ code: '55P03' })
+      }
+      // The grant of the same account to another login then needs no new users
+      // lock on it: the transaction cannot be left waiting behind that erasure.
       await conn.query('SELECT auth_grant_account($1, $2, $3)', [other, account, 'Moved'])
-      return Number(locks.rows[0]?.n)
     })
-    expect(moved).toBeGreaterThan(0)
     expect(await list(other)).toEqual([{ account_user_id: account, label: 'Moved' }])
     expect(await list(login)).toEqual([])
+  })
+
+  it('an erasure waits behind an open grant, then removes the row it committed', async () => {
+    const holder = await runtimePool.connect()
+    try {
+      await holder.query('BEGIN')
+      const pid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]
+        ?.pid as number
+      await holder.query('SELECT auth_grant_account($1, $2, $3)', [login, account, 'Acme'])
+      const erasure = track(withTenant(account, (tx) => eraseAccountData(tx, account, new Date())))
+      await waitForLockWait({ locktype: ROW_LOCK, blockedBy: pid })
+      await assertPending(erasure, 'erasure')
+      await holder.query('COMMIT')
+      await erasure
+    } catch (error) {
+      await holder.query('ROLLBACK').catch(() => {})
+      throw error
+    } finally {
+      holder.release()
+    }
+    expect(await rowCount()).toBe(0)
+  })
+
+  it('a grant waits behind an open erasure, then is refused by its tombstone', async () => {
+    const held = holdOpen(account, (tx) => eraseAccountData(tx, account, new Date()))
+    await held.ready
+    const racing = track(grant(login, account, 'Acme'))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: held.pid })
+    await assertPending(racing, 'grant')
+    await held.commit()
+    await expect(racing).rejects.toMatchObject({ code: '23503' })
+    expect(await rowCount()).toBe(0)
   })
 
   it('gives the runtime role no direct access to the table', async () => {
@@ -233,5 +285,45 @@ describe('account_grants through its functions (runtime role)', () => {
       })
     }
     expect(await rowCount()).toBe(1)
+  })
+})
+
+describe('the @3ngram/db exports (unbound admin path)', () => {
+  it('grants, lists, relabels and withdraws', async () => {
+    expect(await grantAccount(login, account, '  Acme  ')).toBe(true)
+    expect(await listAccountGrants(login)).toEqual([{ accountUserId: account, label: 'Acme' }])
+    expect(await listAccountGrants(account)).toEqual([])
+    expect(await listAccountGrants(other)).toEqual([])
+    expect(await grantAccount(login, account, 'Acme Ltd')).toBe(false)
+    expect(await listAccountGrants(login)).toEqual([{ accountUserId: account, label: 'Acme Ltd' }])
+    expect(await withdrawAccount(login, account)).toBe(true)
+    expect(await withdrawAccount(login, account)).toBe(false)
+    expect(await listAccountGrants(login)).toEqual([])
+  })
+
+  it('refuses a label outside the schema before any statement, and bad ids at the database', async () => {
+    for (const label of ['', ' \u00a0\t ', 'x'.repeat(121)]) {
+      await expect(grantAccount(login, account, label)).rejects.toThrow()
+    }
+    await expect(grantAccount(login, login, 'Self')).rejects.toMatchObject({
+      name: 'AccountGrantRefusedError',
+      reason: 'same_user',
+    })
+    await expect(grantAccount(login, randomUUID(), 'Ghost')).rejects.toBeInstanceOf(
+      AccountGrantRefusedError,
+    )
+    await expect(grantAccount(login, randomUUID(), 'Ghost')).rejects.toMatchObject({
+      reason: 'unknown_or_erased',
+    })
+    expect(await rowCount()).toBe(0)
+  })
+
+  it('lists only live accounts with a verified email', async () => {
+    await grantAccount(login, account, 'Acme')
+    await grantAccount(login, other, 'Other')
+    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [other])
+    expect(await listAccountGrants(login)).toEqual([{ accountUserId: account, label: 'Acme' }])
+    await withTenant(account, (tx) => eraseAccountData(tx, account, new Date()))
+    expect(await listAccountGrants(login)).toEqual([])
   })
 })
