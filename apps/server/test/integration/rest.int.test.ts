@@ -1007,7 +1007,6 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
 
   it('exports the accounts a login may authorize, to that login only (#639)', async () => {
     const [idA, idB] = [await userIdFor(emailA), await userIdFor(emailB)]
-    await ownerPool.query('UPDATE users SET email_verified_at = now() WHERE id = $1', [idB])
     await ownerPool.query('SELECT auth_grant_account($1, $2, $3)', [idA, idB, 'Team B'])
     try {
       const a = (await (await api('/api/v1/export', { key: keyA })).json()) as {

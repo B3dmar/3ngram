@@ -163,6 +163,7 @@ export {
 } from './credential-guard.js'
 // --- full-account data export (GDPR portability) — appended block ---
 export {
+  type ExportAccountGrantRow,
   type ExportAccountRow,
   type ExportAgentSessionRow,
   type ExportBudgetRow,
