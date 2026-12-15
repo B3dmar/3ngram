@@ -1005,6 +1005,25 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     expect(b.judgmentPolicy).toBeNull()
   })
 
+  it('exports the accounts a login may authorize, to that login only (#639)', async () => {
+    const [idA, idB] = [await userIdFor(emailA), await userIdFor(emailB)]
+    await ownerPool.query('UPDATE users SET email_verified_at = now() WHERE id = $1', [idB])
+    await ownerPool.query('SELECT auth_grant_account($1, $2, $3)', [idA, idB, 'Team B'])
+    try {
+      const a = (await (await api('/api/v1/export', { key: keyA })).json()) as {
+        accountGrants: unknown
+      }
+      expect(a.accountGrants).toEqual([{ accountUserId: idB, label: 'Team B' }])
+      // B is the subject of the grant, not its holder: nothing about A leaves in B's archive.
+      const b = (await (await api('/api/v1/export', { key: keyB })).json()) as {
+        accountGrants: unknown
+      }
+      expect(b.accountGrants).toEqual([])
+    } finally {
+      await ownerPool.query('SELECT auth_withdraw_account($1, $2)', [idA, idB])
+    }
+  })
+
   it("exports the commitment's latest resolution reason to its owner (#234)", async () => {
     const write = await api('/api/v1/memories', {
       method: 'POST',

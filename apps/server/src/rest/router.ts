@@ -1162,6 +1162,10 @@ export function restRouter(options: RestRouterOptions): Router {
               updatedAt: data.judgmentPolicy.updatedAt.toISOString(),
             }
           : null,
+        accountGrants: data.accountGrants.map((grant) => ({
+          accountUserId: grant.accountUserId,
+          label: grant.label,
+        })),
         counts: {
           memories: data.memories.length,
           facts: data.facts.length,
