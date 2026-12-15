@@ -593,6 +593,7 @@ its row here even when its name and kind are unchanged.
 | `isPublicClientMetadataAddress` | function | `5b37fb246356` |
 | `issueApiKey` | function | `25c4e7fbc8ad` |
 | `issueSession` | function | `ebff31c79b98` |
+| `listAccountGrants` | function | `03e458c002e9` |
 | `listApiKeys` | function | `32a72d78eb47` |
 | `listAuthorizedClients` | function | `d01051f1de76` |
 | `login` | function | `35761bd7e5ff` |
@@ -637,6 +638,7 @@ its row here even when its name and kind are unchanged.
 |---|---|---|
 | `AccountDeletedError` | class | `f886d02839f5` |
 | `AccountErasureResult` | interface | `26238d348393` |
+| `AccountGrant` | interface | `55c518343fc9` |
 | `ActiveMemoryNotFoundError` | class | `6ee34ec19971` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
@@ -908,6 +910,7 @@ its row here even when its name and kind are unchanged.
 | `getUserPasswordHashById` | function | `2521258de060` |
 | `getUserProfileAttributes` | function | `673f97623df1` |
 | `getWriteScopePolicy` | function | `c9edb51fecd6` |
+| `grantAccount` | function | `91b36e362e79` |
 | `heartbeatSession` | function | `f792e4d2366f` |
 | `incrementWindowCounter` | function | `36c4508075c1` |
 | `insertApiKey` | function | `e0020f05cd8f` |
@@ -929,6 +932,7 @@ its row here even when its name and kind are unchanged.
 | `insertSession` | function | `6613970ca9f8` |
 | `insertUnverifiedUserWithEmailVerificationToken` | function | `6891a4ff6db3` |
 | `insertUser` | function | `1526ee55b233` |
+| `listAccountGrants` | function | `03e458c002e9` |
 | `listApiKeys` | function | `32a72d78eb47` |
 | `listClientsAuthorizedByUser` | function | `3b6f157f2e8b` |
 | `listCloserCandidates` | function | `d25099863aa7` |
@@ -1037,6 +1041,7 @@ its row here even when its name and kind are unchanged.
 | `verifyEmailTokenAtomic` | function | `1f2fb3ded60a` |
 | `withSavepoint` | function | `657df486ef31` |
 | `withTenant` | function | `62362b3896cc` |
+| `withdrawAccount` | function | `c427ceff886a` |
 | `writeImportedEdge` | function | `2ad1fe7ce6c4` |
 | `writeImportedMemory` | function | `aeebd4625b00` |
 | `writeMemory` | function | `9ea868736452` |

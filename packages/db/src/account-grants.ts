@@ -1,0 +1,74 @@
+// SPDX-License-Identifier: Apache-2.0
+// account_grants (issue #639, migration 0058): which other accounts a login may
+// authorize a connector for. The runtime role holds no privilege on the table,
+// so every statement here calls one of its SECURITY DEFINER functions on the
+// tenant-less admin path, like the auth resolvers (auth-admin.ts).
+//
+// The engine never calls these to make a decision. A deployment builds its
+// consent hook (ActAsResolver) on listAccountGrants and writes grants from its
+// own operator code.
+//
+// KEEP grantAccount AND withdrawAccount OFF EVERY REQUEST PATH. The functions
+// refuse a tenant-bound caller, which guards against a misplaced call and is
+// not a privilege boundary: this unbound path passes it, so a route that let a
+// request choose the two ids would let any login hand itself any account.
+//
+// Each call is its own statement and its own transaction, which is the lock
+// order the migration documents: users rows in id order, then grant rows.
+import { accountGrantLabelSchema } from '@3ngram/schema'
+import { sql } from 'drizzle-orm'
+import { getAdminDb } from './client.js'
+
+/** An account a login may authorize, with the label its picker shows. */
+export interface AccountGrant {
+  accountUserId: string
+  label: string
+}
+
+/**
+ * The accounts `loginUserId` may authorize: live accounts with a verified
+ * email only, oldest grant first. Reads committed state on the primary, so it
+ * reflects every withdrawal committed before the call, as an ActAsResolver
+ * must. It throws on a database error; never turn that into an empty list.
+ */
+export async function listAccountGrants(loginUserId: string): Promise<AccountGrant[]> {
+  const result = await getAdminDb().execute<{ account_user_id: string; label: string }>(
+    sql`SELECT account_user_id, label FROM auth_list_account_grants(${loginUserId}::uuid)`,
+  )
+  return result.rows.map((row) => ({ accountUserId: row.account_user_id, label: row.label }))
+}
+
+/**
+ * Record that `loginUserId` may authorize `accountUserId`, or replace the
+ * label of a grant that exists. Returns true when the grant is new. The label
+ * is trimmed and bounded by accountGrantLabelSchema (a ZodError otherwise).
+ * The database refuses equal ids (23514) and an unknown or erased user (23503).
+ */
+export async function grantAccount(
+  loginUserId: string,
+  accountUserId: string,
+  label: string,
+): Promise<boolean> {
+  const parsed = accountGrantLabelSchema.parse(label)
+  const result = await getAdminDb().execute<{ inserted: boolean }>(
+    sql`SELECT auth_grant_account(${loginUserId}::uuid, ${accountUserId}::uuid, ${parsed}) AS inserted`,
+  )
+  return result.rows[0]?.inserted === true
+}
+
+/**
+ * Withdraw `accountUserId` from `loginUserId`. Returns whether a grant
+ * existed. This only deletes the row: the tokens the login already holds for
+ * that account stay live until the caller ends them with revokeActorGrant,
+ * AFTER this call has returned (it has then committed), retried until it
+ * succeeds.
+ */
+export async function withdrawAccount(
+  loginUserId: string,
+  accountUserId: string,
+): Promise<boolean> {
+  const result = await getAdminDb().execute<{ existed: boolean }>(
+    sql`SELECT auth_withdraw_account(${loginUserId}::uuid, ${accountUserId}::uuid) AS existed`,
+  )
+  return result.rows[0]?.existed === true
+}

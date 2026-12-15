@@ -9,6 +9,9 @@ export {
   disableLogin,
   enableLogin,
   insertAuditLog,
+  // The building block of a deployment's ActAsResolver (issue #639). Granting
+  // and withdrawing stay on @3ngram/db: operator code, never a request path.
+  listAccountGrants,
   ResourceLimitExceededError,
 } from '@3ngram/db'
 export {
