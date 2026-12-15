@@ -852,9 +852,14 @@ describe('account_grants table (0058, issue #639)', () => {
   it('is a system table: no RLS, and the runtime role gets no privilege on it', () => {
     expect(tablesWith('ENABLE').has('account_grants')).toBe(false)
     expect(accountGrantsSql).not.toMatch(/GRANT /)
-    // Every table grant in provision-roles.sql is `GRANT <privs> ON <tables> TO`;
-    // the function grants read `ON FUNCTION auth_..._account...`.
-    expect(rolesSql).not.toMatch(/GRANT [A-Z, ]+ ON (?!FUNCTION)[^;]*\baccount_grants\b/)
+    // No statement may name the table (the function names do not end a word at
+    // `account_grants`), and none may grant on every table at once. Comments
+    // are dropped first: they mention the table. What a role inherits outside
+    // this file is the integration suite's to prove.
+    const statements = rolesSql.replace(/^\s*--.*$/gm, '')
+    expect(statements).not.toMatch(/\bGRANT\b[^;]*\baccount_grants\b/i)
+    expect(statements).not.toMatch(/\bGRANT\b[^;]*\bALL\s+TABLES\b/i)
+    expect(statements).not.toMatch(/\bALTER\s+DEFAULT\s+PRIVILEGES\b/i)
   })
 
   it('revokes EXECUTE from PUBLIC in the migration and grants it in provision-roles', () => {

@@ -6,6 +6,7 @@
 import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
+import { closeDb, eraseAccountData, withTenant } from '../../src/index.js'
 import { closePools, ownerPool, runtimePool, seedUser } from './helpers.js'
 
 let login: string
@@ -80,7 +81,10 @@ beforeEach(async () => {
   other = await verifiedUser('other')
 })
 
-afterAll(closePools)
+afterAll(async () => {
+  await closeDb()
+  await closePools()
+})
 
 describe('account_grants through its functions (runtime role)', () => {
   it('lists a granted account with its label, for that login only', async () => {
@@ -125,8 +129,9 @@ describe('account_grants through its functions (runtime role)', () => {
     expect(await rowCount()).toBe(0)
   })
 
-  it('refuses an empty or over-long label and writes nothing', async () => {
+  it('refuses an empty, blank or over-long label and writes nothing', async () => {
     await expect(grant(login, account, '')).rejects.toMatchObject({ code: '23514' })
+    await expect(grant(login, account, ' \t\n ')).rejects.toMatchObject({ code: '23514' })
     await expect(grant(login, account, 'x'.repeat(121))).rejects.toMatchObject({ code: '23514' })
     expect(await grant(login, account, 'x'.repeat(120))).toBe(true)
     expect(await rowCount()).toBe(1)
@@ -181,6 +186,34 @@ describe('account_grants through its functions (runtime role)', () => {
     expect(await drop(login)).toBe(2)
     expect(await drop()).toBe(0)
     expect(await list(other)).toEqual([{ account_user_id: account, label: 'Kept' }])
+  })
+
+  it('account erasure removes the grants of the erased user, as login and as account', async () => {
+    await grant(login, account, 'Acme')
+    await grant(other, login, 'Back')
+    await grant(other, account, 'Kept')
+    await withTenant(login, (tx) => eraseAccountData(tx, login, new Date()))
+    expect(await rowCount()).toBe(1)
+    expect(await list(other)).toEqual([{ account_user_id: account, label: 'Kept' }])
+    // A second run short-circuits on the tombstone and still leaves the rest.
+    await withTenant(login, (tx) => eraseAccountData(tx, login, new Date()))
+    expect(await rowCount()).toBe(1)
+  })
+
+  it('withdraw then grant in one transaction takes the users locks first', async () => {
+    await grant(login, account, 'Acme')
+    const moved = await asRuntime(async (conn) => {
+      await conn.query('SELECT auth_withdraw_account($1, $2)', [login, account])
+      const locks = await conn.query<{ n: string }>(
+        `SELECT count(*) AS n FROM pg_locks l JOIN pg_class c ON c.oid = l.relation
+         WHERE l.pid = pg_backend_pid() AND c.relname = 'users' AND l.mode = 'RowShareLock'`,
+      )
+      await conn.query('SELECT auth_grant_account($1, $2, $3)', [other, account, 'Moved'])
+      return Number(locks.rows[0]?.n)
+    })
+    expect(moved).toBeGreaterThan(0)
+    expect(await list(other)).toEqual([{ account_user_id: account, label: 'Moved' }])
+    expect(await list(login)).toEqual([])
   })
 
   it('gives the runtime role no direct access to the table', async () => {

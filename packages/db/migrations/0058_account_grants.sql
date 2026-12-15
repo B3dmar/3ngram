@@ -55,13 +55,21 @@ END;
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION auth_list_account_grants(uuid) FROM PUBLIC;--> statement-breakpoint
 -- Record that p_login may authorize p_account, or replace the label of a grant
--- that exists. Returns true when the row is new. Only an UNBOUND caller may
--- write: a transaction bound to a tenant is serving that tenant's request, and
--- no tenant request may hand out accounts. Both users must exist and be live;
--- their rows are locked FOR KEY SHARE in id order first, so an erasure of
--- either (it rewrites users.email, a key column) waits for this insert and
--- then removes the row through auth_drop_account_grants, or has already
--- committed and is seen here as a tombstone.
+-- that exists. Returns true when the row is new. A caller bound to a tenant is
+-- refused: that transaction is serving the tenant's request, and no tenant
+-- request may hand out accounts. This is a guard against a misplaced call, NOT
+-- a privilege boundary: any runtime-role connection with no tenant bound passes
+-- it, so a deployment keeps its calls off every request path. A blank label is
+-- refused. Both users must exist and be live; their rows are locked FOR KEY
+-- SHARE in id order first, so an erasure of either (it rewrites users.email, a
+-- key column) waits for this insert and then removes the row through
+-- auth_drop_account_grants, or has already committed and is seen here as a
+-- tombstone.
+--
+-- LOCK ORDER, for all four functions and the erasure: users rows in id order,
+-- then account_grants rows in key order. Call each in its own short
+-- transaction; a caller that takes the account-lifecycle advisory lock after
+-- one of these reverses the erasure's order.
 CREATE FUNCTION auth_grant_account(p_login uuid, p_account uuid, p_label text)
 RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -81,6 +89,10 @@ BEGIN
     RAISE EXCEPTION 'auth_grant_account: a login needs no grant for itself'
       USING ERRCODE = 'check_violation';
   END IF;
+  IF btrim(p_label, E' \t\n\r') = '' THEN
+    RAISE EXCEPTION 'auth_grant_account: label is blank'
+      USING ERRCODE = 'check_violation';
+  END IF;
   PERFORM 1 FROM users u WHERE u.id IN (p_login, p_account) ORDER BY u.id FOR KEY SHARE;
   SELECT count(*) INTO v_live FROM users u
   WHERE u.id IN (p_login, p_account)
@@ -93,15 +105,18 @@ BEGIN
   INSERT INTO account_grants AS g (login_user_id, account_user_id, label)
   VALUES (p_login, p_account, p_label)
   ON CONFLICT ON CONSTRAINT account_grants_pk DO UPDATE SET label = EXCLUDED.label
-  RETURNING (g.xmax = 0) INTO v_inserted;
+  RETURNING (old.login_user_id IS NULL) INTO v_inserted;
   RETURN v_inserted;
 END;
 $$;--> statement-breakpoint
 REVOKE ALL ON FUNCTION auth_grant_account(uuid, uuid, text) FROM PUBLIC;--> statement-breakpoint
 -- Withdraw p_account from p_login. Returns whether a row existed. Unbound
--- callers only, as for the grant. This deletes the row and nothing else: the
--- caller ends the grants already issued with revokeActorGrant, after this has
--- committed, as the ActAsResolver contract says.
+-- callers only, as for the grant, and the same guard-not-boundary note
+-- applies. It takes the grant's users locks first, so a transaction that
+-- withdraws and then grants cannot deadlock with an erasure. This deletes the
+-- row and nothing else: the caller ends the grants already issued with
+-- revokeActorGrant, after this has committed, as the ActAsResolver contract
+-- says.
 CREATE FUNCTION auth_withdraw_account(p_login uuid, p_account uuid)
 RETURNS boolean
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -116,6 +131,7 @@ BEGIN
     RAISE EXCEPTION 'auth_withdraw_account: caller is bound to an account'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  PERFORM 1 FROM users u WHERE u.id IN (p_login, p_account) ORDER BY u.id FOR KEY SHARE;
   DELETE FROM account_grants g
   WHERE g.login_user_id = p_login AND g.account_user_id = p_account;
   GET DIAGNOSTICS v_count = ROW_COUNT;
@@ -127,7 +143,9 @@ REVOKE ALL ON FUNCTION auth_withdraw_account(uuid, uuid) FROM PUBLIC;--> stateme
 -- CASCADE never fires for it. This removes every grant an erased user holds or
 -- is the subject of. Narrow like auth_revoke_actor_oauth_tokens (0049): it acts
 -- only once p_user is a tombstone in the calling transaction, and refuses a
--- caller bound to any other tenant. Returns a count, never a row.
+-- caller bound to any other tenant. Returns a count, never a row. The rows
+-- are locked in key order before the delete, so two erasures of logins that
+-- granted each other take them in the same order.
 CREATE FUNCTION auth_drop_account_grants(p_user uuid)
 RETURNS integer
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp AS $$
@@ -149,6 +167,9 @@ BEGIN
     RAISE EXCEPTION 'auth_drop_account_grants: caller is not the erased user'
       USING ERRCODE = 'insufficient_privilege';
   END IF;
+  PERFORM 1 FROM account_grants g
+  WHERE g.login_user_id = p_user OR g.account_user_id = p_user
+  ORDER BY g.login_user_id, g.account_user_id FOR UPDATE;
   DELETE FROM account_grants g
   WHERE g.login_user_id = p_user OR g.account_user_id = p_user;
   GET DIAGNOSTICS v_count = ROW_COUNT;

@@ -86,8 +86,10 @@ GRANT EXECUTE ON FUNCTION auth_lock_collectable_client_codes(text[]) TO app_user
 -- account_grants (issue #639, 0058): which other accounts a login may authorize
 -- a connector for. The runtime role gets NO privilege on the table itself (the
 -- baseline REVOKE above stands); these four functions are the only way in. A
--- deployment's consent hook lists, its own code grants and withdraws (unbound
--- callers only), and erasure drops an erased user's rows.
+-- deployment's consent hook lists, its own code grants and withdraws, and
+-- erasure drops an erased user's rows. Grant and withdraw refuse a tenant-bound
+-- caller; that is a guard, not a privilege boundary, so a deployment keeps
+-- those two calls off its request paths.
 GRANT EXECUTE ON FUNCTION auth_list_account_grants(uuid) TO app_user;
 GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) TO app_user;
 GRANT EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) TO app_user;
