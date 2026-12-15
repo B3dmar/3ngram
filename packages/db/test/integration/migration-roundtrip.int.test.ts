@@ -24,7 +24,7 @@ describe('migration round-trip structure', () => {
 
   // PHYSICAL TABLE COUNT: bump EXPECTED_TABLES (and the ledger below) when a
   // migration adds a table, RLS or not.
-  const EXPECTED_TABLES = 32
+  const EXPECTED_TABLES = 33
   it(`all ${EXPECTED_TABLES} tables exist`, async () => {
     const r = await ownerPool.query(
       `SELECT count(*) AS n FROM information_schema.tables
@@ -37,7 +37,7 @@ describe('migration round-trip structure', () => {
     // + user_write_scope_policy (0039) = 28
     // + rate_limits (0042) = 29
     // + user_judgment_policy (0043) = 30, + resolution_proposals (0044) = 31
-    // + retention_proposals (0045) = 32
+    // + retention_proposals (0045) = 32, + account_grants (0058) = 33
     expect(Number(r.rows[0].n)).toBe(EXPECTED_TABLES)
   })
 
@@ -172,9 +172,10 @@ describe('migration round-trip structure', () => {
     // auth_create_unverified_signup & auth_retry_unverified_signup (0018) +
     // auth_resend_email_verification (0021) + auth_revoke_actor_oauth_tokens
     // (0049) + auth_revoke_login_grants (0054) + auth_purge_expired_oauth_codes
-    // (0055) + auth_lock_collectable_client_codes (0057): all SECURITY DEFINER,
-    // PUBLIC-revoked, app_user-granted.
-    expect(r.rows).toHaveLength(17)
+    // (0055) + auth_lock_collectable_client_codes (0057) + the four
+    // account_grants functions (0058: list, grant, withdraw, drop): all
+    // SECURITY DEFINER, PUBLIC-revoked, app_user-granted.
+    expect(r.rows).toHaveLength(21)
     for (const row of r.rows) {
       expect(row.prosecdef, `${row.proname} SECURITY DEFINER`).toBe(true)
       expect(row.public_exec, `${row.proname} must not be PUBLIC-executable`).toBe(false)

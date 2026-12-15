@@ -829,6 +829,7 @@ its row here even when its name and kind are unchanged.
 | `WrittenCommitment` | interface | `537a8a5e4203` |
 | `WrittenMemory` | interface | `bec591e2c3d0` |
 | `acceptRetentionProposal` | function | `0a977ff486cc` |
+| `accountGrants` | const | `1b481f5eec4e` |
 | `activeBlockers` | function | `ff4df9d1adf9` |
 | `activePreferences` | function | `5ac7c5d85202` |
 | `agentSessions` | const | `a8e7698df3bc` |
@@ -1256,6 +1257,7 @@ its row here even when its name and kind are unchanged.
 | `JudgmentPolicyBody` | type | `859d3eb9cfe2` |
 | `JudgmentPolicyResponse` | type | `a63181dab0d7` |
 | `LoginInput` | type | `80ad24a1c8e6` |
+| `MAX_ACCOUNT_GRANT_LABEL_LENGTH` | const | `de12aa9aef64` |
 | `MAX_BRIEFED_MEMORIES` | const | `a1a6ddbeaf28` |
 | `MAX_BRIEFING_SECTION_CEILING` | const | `9cc0a36f612c` |
 | `MAX_CONTENT_LENGTH` | const | `acc5daa385ab` |
@@ -1439,6 +1441,7 @@ its row here even when its name and kind are unchanged.
 | `WriteScopePolicy` | type | `d97d7e22d410` |
 | `WrittenMemoryOutput` | type | `56fbf701722c` |
 | `accountDeleteBodySchema` | const | `3de27a9bbf59` |
+| `accountGrantLabelSchema` | const | `9f890dece655` |
 | `accountIdentitySchema` | const | `180fdd5eecf4` |
 | `actorKindSchema` | const | `768f5910467d` |
 | `agentNameSchema` | const | `1e4eae0c30ad` |

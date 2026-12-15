@@ -399,6 +399,13 @@ export async function eraseAccountData(
   const revokedActorTokens = await tx.execute<{ n: number }>(
     sql`SELECT auth_revoke_actor_oauth_tokens(${userId}) AS n`,
   )
+  // The accounts this login may authorize, and the logins that may authorize
+  // this account (issue #639). The users row stays as a tombstone, so the
+  // foreign keys never cascade; the table is closed to the runtime role, so
+  // the delete goes through its definer, which acts only after the tombstone
+  // above. LOCK ORDER: this users row, then grant rows in key order, as
+  // auth_grant_account and auth_withdraw_account take them.
+  await tx.execute(sql`SELECT auth_drop_account_grants(${userId})`)
   const revokedTokens = await tx
     .update(oauthTokens)
     .set({ revokedAt: now })

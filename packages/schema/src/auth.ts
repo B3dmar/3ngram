@@ -538,3 +538,17 @@ export type ApiKeyId = z.infer<typeof apiKeyIdSchema>
  */
 export const oauthClientIdParamSchema = z.union([z.uuid(), clientIdMetadataUrlSchema])
 export type OAuthClientIdParam = z.infer<typeof oauthClientIdParamSchema>
+
+/**
+ * Longest display label a deployment may store on an account grant (issue
+ * #639). The label is shown on the consent page's account picker, to the login
+ * the grant belongs to. The DB CHECK on `account_grants.label` is generated
+ * from this constant, so the two cannot drift.
+ */
+export const MAX_ACCOUNT_GRANT_LABEL_LENGTH = 120
+
+/**
+ * An account grant's display label: trimmed, 1 to
+ * {@link MAX_ACCOUNT_GRANT_LABEL_LENGTH} characters.
+ */
+export const accountGrantLabelSchema = z.string().trim().min(1).max(MAX_ACCOUNT_GRANT_LABEL_LENGTH)

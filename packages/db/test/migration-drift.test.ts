@@ -9,6 +9,7 @@ import {
   edgeTypeSchema,
   eventKindSchema,
   judgmentModeSchema,
+  MAX_ACCOUNT_GRANT_LABEL_LENGTH,
   MAX_RESOLUTION_REASON_LENGTH,
   memoryStatusSchema,
   memoryTypeSchema,
@@ -136,6 +137,11 @@ const reviewStampSql = readFileSync(
 // 0042 adds the rate-limiter-flexible counter table (#315).
 const rateLimitsSql = readFileSync(
   join(import.meta.dirname, '../migrations/0042_rate_limits.sql'),
+  'utf8',
+)
+// 0058 adds the account grants a deployment's consent hook reads (issue #639).
+const accountGrantsSql = readFileSync(
+  join(import.meta.dirname, '../migrations/0058_account_grants.sql'),
   'utf8',
 )
 const drizzleConfig = readFileSync(join(import.meta.dirname, '../drizzle.config.ts'), 'utf8')
@@ -814,6 +820,69 @@ describe('rate_limits table (0042, issue #315)', () => {
 
   it('runtime grant covers the upsert, read and expired-row DELETE', () => {
     expect(rolesSql).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON rate_limits TO app_user;')
+  })
+})
+
+describe('account_grants table (0058, issue #639)', () => {
+  const fns = [
+    'auth_list_account_grants(uuid)',
+    'auth_grant_account(uuid, uuid, text)',
+    'auth_withdraw_account(uuid, uuid)',
+    'auth_drop_account_grants(uuid)',
+  ]
+
+  it('keys one row per (login, account), cascading with either user', () => {
+    expect(accountGrantsSql).toContain(
+      'CONSTRAINT "account_grants_pk" PRIMARY KEY("login_user_id","account_user_id")',
+    )
+    expect(
+      accountGrantsSql.match(/REFERENCES "public"\."users"\("id"\) ON DELETE cascade/g),
+    ).toHaveLength(2)
+  })
+
+  it('refuses a self-grant and derives the label CHECK from the schema bound', () => {
+    expect(accountGrantsSql).toContain(
+      'CHECK ("account_grants"."login_user_id" <> "account_grants"."account_user_id")',
+    )
+    expect(accountGrantsSql).toContain(
+      `CHECK (char_length("account_grants"."label") BETWEEN 1 AND ${MAX_ACCOUNT_GRANT_LABEL_LENGTH})`,
+    )
+  })
+
+  it('is a system table: no RLS, and the runtime role gets no privilege on it', () => {
+    expect(tablesWith('ENABLE').has('account_grants')).toBe(false)
+    expect(accountGrantsSql).not.toMatch(/GRANT /)
+    // No statement may name the table (the function names do not end a word at
+    // `account_grants`), and none may grant on every table at once. Comments
+    // are dropped first: they mention the table. What a role inherits outside
+    // this file is the integration suite's to prove.
+    const statements = rolesSql.replace(/^\s*--.*$/gm, '')
+    expect(statements).not.toMatch(/\bGRANT\b[^;]*\baccount_grants\b/i)
+    expect(statements).not.toMatch(/\bGRANT\b[^;]*\bALL\s+TABLES\b/i)
+    expect(statements).not.toMatch(/\bALTER\s+DEFAULT\s+PRIVILEGES\b/i)
+  })
+
+  it('revokes EXECUTE from PUBLIC in the migration and grants it in provision-roles', () => {
+    for (const fn of fns) {
+      expect(accountGrantsSql).toContain(`REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC;`)
+      expect(rolesSql).toContain(`GRANT EXECUTE ON FUNCTION ${fn} TO app_user;`)
+    }
+  })
+
+  it('lets only an unbound caller grant or withdraw', () => {
+    const latest = latestFunctionDefinitions()
+    for (const name of ['auth_grant_account', 'auth_withdraw_account']) {
+      expect(latest.get(name) ?? '').toContain(
+        "IF nullif(current_setting('app.user_id', true), '') IS NOT NULL THEN",
+      )
+    }
+  })
+
+  it('lists only live accounts with a verified email', () => {
+    const body = latestFunctionDefinitions().get('auth_list_account_grants') ?? ''
+    expect(body).toContain('u.email_verified_at IS NOT NULL')
+    expect(body).toContain("u.email <> 'deleted-' || u.id::text || '@deleted.invalid'")
+    expect(body).toContain("u.password_hash <> '!erased'")
   })
 })
 
