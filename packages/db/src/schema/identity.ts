@@ -14,6 +14,7 @@
 import {
   type JudgmentMode,
   judgmentModeSchema,
+  MAX_ACCOUNT_GRANT_LABEL_LENGTH,
   type OAuthClientRegistrationMethod,
   oauthClientRegistrationMethodSchema,
   profileReferralSourceSchema,
@@ -35,12 +36,18 @@ import {
   index,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
-import { enumCheckSql, modeNullableValueCheckSql, tenantPolicy } from './helpers.js'
+import {
+  charLengthCheckSql,
+  enumCheckSql,
+  modeNullableValueCheckSql,
+  tenantPolicy,
+} from './helpers.js'
 
 const uuidv7 = () => sql`uuidv7()`
 
@@ -376,5 +383,40 @@ export const userJudgmentPolicy = pgTable(
   (t) => [
     check('user_judgment_policy_mode_check', enumCheckSql(t.mode, judgmentModeSchema.options)),
     tenantPolicy(),
+  ],
+)
+
+/**
+ * Which other accounts a login may authorize a connector for (issue #639).
+ * The engine stores these rows for a deployment and never reads them to make a
+ * decision: only a deployment's `resolveActAs` hook does, through
+ * `auth_list_account_grants`. Self-host has no hook and writes no row.
+ *
+ * A system table, like `users`: it is read before any tenant is bound, so it
+ * carries no `user_id` and no tenant policy. The runtime role holds NO
+ * privilege on it (provision-roles.sql grants none); every read and write goes
+ * through the SECURITY DEFINER functions of migration 0058. `label` is display
+ * text for the consent page's account picker, since `users` has no name.
+ */
+export const accountGrants = pgTable(
+  'account_grants',
+  {
+    loginUserId: uuid('login_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    accountUserId: uuid('account_user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
+    label: text('label').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    primaryKey({ name: 'account_grants_pk', columns: [t.loginUserId, t.accountUserId] }),
+    index('account_grants_account_user_id_idx').on(t.accountUserId),
+    check('account_grants_distinct_users_check', sql`${t.loginUserId} <> ${t.accountUserId}`),
+    check(
+      'account_grants_label_length_check',
+      charLengthCheckSql(t.label, 1, MAX_ACCOUNT_GRANT_LABEL_LENGTH),
+    ),
   ],
 )
