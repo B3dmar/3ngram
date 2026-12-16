@@ -6,6 +6,8 @@
 // 5). Its job is to be the PRODUCER the crash path otherwise lacks: lease-at-read
 // resurrects a row when something touches it, but a killed terminal touches
 // nothing, so without a sweeper that session never reaches the closer at all.
+// It runs with the closer off too: leases still close and excerpts still clear,
+// because the Stop heartbeat stores an excerpt whatever the closer flag says.
 //
 // CROSS-TENANT, WITHOUT A PRIVILEGED HANDLE. `agent_sessions` is user-owned with
 // RLS + FORCE, so an admin-handle scan would return zero rows by design. The
@@ -61,6 +63,13 @@ export interface SessionSweepRepo {
 export interface SessionSweepOptions {
   /** Rows closed and rows enqueued per tenant per pass. Defaults to the schema bound. */
   limitPerTenant?: number
+  /**
+   * Whether the session closer runs (`SESSION_CLOSER_ENABLED`). Defaults to true.
+   * Off, the pass still closes lease-expired rows but enqueues nothing, and it
+   * clears the excerpt of every closed row at once instead of after the TTL:
+   * with no closer, nothing will ever read it.
+   */
+  closerEnabled?: boolean
 }
 
 /** Per-run outcome, content-free — safe to log. */
@@ -81,12 +90,14 @@ export interface SessionSweepResult {
  *      strictly outside the `closed_at <= last_seen_at + lease` window, so the
  *      row classifies as an IMPLICIT close and stays resurrectable — see the
  *      invariant in packages/db/src/session-closer.ts.
- *   2. ENQUEUE. Hand every closed-and-untriaged row to the closer. This covers
- *      both producers the page names in one query: the rows step 1 just closed,
- *      and rows an explicit SessionEnd closed whose triage never ran. Step 1's
- *      own output is not enqueued separately — it is a subset of step 2's, and
- *      enqueueing it twice would double the LLM spend for one run.
- *   3. TTL. Clear excerpts left on rows the closer will never process.
+ *   2. ENQUEUE, only while the closer is enabled. Hand every closed-and-untriaged
+ *      row to the closer. This covers both producers the page names in one
+ *      query: the rows step 1 just closed, and rows an explicit SessionEnd
+ *      closed whose triage never ran. Step 1's own output is not enqueued
+ *      separately — it is a subset of step 2's, and enqueueing it twice would
+ *      double the LLM spend for one run.
+ *   3. TTL. Clear excerpts left on rows the closer will never process. With
+ *      the closer off that is every closed row, so the floor is `now`.
  *
  * A per-tenant failure is NOT swallowed: it propagates so BullMQ marks the job
  * failed and retries, rather than reporting a falsely-green pass. Every step is
@@ -99,7 +110,8 @@ export async function sweepSessions(
   options: SessionSweepOptions = {},
 ): Promise<SessionSweepResult> {
   const limitPerTenant = options.limitPerTenant ?? MAX_SESSION_SWEEP_BATCH
-  const excerptFloor = new Date(now.getTime() - SESSION_EXCERPT_TTL_MS)
+  const closerEnabled = options.closerEnabled ?? true
+  const excerptFloor = closerEnabled ? new Date(now.getTime() - SESSION_EXCERPT_TTL_MS) : now
   const tenants = await repo.listTenantIds()
   let implicitlyClosed = 0
   let enqueued = 0
@@ -108,14 +120,16 @@ export async function sweepSessions(
     const closed = await repo.sweepExpiredLeases(userId, now, limitPerTenant)
     implicitlyClosed += closed.length
 
-    const candidates = await repo.listCloserCandidates(userId, now, limitPerTenant)
-    for (const candidate of candidates) {
-      await repo.enqueueCloser({
-        userId,
-        sessionRunId: candidate.sessionRunId,
-        activationEpoch: candidate.activationEpoch,
-      })
-      enqueued += 1
+    if (closerEnabled) {
+      const candidates = await repo.listCloserCandidates(userId, now, limitPerTenant)
+      for (const candidate of candidates) {
+        await repo.enqueueCloser({
+          userId,
+          sessionRunId: candidate.sessionRunId,
+          activationEpoch: candidate.activationEpoch,
+        })
+        enqueued += 1
+      }
     }
 
     excerptsExpired += await repo.expireStaleExcerpts(userId, excerptFloor, limitPerTenant)
@@ -128,11 +142,12 @@ export async function sweepSessions(
  * in withTenant() (hard rule 3 — RLS scopes every per-tenant read/write). Tenant
  * enumeration is the one pre-tenant read (listTenantIds, system table).
  *
- * `enqueueCloser` is injected rather than defaulted because core must not know
- * BullMQ exists; the worker passes a closure over its queue handle.
+ * `enqueueCloser` is injected because core must not know BullMQ exists; the
+ * worker passes a closure over its queue handle. A sweep that runs with the
+ * closer off passes none, and the default refuses: reaching it is a bug.
  */
 export function dbSessionSweepRepo(
-  enqueueCloser: (request: CloserEnqueueRequest) => Promise<void>,
+  enqueueCloser: (request: CloserEnqueueRequest) => Promise<void> = refuseEnqueue,
 ): SessionSweepRepo {
   return {
     listTenantIds,
@@ -144,4 +159,9 @@ export function dbSessionSweepRepo(
       withTenant(userId, (tx) => expireStaleExcerpts(tx, userId, before, limit)),
     enqueueCloser,
   }
+}
+
+/** The enqueue port of a sweep that runs with the closer off. */
+async function refuseEnqueue(): Promise<void> {
+  throw new Error('session sweep: the closer is disabled, so nothing may be enqueued')
 }
