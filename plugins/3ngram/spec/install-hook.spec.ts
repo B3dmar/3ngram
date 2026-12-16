@@ -62,9 +62,10 @@ function sandbox(release?: object): Sandbox {
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; https://*) url="$1" ;; esac; shift; done
 echo "$url" >> "${log}"
 case "$FAKE_CURL" in
-  exit:*) exit "\${FAKE_CURL#exit:}" ;;
-  file:*) cp "\${FAKE_CURL#file:}" "$out" ;;
-  *) printf 'this is not the archive' > "$out" ;;
+  exit:*) echo "curl: (\${FAKE_CURL#exit:}) what curl itself prints" >&2; printf 000; exit "\${FAKE_CURL#exit:}" ;;
+  http:*) printf 'Not Found' > "$out"; printf '%s' "\${FAKE_CURL#http:}" ;;
+  file:*) cp "\${FAKE_CURL#file:}" "$out"; printf 200 ;;
+  *) printf 'this is not the archive' > "$out"; printf 200 ;;
 esac`,
   )
   const home = join(base, 'home')
@@ -164,7 +165,8 @@ test('Windows, an unknown architecture, no network and a missing archive each st
     [{ arch: 'riscv64' }, 3, /no archive for linux-riscv64/],
     [{ curl: 'exit:6' }, 4, /no network/],
     [{ curl: 'exit:7' }, 4, /no network/],
-    [{ curl: 'exit:22' }, 3, /no archive at https:\/\//],
+    [{ curl: 'http:404' }, 3, /no archive at https:\/\//],
+    [{ curl: 'http:503' }, 1, /download failed \(HTTP 503 from https:\/\//],
   ]
   for (const [env, code, message] of cases) {
     const box = sandbox()
@@ -183,7 +185,8 @@ test('an installed hook is reported, and replaced only when older and asked', ()
   const cases: [string, string, string][] = [
     ['3ngram-hook-v1.0.0', 'older', 'replace-on-yes'],
     [PINNED.tag, 'same', 'keep'],
-    [`${PINNED.tag}-3-gabc1234`, 'newer', 'keep'],
+    [`${PINNED.tag}-3-gabc1234`, 'source', 'keep'],
+    ['3ngram-hook-v1.0.0-200-gabc1234-dirty', 'source', 'keep'],
     ['3ngram-hook-v99.0.0', 'newer', 'keep'],
     ['dev', 'unknown', 'keep'],
   ]

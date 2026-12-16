@@ -87,16 +87,21 @@ version_of() {
   if [ "$base" = "$rest" ]; then printf '%s\n' "$base"; else printf '%s+\n' "$base"; fi
 }
 
-# compare <installed> <pinned>: older, same, newer or unknown.
+# compare <installed> <pinned>: older, same, newer, source or unknown. A source
+# build (`+`) is `source` whatever tag it was built after: the nearest tag says
+# nothing about what the build holds, so it is never replaced.
 compare() {
-  [ -n "$1" ] || { echo unknown; return; }
+  case $1 in
+    '') echo unknown; return ;;
+    *+) echo source; return ;;
+  esac
   awk -v a="$1" -v b="$2" 'BEGIN {
-    past = sub(/\+$/, "", a); split(a, x, "."); split(b, y, ".")
+    split(a, x, "."); split(b, y, ".")
     for (i = 1; i <= 3; i++) {
       if (x[i] + 0 < y[i] + 0) { print "older"; exit }
       if (x[i] + 0 > y[i] + 0) { print "newer"; exit }
     }
-    print (past ? "newer" : "same")
+    print "same"
   }'
 }
 
@@ -145,17 +150,26 @@ plan() {
   fi
 }
 
+# download <url> <file>: the one line setup prints comes from curl's exit code
+# and the final HTTP status, never from curl's own diagnostic, which is dropped.
+# The status decides "no archive": over HTTP/2 some curl builds report a 404
+# under --fail as exit 56, which reads like a network fault.
 download() {
   set +e
-  curl -fsSL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 -o "$2" "$1"
+  status=$(curl -sL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
+    -w '%{http_code}' -o "$2" "$1" 2>/dev/null)
   code=$?
   set -e
   case $code in
     0) ;;
     6 | 7 | 28 | 35 | 56) stop "no network (could not download from github.com)" 4 ;;
-    22) stop "no archive at $1" 3 ;;
     127) stop "curl not found" ;;
     *) stop "download failed (curl exit $code)" ;;
+  esac
+  case $status in
+    200) ;;
+    404) stop "no archive at $1" 3 ;;
+    *) stop "download failed (HTTP $status from $1)" ;;
   esac
 }
 
