@@ -61,7 +61,12 @@ commitment counts as due within 7 days, so the `today` list includes it.
 
 - `pnpm --filter @3ngram/claude-code-plugin test` runs the self-test
   (`spec/fixture-server.spec.ts`): every answer parses under the output schema the hosted server
-  registers, memory writes and only memory writes are logged, and the accounts stay apart.
+  registers, memory writes and only memory writes are logged, and the accounts stay apart. It
+  also compares [`tools.json`](tools.json) with the shipped surface in
+  `eval/fixtures/transport-surfaces.json`; when a tool changes there, refresh it with
+  `jq '[.mcp.tools[] | select(.name | IN("briefing", "describe_environment", "get_memories",
+  "remember", "resolve", "revise", "search")) | {name, title, description, inputSchema,
+  annotations}]' eval/fixtures/transport-surfaces.json`, written over `tools.json`.
 - `node plugins/3ngram/tests/fixture/check-hook.ts [path to 3ngram-hook]` runs a real hook
   binary against an instance with each account's key: `verify`, `commitments list` and a
   SessionStart `briefing`. It needs the binary, so it runs locally, not in CI.
