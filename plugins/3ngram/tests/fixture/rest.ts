@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 
 import { randomUUID } from 'node:crypto'
+import { searchQuerySchema } from '@3ngram/schema'
 import { briefing, InputError, memoryDetail, type Selector } from './reads.ts'
-import { search } from './search.ts'
+import { type SearchInput, search } from './search.ts'
 import { type Account, accountByApiKey, type Store } from './store.ts'
 
 // The REST calls `3ngram-hook` makes, answered for the account its X-API-Key
@@ -134,8 +135,12 @@ export function handleRest(
   if (method === 'GET' && path === 'proposals') {
     return { status: 200, body: { proposals: [], count: 0, totals: { edge: 0 }, hasMore: false } }
   }
-  if (method === 'POST' && path === 'search')
-    return { status: 200, body: search(account, (body ?? {}) as object) }
+  if (method === 'POST' && path === 'search') {
+    // The hosted route parses the body with searchQuerySchema before searching.
+    const query = searchQuerySchema.safeParse(body ?? {})
+    if (!query.success) throw new InputError(query.error.issues.map((i) => i.message).join('; '))
+    return { status: 200, body: search(account, query.data as SearchInput) }
+  }
   const sessionOp = /^agent-sessions\/(open|heartbeat|close)$/.exec(path)
   if (method === 'POST' && sessionOp)
     return session(store, account, sessionOp[1] as string, (body ?? {}) as SessionBody)

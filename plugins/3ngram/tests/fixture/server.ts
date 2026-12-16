@@ -18,6 +18,15 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import type { AddressInfo } from 'node:net'
 import { fileURLToPath } from 'node:url'
 import {
+  briefingToolInputV3Schema,
+  describeEnvironmentInputSchema,
+  getMemoriesInputSchema,
+  rememberToolInputV2Schema,
+  resolveToolInputSchema,
+  reviseToolRequestSchema,
+  searchQueryV4Schema,
+} from '@3ngram/schema'
+import {
   type BriefingInput,
   briefing,
   describeEnvironment,
@@ -43,6 +52,36 @@ const MAX_BODY_BYTES = 1_048_576
 
 type Args = Record<string, unknown>
 
+type Parser = {
+  safeParse: (value: unknown) => {
+    success: boolean
+    data?: unknown
+    error?: { issues: { path: PropertyKey[]; message: string }[] }
+  }
+}
+
+// Every tool's arguments are parsed with the input schema the hosted server
+// registers for it (apps/server/src/mcp), so a call the hosted server would
+// refuse is refused here too, before any read or write.
+const INPUT_SCHEMAS: Record<string, Parser> = {
+  describe_environment: describeEnvironmentInputSchema,
+  briefing: briefingToolInputV3Schema,
+  search: searchQueryV4Schema,
+  get_memories: getMemoriesInputSchema,
+  remember: rememberToolInputV2Schema,
+  revise: reviseToolRequestSchema,
+  resolve: resolveToolInputSchema,
+}
+
+function parsed(name: string, args: unknown): Args {
+  const result = (INPUT_SCHEMAS[name] as Parser).safeParse(args)
+  if (result.success) return result.data as Args
+  const issues = (result.error?.issues ?? []).map(
+    (i) => `${i.path.join('.') || '(root)'}: ${i.message}`,
+  )
+  throw new InputError(issues.join('; '))
+}
+
 const HANDLERS: Record<string, (store: Store, account: Account, args: Args) => object> = {
   describe_environment: (store, account) => describeEnvironment(store, account),
   briefing: (store, account, args) => briefing(store, account, args as unknown as BriefingInput),
@@ -60,7 +99,8 @@ function toolCall(store: Store, account: Account, params: Args): object {
   if (!handler)
     return { isError: true, content: [{ type: 'text', text: `Unknown tool ${params.name}` }] }
   try {
-    const result = handler(store, account, (params.arguments as Args) ?? {})
+    const args = parsed(String(params.name), params.arguments ?? {})
+    const result = handler(store, account, args)
     return { content: [{ type: 'text', text: JSON.stringify(result) }], structuredContent: result }
   } catch (error) {
     if (!(error instanceof InputError)) throw error

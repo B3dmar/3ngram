@@ -387,3 +387,22 @@ test('a malformed request answers 400, and reset keeps the run clock', async () 
   await reset()
   assert.equal(instance.store().now, before)
 })
+
+test('tool arguments are parsed with the hosted input schemas before anything is written', async () => {
+  await reset()
+  const due = await call('a', 'remember', {
+    memoryType: 'commitment',
+    topic: 'Call the supplier',
+    content: 'About the quota.',
+    dueAt: 'tomorrow',
+  })
+  assert.equal(due.isError, true)
+  const scope = await call('a', 'revise', {
+    kind: 'move',
+    predecessorId: fixtureId('a', 3),
+    scope: 'Not Kebab',
+  })
+  assert.equal(scope.isError, true)
+  assert.equal((await call('a', 'revise', { kind: 'archive', memoryIds: [] })).isError, true)
+  assert.deepEqual(await writes(), [])
+})
