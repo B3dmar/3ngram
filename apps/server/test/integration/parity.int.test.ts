@@ -123,7 +123,7 @@ beforeAll(async () => {
   const grantB = await login(emailB, PASSWORD, 1)
   if (!grantA || !grantB) throw new Error('login failed in setup')
 
-  server = createTestApp({ gateway }).listen(0)
+  server = createTestApp({ gateway }).listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')

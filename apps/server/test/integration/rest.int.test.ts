@@ -73,7 +73,7 @@ beforeAll(async () => {
   // Keep A's session token to exercise the C2 session-Bearer auth path.
   tokenA = grantA.token
 
-  server = createApp({ gateway }).listen(0)
+  server = createApp({ gateway }).listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -1013,7 +1013,7 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
         ...noOpExtension,
         exportEnricher: async (_tx, userId) => ({ subscriptions: [{ userId, plan: 'pro' }] }),
       },
-    }).listen(0)
+    }).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => enriched.once('listening', resolve))
     try {
       const address = enriched.address()
