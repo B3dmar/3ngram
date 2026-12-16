@@ -386,7 +386,7 @@ its row here even when its name and kind are unchanged.
 | `SessionCloserRepo` | interface | `e94170d8a1fb` |
 | `SessionEventRow` | interface | `9f8644041030` |
 | `SessionEventsPage` | interface | `c712271609d4` |
-| `SessionSweepOptions` | interface | `2a8490ec42eb` |
+| `SessionSweepOptions` | interface | `5b3efdab673b` |
 | `SessionSweepRepo` | interface | `ccf9ddfd0fe6` |
 | `SessionSweepResult` | interface | `e114e7717b5e` |
 | `SessionTriageAttempts` | interface | `967ff9c7e974` |
@@ -428,7 +428,7 @@ its row here even when its name and kind are unchanged.
 | `dbForgettingRepo` | const | `8458a5770e0a` |
 | `dbGcClientsRepo` | const | `9758cf7041e4` |
 | `dbSessionCloserRepo` | const | `0d7316e7ffee` |
-| `dbSessionSweepRepo` | function | `a35dac85f439` |
+| `dbSessionSweepRepo` | function | `d7262aeaf4d6` |
 | `dbSurfacingRepo` | const | `bd42a3f284fd` |
 | `deleteAccount` | function | `43aafd3f76ea` |
 | `deleteScope` | function | `8e460c0839b0` |
