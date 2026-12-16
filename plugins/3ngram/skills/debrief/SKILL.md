@@ -78,7 +78,10 @@ some (`not 2`, `1, maybe 3`), write nothing and ask again.
   `memoryType: "note"`, `scope`, `project`, `limit: 25`. When more than one note qualifies, take
   the newest and name the others' ids. When one is found, `revise` it: `predecessorId` its id,
   `memoryType: "note"`, the same topic, the new content, `edgeIntent: "supersedes"`. When none
-  is, `remember` a `note` with that topic, `scope` and `project`.
+  is and the chronological pages ended (`hasMore` false), `remember` a `note` with that topic,
+  `scope` and `project`. When none is but the pages did not end, the lookup is incomplete, not
+  proof that there is no note: write no handoff note and say `The handoff note was not saved:
+  the branch's current note could not be found among the project's notes.`
 - A commitment to resolve: `resolve` with its `memoryId` and `status: "resolved"`.
 
 Make each write once, and no other write. Report each with the memory id it returned. When one
