@@ -42,13 +42,15 @@ Both accounts hold records for the project `widgets` (a repository whose origin 
 relative to the moment the process starts, and a reset reseeds from that same moment, so a run on
 any day sees the same picture.
 
-The instance follows the hosted rules the procedures depend on: a brief-mode briefing cuts each
-section at 3 items (25 in full mode); a stale candidate is a live decision, preference, blocker or
-fact not written or reaffirmed for 30 days, so a reaffirm takes it out; an archive refuses an open
-commitment, a blocker and a superseded memory; `resolve` archives a blocker and moves a
-commitment only along the hosted state machine. Search matches words in the topic and content and
-keeps superseded memories, ranked below live ones. It does not model embeddings, ranking scores or
-provenance.
+Every tool's arguments are parsed with the input schema the hosted server registers for it, and
+the REST search body with `searchQuerySchema`, so a call the hosted server refuses is refused here
+too, before anything is read or written. The instance follows the hosted rules the procedures
+depend on: a brief-mode briefing cuts each section at 3 items (25 in full mode); a stale candidate
+is a live decision, preference, blocker or fact not written or reaffirmed for 30 days, so a
+reaffirm takes it out; an archive refuses an open commitment, a blocker and a superseded memory;
+`resolve` archives a blocker and moves a commitment only along the hosted state machine. Search
+matches words in the topic and content and keeps superseded memories, ranked below live ones. It
+does not model embeddings, ranking scores or provenance.
 
 [`seed.ts`](seed.ts) lists every record and, for each brief check, which ids must appear
 (`expectations('today')`, `expectations('topic:export')`) and which must not: every other record
