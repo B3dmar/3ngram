@@ -111,6 +111,10 @@ to another account. Keep existing sessions on their original credential.
 
 ## Stop nudge (default-off)
 
+**Deprecated.** The nudge did not meet its validation bar and will be removed
+with the session closer; leave `THREENGRAM_STOP_NUDGE` unset. See
+[Deprecation](../../docs/concepts/session-continuity.mdx#deprecation).
+
 `3ngram-hook stop` can also ask the server whether this turn is worth a debrief,
 and — only if the server says yes — continue the turn with the debrief prompt.
 It implements layer 4 of
@@ -480,8 +484,9 @@ known caveat where a blocking continuation can fail with an invalid message id.
 The hook's own cap (one injection per attempt, held server-side) is what would
 make it safe, and measuring that is exactly what the validation bar is for.
 
-Do **not** enable the flag on a Codex registration until the bar in
-[`session-continuity.mdx`](../../docs/concepts/session-continuity.mdx) holds.
+Do **not** enable the flag on a Codex registration: the bar in
+[`session-continuity.mdx`](../../docs/concepts/session-continuity.mdx) was not
+met, and the nudge is deprecated.
 
 ## Environment Variables
 

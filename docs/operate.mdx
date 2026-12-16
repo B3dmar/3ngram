@@ -176,9 +176,11 @@ path before declaring the incident closed.
 
 - Metrics counters are wired, but dashboards and alert policies are not
   complete.
-- The session closer ships on the worker but stays `SESSION_CLOSER_ENABLED=false`
-  until its commitment-recall validation bar is measured (see
-  [Session continuity](/concepts/session-continuity)); with it off closer jobs
+- The session closer is deprecated: its commitment-recall validation bar was
+  measured and not met, and it will be removed (see
+  [Session continuity](/concepts/session-continuity#deprecation)). It ships on
+  the worker with `SESSION_CLOSER_ENABLED=false` by default, and with the flag
+  on the worker logs a deprecation warning at boot. With it off closer jobs
   no-op and the sweep enqueues none, while the sweep itself, consolidation,
   surfacing and OAuth-client GC always run. Turning it on later hands the
   closer every session that closed while it was off and was never triaged,
