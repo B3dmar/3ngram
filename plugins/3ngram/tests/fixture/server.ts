@@ -122,7 +122,7 @@ function mcp(store: Store, res: ServerResponse, method: string, key: string, bod
 }
 
 async function route(
-  holder: { store: Store },
+  holder: { store: Store; now: Date },
   req: IncomingMessage,
   res: ServerResponse,
 ): Promise<void> {
@@ -134,7 +134,7 @@ async function route(
   if (url.pathname === '/_fixture/writes' && method === 'GET')
     return void send(res, 200, { writes: holder.store.writes })
   if (url.pathname === '/_fixture/reset' && method === 'POST') {
-    holder.store = createStore()
+    holder.store = createStore(holder.now)
     return void send(res, 200, { reset: true })
   }
   const apiKey = req.headers['x-api-key']
@@ -153,7 +153,7 @@ export type TestInstance = { url: string; store: () => Store; close: () => Promi
 
 /** Starts the test instance on the loopback interface. Port 0 picks a free one. */
 export async function startTestInstance(port = 0, now = new Date()): Promise<TestInstance> {
-  const holder = { store: createStore(now) }
+  const holder = { store: createStore(now), now }
   const server: Server = createServer((req, res) => {
     route(holder, req, res).catch((error: unknown) => {
       const status = error instanceof InputError || error instanceof SyntaxError ? 400 : 500

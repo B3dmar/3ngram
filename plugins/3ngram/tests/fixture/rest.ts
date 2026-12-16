@@ -26,6 +26,12 @@ function selectorFrom(q: URLSearchParams): Selector {
   throw new InputError('invalid selector')
 }
 
+function positiveInt(value: string): number {
+  const n = Number(value)
+  if (!Number.isInteger(n) || n < 1) throw new InputError('invalid sectionLimit')
+  return n
+}
+
 function getBriefing(store: Store, account: Account, q: URLSearchParams): RestReply {
   const sections = q.get('sections')?.split(',')
   const limit = q.get('sectionLimit')
@@ -36,7 +42,7 @@ function getBriefing(store: Store, account: Account, q: URLSearchParams): RestRe
       selector: selectorFrom(q),
       mode,
       ...(sections && { sections }),
-      ...(limit && { sectionLimit: Number(limit) }),
+      ...(limit && { sectionLimit: positiveInt(limit) }),
     }),
   }
 }
@@ -129,9 +135,9 @@ export function handleRest(
     return { status: 200, body: { proposals: [], count: 0, totals: { edge: 0 }, hasMore: false } }
   }
   if (method === 'POST' && path === 'search')
-    return { status: 200, body: search(account, body as object) }
+    return { status: 200, body: search(account, (body ?? {}) as object) }
   const sessionOp = /^agent-sessions\/(open|heartbeat|close)$/.exec(path)
   if (method === 'POST' && sessionOp)
-    return session(store, account, sessionOp[1] as string, body as SessionBody)
+    return session(store, account, sessionOp[1] as string, (body ?? {}) as SessionBody)
   return { status: 404, body: { error: 'not_found' } }
 }

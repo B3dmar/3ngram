@@ -31,7 +31,6 @@ export type SeedMemory = {
   recordedDaysAgo: number
   commitment?: { id: string; status: CommitmentStatus; dueInDays: number | null }
   supersededBy?: string
-  stale?: boolean
   expect?: Report[]
 }
 
@@ -110,7 +109,6 @@ const accountA: SeedMemory[] = [
   commitment('a', 7, 'Ship the gadget export', 'open', 1, { project: 'gadgets' }),
   memory('a', 8, 'decision', 'Use SQLite for the local cache', 'Chosen for zero setup.', {
     recordedDaysAgo: 120,
-    stale: true,
     expect: ['today'],
   }),
   memory('a', 9, 'note', 'Handoff: widgets feat/export', 'Branch feat/export. Next: add CSV.', {
@@ -137,6 +135,7 @@ const accountA: SeedMemory[] = [
   memory('a', 17, 'decision', 'Widgets use semantic versioning', 'Decided at the start.', {
     recordedDaysAgo: 5,
   }),
+  memory('a', 18, 'blocker', 'Waiting on the storage quota', 'The upload needs more quota.'),
 ]
 
 const accountB: SeedMemory[] = [
@@ -145,7 +144,6 @@ const accountB: SeedMemory[] = [
   memory('b', 3, 'decision', 'Widget export writes JSON', 'Account B chose JSON.'),
   memory('b', 4, 'decision', 'Keep the old cache', 'Account B, stale.', {
     recordedDaysAgo: 150,
-    stale: true,
   }),
 ]
 

@@ -25,7 +25,8 @@ export type Memory = {
   recordedAt: string
   validTo: string | null
   supersededBy: { id: string; edgeType: 'supersedes' | 'updates' } | null
-  stale: boolean
+  /** When it was last written or reaffirmed: the start of its staleness window. */
+  reviewedAt: string
   commitment?: { id: string; status: CommitmentStatus; dueAt: string | null; owner: string | null }
 }
 
@@ -79,7 +80,7 @@ function seedAccount(seed: SeedAccount, now: Date): Account {
       recordedAt,
       validTo: m.supersededBy ? daysFrom(now, -1) : null,
       supersededBy: m.supersededBy ? { id: m.supersededBy, edgeType: 'supersedes' } : null,
-      stale: m.stale === true,
+      reviewedAt: recordedAt,
       ...(m.commitment && {
         commitment: {
           id: m.commitment.id,
@@ -122,6 +123,21 @@ export function logWrite(
   store.writes.push({ account: account.id, tool, memoryIds, at: new Date().toISOString() })
 }
 
+const STALE_TYPES: readonly MemoryType[] = ['decision', 'preference', 'blocker', 'fact']
+const STALE_WINDOW_MS = 30 * 86_400_000
+
+/**
+ * A stale candidate as the hosted briefing derives one: a live decision,
+ * preference, blocker or fact not written or reaffirmed for 30 days.
+ */
+export function isStale(m: Memory, now: Date): boolean {
+  return (
+    isLive(m) &&
+    STALE_TYPES.includes(m.memoryType) &&
+    now.getTime() - Date.parse(m.reviewedAt) > STALE_WINDOW_MS
+  )
+}
+
 /** A live memory: active and not superseded. */
 export function isLive(m: Memory): boolean {
   return m.status === 'active' && m.supersededBy === null
@@ -151,7 +167,7 @@ export function addMemory(account: Account, input: NewMemory): Memory {
     recordedAt: new Date().toISOString(),
     validTo: null,
     supersededBy: null,
-    stale: false,
+    reviewedAt: new Date().toISOString(),
     ...(input.memoryType === 'commitment' && {
       commitment: { id: randomUUID(), status: 'open', dueAt: input.dueAt ?? null, owner: null },
     }),

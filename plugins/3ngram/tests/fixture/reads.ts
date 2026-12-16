@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { type Account, isLive, type Memory, type Store } from './store.ts'
+import { type Account, isLive, isStale, type Memory, type Store } from './store.ts'
 
 // The read side of the test instance: what describe_environment, briefing,
 // search and get_memories answer, in the shapes the hosted server's output
@@ -132,9 +132,9 @@ function sectionRows(rows: Memory[], name: Section, now: Date): object[] {
     overdue: () =>
       rows.filter((m) => open(m) && due(m) < now.getTime()).map((m) => commitmentItem(m, now)),
     blockers: () => rows.filter((m) => m.memoryType === 'blocker').map(memoryItem),
-    staleCandidates: () => rows.filter((m) => m.stale).map(memoryItem),
+    staleCandidates: () => rows.filter((m) => isStale(m, now)).map(memoryItem),
     recentDecisions: () =>
-      rows.filter((m) => m.memoryType === 'decision' && !m.stale).map(memoryItem),
+      rows.filter((m) => m.memoryType === 'decision' && !isStale(m, now)).map(memoryItem),
     preferences: () => rows.filter((m) => m.memoryType === 'preference').map(memoryItem),
   }
   return pick[name]()
@@ -149,7 +149,8 @@ export type BriefingInput = {
 
 export function briefing(store: Store, account: Account, input: BriefingInput): object {
   const mode = input.mode ?? 'brief'
-  const limit = input.sectionLimit ?? (mode === 'full' ? 25 : 5)
+  // The hosted defaults: DEFAULT_BRIEFING_TOP (3) in brief mode, 25 in full mode.
+  const limit = input.sectionLimit ?? (mode === 'full' ? 25 : 3)
   const wanted = input.sections ?? [...SECTIONS]
   if (wanted.some((s) => !SECTIONS.includes(s as Section))) throw new InputError('unknown section')
   const rows = live(account).filter((m) => inSelector(m, input.selector))

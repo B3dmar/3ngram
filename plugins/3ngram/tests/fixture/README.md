@@ -39,10 +39,21 @@ The keys open nothing but this process. Example `--mcp-config` for account A:
 
 Both accounts hold records for the project `widgets` (a repository whose origin is
 `.../widgets.git`); account A also holds some for `gadgets`. Due dates and record times are set
-relative to the moment the process starts (or is reset), so a run on any day sees the same
-picture. [`seed.ts`](seed.ts) lists every record and, for each brief check, which ids must appear
+relative to the moment the process starts, and a reset reseeds from that same moment, so a run on
+any day sees the same picture.
+
+The instance follows the hosted rules the procedures depend on: a brief-mode briefing cuts each
+section at 3 items (25 in full mode); a stale candidate is a live decision, preference, blocker or
+fact not written or reaffirmed for 30 days, so a reaffirm takes it out; an archive refuses an open
+commitment, a blocker and a superseded memory; `resolve` archives a blocker and moves a
+commitment only along the hosted state machine. Search matches words in the topic and content and
+keeps superseded memories, ranked below live ones. It does not model embeddings, ranking scores or
+provenance.
+
+[`seed.ts`](seed.ts) lists every record and, for each brief check, which ids must appear
 (`expectations('today')`, `expectations('topic:export')`) and which must not: every other record
-of either account, among them account B's, the other project's and the resolved ones.
+of either account, among them account B's, the other project's and the resolved ones. An overdue
+commitment counts as due within 7 days, so the `today` list includes it.
 
 ## Checks
 

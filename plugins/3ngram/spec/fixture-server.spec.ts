@@ -296,3 +296,94 @@ test('the expected and excluded lists cover every seeded record once', () => {
     assert.ok(excluded.includes(fixtureId('a', 5)), 'a resolved commitment is excluded')
   }
 })
+
+async function call(account: 'a' | 'b', name: string, args: object): Promise<Json> {
+  const res = await fetch(`${instance.url}/${account}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: ++rpcId,
+      method: 'tools/call',
+      params: { name, arguments: args },
+    }),
+  })
+  return ((await res.json()) as Json).result
+}
+
+test('refusals the hosted server makes are refused, and not logged', async () => {
+  await reset()
+  const archive = await tool('a', 'revise', {
+    kind: 'archive',
+    memoryIds: [fixtureId('a', 1), fixtureId('a', 18), fixtureId('a', 11), fixtureId('b', 3)],
+  })
+  assert.deepEqual(
+    archive.outcomes.map((o: Json) => o.reason),
+    ['open_commitment', 'blocker', 'superseded', 'not_found'],
+  )
+  assert.equal(
+    (await call('a', 'resolve', { memoryId: fixtureId('a', 5), status: 'resolved' })).isError,
+    true,
+  )
+  assert.equal(
+    (await call('a', 'remember', { memoryType: 'idea', topic: 't', content: 'c' })).isError,
+    true,
+  )
+  assert.equal(
+    (await call('a', 'resolve', { memoryId: 'not-a-uuid', status: 'resolved' })).isError,
+    true,
+  )
+  assert.deepEqual(await writes(), [])
+})
+
+test('resolving a blocker archives it; reopening a resolved commitment is allowed', async () => {
+  await reset()
+  const blocker = await checked(resolveToolOutputSchema, 'a', 'resolve', {
+    memoryId: fixtureId('a', 18),
+    status: 'resolved',
+  })
+  assert.deepEqual(blocker, { commitmentId: fixtureId('a', 18), status: 'archived' })
+  await checked(resolveToolOutputSchema, 'a', 'resolve', {
+    memoryId: fixtureId('a', 5),
+    status: 'open',
+  })
+  assert.deepEqual(
+    (await writes()).map((w) => w.memoryIds),
+    [[fixtureId('a', 18)], [fixtureId('a', 5)]],
+  )
+})
+
+test('staleness is derived, and a reaffirm takes a memory out of the stale candidates', async () => {
+  await reset()
+  const stale = async () =>
+    (
+      await tool('a', 'briefing', { selector: { kind: 'all' }, mode: 'full' })
+    ).staleCandidates.items.map((m: Json) => m.id)
+  assert.deepEqual(await stale(), [fixtureId('a', 8)])
+  await tool('a', 'revise', { kind: 'reaffirm', memoryIds: [fixtureId('a', 8)] })
+  assert.deepEqual(await stale(), [])
+  assert.deepEqual(
+    (await writes()).map((w) => w.memoryIds),
+    [[fixtureId('a', 8)]],
+  )
+})
+
+test('brief mode cuts each section at the hosted default of 3', async () => {
+  await reset()
+  const brief = await tool('a', 'briefing', { selector: { kind: 'project', project: 'widgets' } })
+  assert.equal(brief.commitments.items.length, 3)
+  assert.equal(brief.commitments.hasMore, true)
+  assert.ok(brief.commitments.count > 3)
+})
+
+test('a malformed request answers 400, and reset keeps the run clock', async () => {
+  const empty = await fetch(`${instance.url}/api/v1/search`, {
+    method: 'POST',
+    headers: { 'x-api-key': API_KEY_A },
+  })
+  assert.equal(empty.status, 400)
+  assert.equal((await rest('briefing?kind=all&sectionLimit=abc', API_KEY_A)).status, 400)
+  const before = instance.store().now
+  await reset()
+  assert.equal(instance.store().now, before)
+})
