@@ -482,8 +482,9 @@ Codex, where an empty reason is a hook *failure* rather than a no-op.
 **Registration here is deliberately not documented, and will not be.** The
 concept page's rollout was "one project, one harness, default-off", and Claude
 Code was that harness for the validation phase — so there is no
-`THREENGRAM_STOP_NUDGE` recipe on this page. The reason is specific rather than procedural: Codex has
-**no built-in continuation cap** (openai/codex#37937), so an ungated triage there
+`THREENGRAM_STOP_NUDGE` recipe on this page. The reason is specific rather
+than procedural: Codex has **no built-in continuation cap**
+(openai/codex#37937), so an ungated triage there
 is an infinite turn loop rather than an annoyance, and openai/codex#20783 is a
 known caveat where a blocking continuation can fail with an invalid message id.
 The hook's own cap (one injection per attempt, held server-side) is what would
