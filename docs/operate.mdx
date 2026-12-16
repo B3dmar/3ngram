@@ -180,7 +180,10 @@ path before declaring the incident closed.
   until its commitment-recall validation bar is measured (see
   [Session continuity](/concepts/session-continuity)); with it off closer jobs
   no-op and the sweep enqueues none, while the sweep itself, consolidation,
-  surfacing and OAuth-client GC always run.
+  surfacing and OAuth-client GC always run. Turning it on later hands the
+  closer every session that closed while it was off and was never triaged,
+  without its excerpt, which the sweep has already cleared; the budget cap
+  bounds that spend.
 - The forgetting pass ships on the worker but stays `FORGETTING_PASS_ENABLED=false`
   until its eval sets the thresholds and proposals can be reviewed through
   `review_proposals`; with it off the scheduler is removed and its jobs no-op.
