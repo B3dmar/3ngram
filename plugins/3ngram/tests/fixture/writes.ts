@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 
-import { COMMITMENT_TRANSITIONS } from '@3ngram/schema'
+import { COMMITMENT_TRANSITIONS, parseDoneWhen } from '@3ngram/schema'
 import { InputError } from './reads.ts'
 import type { CommitmentStatus, MemoryType } from './seed.ts'
 import { type Account, addMemory, isLive, logWrite, type Memory, type Store } from './store.ts'
@@ -11,13 +11,14 @@ import { type Account, addMemory, isLive, logWrite, type Memory, type Store } fr
 // Arguments arrive already parsed by the hosted input schemas (server.ts);
 // what is checked here are the rules the hosted write path applies after that.
 
-type Filing = { scope?: string; project?: string; tags?: string[] }
+type Filing = { scope?: string; project?: string; tags?: string[]; sessionRunId?: string }
 
 export type RememberInput = Filing & {
   memoryType: MemoryType
   topic: string
   content: string
   dueAt?: string | null
+  doneWhen?: string | null
 }
 
 export type ReviseInput = Filing & {
@@ -28,16 +29,69 @@ export type ReviseInput = Filing & {
   topic?: string
   content?: string
   dueAt?: string | null
+  doneWhen?: string | null
   edgeIntent?: 'supersedes' | 'updates'
 }
 
-export type ResolveInput = { memoryId: string; status: CommitmentStatus; reason?: string }
+export type ResolveInput = {
+  memoryId: string
+  status: CommitmentStatus
+  reason?: string
+  sessionRunId?: string
+}
 
 function header(m: Memory): object {
   return { id: m.id, memoryType: m.memoryType, topic: m.topic, scope: m.scope, project: m.project }
 }
 
+/**
+ * The hosted duplicate guard (insertMemoryWithEvent in packages/db): content
+ * already held, byte for byte, by another unclosed memory of the account
+ * (validTo null, archived ones included) is refused before anything is
+ * written. A revision may repeat its own predecessor's content, which the
+ * same transaction closes first.
+ */
+function refuseDuplicate(account: Account, content: string, predecessor?: Memory): void {
+  for (const m of account.memories.values()) {
+    if (m !== predecessor && m.validTo === null && m.content === content) {
+      throw new InputError('duplicate_memory: the same content is already live in this account')
+    }
+  }
+}
+
+/**
+ * The hosted checks on ids a write names (assertSessionRunOwnedIn and
+ * assertDoneWhenTarget in packages/db): a sessionRunId must be a session row
+ * of this account, open or closed; a memory-id doneWhen must name a
+ * commitment or blocker of this account, superseded and archived ones
+ * included. Each runs before anything is written.
+ */
+function refuseForeignIds(
+  store: Store,
+  account: Account,
+  input: { sessionRunId?: string; doneWhen?: string | null },
+): void {
+  const run = input.sessionRunId
+  if (
+    run !== undefined &&
+    !store.sessions.some((s) => s.account === account.id && s.runId === run)
+  ) {
+    throw new InputError('unknown sessionRunId for this account')
+  }
+  if (input.doneWhen == null) return
+  const reference = parseDoneWhen(input.doneWhen)
+  const target = reference?.kind === 'memory' ? account.memories.get(reference.memoryId) : undefined
+  const named = target?.memoryType === 'commitment' || target?.memoryType === 'blocker'
+  if (reference === null || (reference.kind === 'memory' && !named)) {
+    throw new InputError(
+      'doneWhen must be the memory id of a commitment or blocker in this account',
+    )
+  }
+}
+
 export function remember(store: Store, account: Account, input: RememberInput): object {
+  refuseForeignIds(store, account, input)
+  refuseDuplicate(account, input.content)
   const m = addMemory(account, {
     memoryType: input.memoryType,
     topic: input.topic,
@@ -76,6 +130,8 @@ function carryCommitment(old: Memory, next: Memory, input: ReviseInput): void {
 
 function supersede(store: Store, account: Account, input: ReviseInput, old: Memory): object {
   if (!isLive(old)) throw new InputError('predecessor is not live')
+  refuseForeignIds(store, account, input)
+  refuseDuplicate(account, input.content ?? old.content, old)
   const next = addMemory(account, {
     memoryType: input.memoryType ?? old.memoryType,
     topic: input.topic ?? old.topic,
@@ -130,6 +186,9 @@ function dispose(store: Store, account: Account, input: ReviseInput): object {
 }
 
 export function revise(store: Store, account: Account, input: ReviseInput): object {
+  if (input.kind === 'archive' || input.kind === 'reaffirm' || input.kind === 'move') {
+    refuseForeignIds(store, account, input)
+  }
   if (input.kind === 'archive' || input.kind === 'reaffirm') return dispose(store, account, input)
   const old = account.memories.get(input.predecessorId ?? '')
   if (!old) throw new InputError('predecessor not found')
@@ -154,6 +213,7 @@ export function revise(store: Store, account: Account, input: ReviseInput): obje
  * whatever status is passed, and the result reports `archived`.
  */
 export function resolve(store: Store, account: Account, input: ResolveInput): object {
+  refuseForeignIds(store, account, input)
   const m = account.memories.get(input.memoryId)
   if (m?.memoryType === 'blocker') {
     // The hosted resolve refuses a reason for a blocker before writing.

@@ -449,3 +449,64 @@ test('superseding a commitment carries its row, as the hosted revise does', asyn
   assert.equal(memories().get(demoted.memory.id).commitment, undefined)
   assert.equal((await writes()).length, 2)
 })
+
+test('content already live in the account is refused, except a revision repeating its own', async () => {
+  await reset()
+  const memories = () => accountByKey(instance.store(), 'a')?.memories as Map<string, Json>
+  const handoff = memories().get(fixtureId('a', 9))
+  const again = await call('a', 'remember', {
+    memoryType: 'note',
+    topic: 'Another topic',
+    content: handoff.content,
+  })
+  assert.equal(again.isError, true)
+  assert.deepEqual(await writes(), [])
+  await tool('a', 'revise', {
+    predecessorId: fixtureId('a', 9),
+    memoryType: 'note',
+    topic: handoff.topic,
+    content: handoff.content,
+  })
+  assert.equal((await writes()).length, 1, 'a revision may repeat its predecessor')
+  const other = await call('b', 'remember', {
+    memoryType: 'note',
+    topic: 't',
+    content: handoff.content,
+  })
+  assert.notEqual(other.isError, true, 'the guard is per account')
+})
+
+test('a write naming another account session run or a non-commitment doneWhen is refused', async () => {
+  await reset()
+  const open = await rest('agent-sessions/open', API_KEY_A, {
+    method: 'POST',
+    body: JSON.stringify({ agent: 'claude-code', sessionId: 'fixture-session' }),
+  })
+  const ownRun = open.body.sessionRunId as string
+  const note = { memoryType: 'note', topic: 'Session note', content: 'Written in a session.' }
+  const foreign = await call('a', 'remember', { ...note, sessionRunId: fixtureId('b', 1) })
+  assert.equal(foreign.isError, true, 'a run id that is not a session of this account')
+  const decision = await call('a', 'remember', {
+    memoryType: 'commitment',
+    topic: 'Close the export loop',
+    content: 'Done when the decision is.',
+    doneWhen: fixtureId('a', 8),
+  })
+  assert.equal(decision.isError, true, 'doneWhen names a decision')
+  const otherAccount = await call('a', 'remember', {
+    memoryType: 'commitment',
+    topic: 'Close the export loop',
+    content: 'Done when account B is.',
+    doneWhen: fixtureId('b', 1),
+  })
+  assert.equal(otherAccount.isError, true, 'doneWhen names another account')
+  assert.deepEqual(await writes(), [])
+  await tool('a', 'remember', { ...note, sessionRunId: ownRun })
+  await tool('a', 'remember', {
+    memoryType: 'commitment',
+    topic: 'Close the export loop',
+    content: 'Done when the export ships.',
+    doneWhen: fixtureId('a', 1),
+  })
+  assert.equal((await writes()).length, 2)
+})
