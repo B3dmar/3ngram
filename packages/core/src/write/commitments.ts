@@ -231,6 +231,9 @@ export async function resolveByMemoryId(
  * {@link CommitmentNotFoundError}. Same FSM-checked, compare-and-set transition
  * body; a commitment already resolved is a same-state no-op success.
  *
+ * `resolutionReason`, when given, is recorded as a user's `resolve` reason is:
+ * an accepted evidence proposal records its evidence (issue #662).
+ *
  * @throws {@link CommitmentNotFoundError} no commitment rides the memory.
  * @throws {@link InvalidCommitmentTransitionError} e.g. the commitment expired.
  */
@@ -239,6 +242,7 @@ export async function resolveCommitmentByMemoryId(
   memoryId: string,
   actorKind: ActorKind,
   sourceProposal?: ProposalProvenancePayload,
+  resolutionReason?: string,
 ): Promise<{ id: string; status: CommitmentStatus }> {
   const current = await getCommitmentByMemoryId(userId, memoryId)
   if (!current) throw new CommitmentNotFoundError(memoryId, 'memory')
@@ -248,7 +252,7 @@ export async function resolveCommitmentByMemoryId(
     'resolved',
     actorKind,
     undefined,
-    undefined,
+    resolutionReason,
     sourceProposal,
   )
 }

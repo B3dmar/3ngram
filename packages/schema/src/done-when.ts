@@ -114,3 +114,30 @@ export const RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE = {
   string,
   Record<ResolutionProposalSource, 'required' | 'forbidden' | 'allowed'>
 >
+
+const REFERENCE_LABEL = {
+  github_pull: 'PR',
+  github_issue: 'Issue',
+  memory: 'Memory',
+} as const satisfies Record<DoneWhenReference['kind'], string>
+
+/**
+ * The resolution reason an accepted evidence proposal records on its
+ * commitment: what was checked, the state observed and the UTC day it was
+ * observed, for example `PR B3dmar/3ngram#660 merged 2026-12-16`. Null when
+ * the stored reference no longer parses (account erasure clears it), so the
+ * accept then records no reason rather than an invented one. At most about 180
+ * characters, inside the resolution reason bound.
+ */
+export function evidenceResolutionReason(
+  reference: string | null,
+  state: EvidenceDoneState,
+  observedAt: Date,
+): string | null {
+  const parsed = reference === null ? null : parseDoneWhen(reference)
+  if (parsed === null) return null
+  const subject =
+    parsed.kind === 'memory' ? parsed.memoryId : `${parsed.owner}/${parsed.repo}#${parsed.number}`
+  const day = observedAt.toISOString().slice(0, 10)
+  return `${REFERENCE_LABEL[parsed.kind]} ${subject} ${state} ${day}`
+}

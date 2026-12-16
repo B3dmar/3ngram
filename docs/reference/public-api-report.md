@@ -790,11 +790,11 @@ its row here even when its name and kind are unchanged.
 | `ProposalWrite` | interface | `303e63b2723b` |
 | `ProposalsQuery` | interface | `60bf10951af6` |
 | `RATE_LIMIT_TABLE` | const | `e2baee33b68d` |
-| `RESOLUTION_PROPOSAL_COLUMNS` | const | `39de7598cf54` |
+| `RESOLUTION_PROPOSAL_COLUMNS` | const | `6e387b4adb5a` |
 | `RETENTION_PROPOSAL_COLUMNS` | const | `dd2e6cb40d46` |
 | `ReaffirmOutcome` | type | `3f19d3b45ae0` |
 | `ReaffirmWrite` | type | `932c546d55f0` |
-| `ResolutionProposalRow` | interface | `1290792f8467` |
+| `ResolutionProposalRow` | interface | `895787529346` |
 | `ResolutionProposalWrite` | interface | `4770cf8725bb` |
 | `ResolvedApiKey` | interface | `8af9600d6f10` |
 | `ResolvedOauthToken` | interface | `476671b8cf0e` |
@@ -998,7 +998,7 @@ its row here even when its name and kind are unchanged.
 | `replaceWriteScopePolicyDefault` | function | `c8b6f656773c` |
 | `reserveBudget` | function | `c74c7491a05c` |
 | `resetPasswordAtomic` | function | `49bed7f16d4b` |
-| `resolutionProposals` | const | `3b2892d9d0df` |
+| `resolutionProposals` | const | `7558ae41815b` |
 | `resolveApiKey` | function | `d219083527a2` |
 | `resolveOauthToken` | function | `a806d3b97eb9` |
 | `resolveSession` | function | `9c6c2aec9b4c` |
@@ -1379,6 +1379,7 @@ its row here even when its name and kind are unchanged.
 | `ResendVerificationInput` | type | `3cb71b81740c` |
 | `ResetPasswordInput` | type | `a7be98dd7ae9` |
 | `ResolutionProposalRecordOutput` | type | `431358b3e11a` |
+| `ResolutionProposalRecordV2Output` | type | `5ce886c87d22` |
 | `ResolutionProposalSource` | type | `05eb8105c1a2` |
 | `ResolveOutcomeStatus` | type | `e8fc806e3a78` |
 | `ResolveToolInput` | type | `6da007a0eead` |
@@ -1396,6 +1397,7 @@ its row here even when its name and kind are unchanged.
 | `ReviewProposalsOutputV2` | type | `99fbce14eee0` |
 | `ReviewProposalsOutputV3` | type | `cfaadd706087` |
 | `ReviewProposalsOutputV4` | type | `a11a6025d062` |
+| `ReviewProposalsOutputV5` | type | `7c701f99c739` |
 | `ReviseDispositionKind` | type | `94d9ffd08b65` |
 | `ReviseDispositionOutcome` | type | `4191aeeac157` |
 | `ReviseDispositionOutcomeKind` | type | `ac0a6e1f1c44` |
@@ -1514,6 +1516,7 @@ its row here even when its name and kind are unchanged.
 | `clientIdMetadataDocumentSchema` | const | `f0799df3b49b` |
 | `clientIdMetadataUrlSchema` | const | `79e646e23b7f` |
 | `clientRegistrationInputSchema` | const | `ad6b01b9e266` |
+| `closerResolutionProposalRecordSchema` | const | `2a8d1d7e2ba0` |
 | `closerVerdictSchema` | const | `8bbdc50e3a74` |
 | `commitmentOwnerSchema` | const | `a9060fce415f` |
 | `commitmentStatusSchema` | const | `da1d2abddb4a` |
@@ -1550,6 +1553,8 @@ its row here even when its name and kind are unchanged.
 | `environmentFacetsSchema` | const | `90117e9b57d1` |
 | `eventKindSchema` | const | `fe5265ef1711` |
 | `evidenceDoneStateSchema` | const | `46c07917d5e0` |
+| `evidenceResolutionProposalRecordSchema` | const | `b3ca2f6ff316` |
+| `evidenceResolutionReason` | function | `43926db88618` |
 | `exceedsRecordedBoundPrecision` | function | `b6ca070a8ac1` |
 | `factProposalRecordSchema` | const | `78ec1dbc2134` |
 | `factSchema` | const | `8222b4b77888` |
@@ -1650,6 +1655,7 @@ its row here even when its name and kind are unchanged.
 | `resendVerificationInputSchema` | const | `258740cf44b0` |
 | `resetPasswordInputSchema` | const | `33f21153f1c1` |
 | `resolutionProposalRecordSchema` | const | `4b0cc3664f2d` |
+| `resolutionProposalRecordV2Schema` | const | `5a5886390634` |
 | `resolutionProposalSourceSchema` | const | `c7a54ad7a3a1` |
 | `resolutionReasonSchema` | const | `88e35aabe373` |
 | `resolveOutcomeStatusSchema` | const | `ea02c06327dd` |
@@ -1669,6 +1675,7 @@ its row here even when its name and kind are unchanged.
 | `reviewProposalsOutputV2Schema` | const | `c44e9b2087ea` |
 | `reviewProposalsOutputV3Schema` | const | `a196245ef29e` |
 | `reviewProposalsOutputV4Schema` | const | `4c5f9e2af870` |
+| `reviewProposalsOutputV5Schema` | const | `0c175782d3a5` |
 | `reviewProposalsRegisterOutputShape` | const | `757ba51be480` |
 | `reviewProposalsRegisterOutputShapeV2` | const | `a43afb37177a` |
 | `reviewProposalsRegisterShape` | const | `c147835e9d4d` |

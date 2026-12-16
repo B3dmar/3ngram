@@ -269,7 +269,12 @@ test('the deterministic per-task totals match the committed fixtures (both cost 
       // (doneWhen beside commitmentStatus). Inputs and descriptions unchanged
       // (no embeddings regen); CLI and REST request surfaces unchanged.
       // MEASURED on pre-staging 0346c52 plus this change, not summed.
-      mcp: [42876, 344824, 85424],
+      // MCP +2758/+22064/+5378 (issue #662, review_proposals V5): the
+      // resolution record becomes a union on `source` (closer | evidence) in
+      // the list and both resolution decisions. Input and description
+      // unchanged (no embeddings regen); CLI and REST unchanged. MEASURED on
+      // pre-staging 17a87f2 plus this change, not summed.
+      mcp: [45634, 366888, 90802],
       cli: [333, 1236, 1236],
       rest: [5566, 6583, 6583],
     },

@@ -15,6 +15,7 @@
 // (a copy of the commitment's user-declared `doneWhen`, issue #662) is the
 // table's one text column; it is returned to the tenant's reviewer and never
 // logged.
+import type { EvidenceDoneState, ResolutionProposalSource } from '@3ngram/schema'
 import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
 import { ProposalNotFoundError } from './proposals-read.js'
@@ -29,11 +30,11 @@ import { commitments, resolutionProposals } from './schema/memory.js'
 export interface ResolutionProposalRow {
   id: string
   memoryId: string
-  source: string
+  source: ResolutionProposalSource
   sessionRunId: string | null
   probability: number | null
   evidenceReference: string | null
-  evidenceState: string | null
+  evidenceState: EvidenceDoneState | null
   evidenceObservedAt: Date | null
   status: string
   decidedAt: Date | null

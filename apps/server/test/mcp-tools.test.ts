@@ -26,6 +26,7 @@ import {
   rememberToolOutputV2Schema,
   resolveToolOutputSchema,
   reviewProposalsOutputV4Schema,
+  reviewProposalsOutputV5Schema,
   reviseToolOutputSchema,
   reviseToolOutputV2Schema,
   searchQueryV3Schema,
@@ -2459,7 +2460,7 @@ describe('configure_scope tool', () => {
     )
 
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('list')
     if (parsed.action === 'list') {
       expect(parsed.factProposals?.[0]?.subject).toBe('lift.back_squat')
@@ -2483,7 +2484,7 @@ describe('configure_scope tool', () => {
     )
 
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     // A DISTINCT literal: a client matching on `rejected` keeps getting the
     // edge payload it was written against.
     expect(parsed.action).toBe('rejected_fact')
@@ -2507,7 +2508,7 @@ describe('configure_scope tool', () => {
     )
 
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('applied_fact')
     if (parsed.action === 'applied_fact') {
       // The reviewer learns what was written without a second call.
@@ -2745,7 +2746,7 @@ describe('review_proposals tool', () => {
       ctx({ scopes: ['memory:read'] }),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('list')
     if (parsed.action === 'list') {
       expect(parsed.count).toBe(1)
@@ -2787,7 +2788,7 @@ describe('review_proposals tool', () => {
         totals: { edge: 140, fact: 120, resolution: 3, retention: 7 },
       })
       const result = await call('review_proposals', { action: 'list', limit: 2 }, readCtx())
-      const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+      const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
       if (parsed.action !== 'list') throw new Error('expected list')
       // `count` keeps its shipped meaning: EDGE rows on this page, not a total.
       expect(parsed.count).toBe(1)
@@ -2872,7 +2873,7 @@ describe('review_proposals tool', () => {
       ctx(),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('rejected')
     if (parsed.action === 'rejected') expect(parsed.proposal.status).toBe('rejected')
     expect(rejectProposalAnyKind).toHaveBeenCalledWith(UID, PROPOSAL_ID)
@@ -2889,7 +2890,7 @@ describe('review_proposals tool', () => {
       ctx(),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('applied')
     if (parsed.action === 'applied') expect(parsed.proposal.status).toBe('applied')
     // The MCP transport stamps its actor class on the apply.
@@ -3453,6 +3454,108 @@ describe('retrieval-scope policy wiring', () => {
   })
 })
 
+describe('review_proposals: resolution records of both sources (issue #662)', () => {
+  const CLOSER_ID = '019fecaa-0000-7000-8000-0000000000c1'
+  const EVIDENCE_ID = '019fecaa-0000-7000-8000-0000000000c2'
+  const decided = (status: string) =>
+    status === 'proposed' ? null : new Date('2026-12-16T10:00:00.000Z')
+  // Core rows carry every column; the source decides which ones reach the output.
+  const closerRow = (status = 'proposed') => ({
+    id: CLOSER_ID,
+    memoryId: MEMO_ID,
+    source: 'closer',
+    sessionRunId: '019fecaa-0000-7000-8000-0000000000d1',
+    probability: 0.6,
+    evidenceReference: null,
+    evidenceState: null,
+    evidenceObservedAt: null,
+    status,
+    decidedAt: decided(status),
+    createdAt: new Date('2026-12-16T00:00:00.000Z'),
+  })
+  const evidenceRow = (status = 'proposed') => ({
+    id: EVIDENCE_ID,
+    memoryId: MEMO_ID,
+    source: 'evidence',
+    sessionRunId: null,
+    probability: null,
+    evidenceReference: 'https://github.com/B3dmar/3ngram/pull/660',
+    evidenceState: 'merged',
+    evidenceObservedAt: new Date('2026-12-16T09:30:00.000Z'),
+    status,
+    decidedAt: decided(status),
+    createdAt: new Date('2026-12-16T09:31:00.000Z'),
+  })
+
+  it("list: each source carries its own fields and none of the other's", async () => {
+    listProposalsPage.mockResolvedValue(proposalsPage([], [], {}, [closerRow(), evidenceRow()]))
+    const result = await call(
+      'review_proposals',
+      { action: 'list' },
+      ctx({ scopes: ['memory:read'] }),
+    )
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
+    if (parsed.action !== 'list') throw new Error('expected list')
+    const [closer, evidence] = parsed.resolutionProposals ?? []
+    expect(closer).toEqual({
+      id: CLOSER_ID,
+      memoryId: MEMO_ID,
+      source: 'closer',
+      sessionRunId: '019fecaa-0000-7000-8000-0000000000d1',
+      probability: 0.6,
+      status: 'proposed',
+      decidedAt: null,
+      createdAt: '2026-12-16T00:00:00.000Z',
+    })
+    expect(evidence).toEqual({
+      id: EVIDENCE_ID,
+      memoryId: MEMO_ID,
+      source: 'evidence',
+      evidenceReference: 'https://github.com/B3dmar/3ngram/pull/660',
+      evidenceState: 'merged',
+      evidenceObservedAt: '2026-12-16T09:30:00.000Z',
+      status: 'proposed',
+      decidedAt: null,
+      createdAt: '2026-12-16T09:31:00.000Z',
+    })
+    expect(parsed.counts.resolution).toBe(2)
+    // The shipped V4 output cannot carry either record now.
+    expect(reviewProposalsOutputV4Schema.safeParse(result.structuredContent).success).toBe(false)
+  })
+
+  it('accept and reject return the resolution decisions with the evidence record', async () => {
+    const commitmentId = '019fecaa-0000-7000-8000-0000000000e9'
+    acceptProposalAnyKind.mockResolvedValue({
+      kind: 'resolution_applied',
+      proposal: evidenceRow('applied'),
+      commitmentId,
+      commitmentStatus: 'resolved',
+    })
+    const accepted = reviewProposalsOutputV5Schema.parse(
+      (await call('review_proposals', { action: 'accept', proposalId: EVIDENCE_ID }, ctx()))
+        .structuredContent,
+    )
+    expect(accepted).toMatchObject({
+      action: 'applied_resolution',
+      proposal: { source: 'evidence', status: 'applied', evidenceState: 'merged' },
+      commitmentId,
+      commitmentStatus: 'resolved',
+    })
+    rejectProposalAnyKind.mockResolvedValue({
+      kind: 'resolution',
+      proposal: evidenceRow('rejected'),
+    })
+    const rejected = reviewProposalsOutputV5Schema.parse(
+      (await call('review_proposals', { action: 'reject', proposalId: EVIDENCE_ID }, ctx()))
+        .structuredContent,
+    )
+    expect(rejected).toMatchObject({
+      action: 'rejected_resolution',
+      proposal: { source: 'evidence', status: 'rejected' },
+    })
+  })
+})
+
 describe('review_proposals: the retention kind (forgetting pass)', () => {
   const RETENTION_ID = '019fecaa-0000-7000-8000-0000000000e1'
   const retentionRecord = (status = 'proposed') => ({
@@ -3475,7 +3578,7 @@ describe('review_proposals: the retention kind (forgetting pass)', () => {
       { action: 'list' },
       ctx({ scopes: ['memory:read'] }),
     )
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     if (parsed.action !== 'list') throw new Error('expected list')
     expect(parsed.retentionProposals?.map((p) => [p.id, p.action, p.probability])).toEqual([
       [RETENTION_ID, 'supersede', 0.92],
@@ -3490,7 +3593,7 @@ describe('review_proposals: the retention kind (forgetting pass)', () => {
       kind: 'retention_applied',
       proposal: retentionRecord('applied'),
     })
-    const accepted = reviewProposalsOutputV4Schema.parse(
+    const accepted = reviewProposalsOutputV5Schema.parse(
       (await call('review_proposals', { action: 'accept', proposalId: RETENTION_ID }, ctx()))
         .structuredContent,
     )
@@ -3499,7 +3602,7 @@ describe('review_proposals: the retention kind (forgetting pass)', () => {
       kind: 'retention',
       proposal: retentionRecord('rejected'),
     })
-    const rejected = reviewProposalsOutputV4Schema.parse(
+    const rejected = reviewProposalsOutputV5Schema.parse(
       (await call('review_proposals', { action: 'reject', proposalId: RETENTION_ID }, ctx()))
         .structuredContent,
     )

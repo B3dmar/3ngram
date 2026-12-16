@@ -55,7 +55,7 @@ import {
   describeEnvironmentOutputV5Schema,
   type ReviewProposalsInput,
   reviewProposalsInputSchema,
-  reviewProposalsOutputV4Schema,
+  reviewProposalsOutputV5Schema,
 } from '@3ngram/schema'
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import { decodeProposalsCursor, encodeProposalsCursor, proposalsFingerprint } from '../cursor.js'
@@ -260,7 +260,7 @@ async function runReviewProposals(
     })
     const { proposals, factProposals, resolutionProposals, retentionProposals } = page
     return ok(
-      parseOutput('review_proposals', reviewProposalsOutputV4Schema, {
+      parseOutput('review_proposals', reviewProposalsOutputV5Schema, {
         action: 'list',
         proposals: proposals.map(toProposalOutput),
         // `count` stays the EDGE count ON THIS PAGE: it is the shipped field,
@@ -304,7 +304,7 @@ async function runReviewProposals(
       ? await acceptProposalAnyKind(ctx.userId, input.proposalId, 'user_mcp')
       : await rejectProposalAnyKind(ctx.userId, input.proposalId)
   return ok(
-    parseOutput('review_proposals', reviewProposalsOutputV4Schema, toDecisionOutput(decided)),
+    parseOutput('review_proposals', reviewProposalsOutputV5Schema, toDecisionOutput(decided)),
   )
 }
 
@@ -323,16 +323,36 @@ function toRetentionProposalOutput(p: RetentionProposalRecord) {
   }
 }
 
-/** Shape a core resolution-proposal record for the structured output (Dates -> ISO). */
+/**
+ * Shape a core resolution-proposal record for the structured output (Dates ->
+ * ISO), by source (issue #662): a closer record carries its run and
+ * probability, an evidence record the reference checked and the state observed.
+ * The columns the other source forbids are never emitted.
+ */
 function toResolutionProposalOutput(p: ResolutionProposalRecord) {
-  return {
-    id: p.id,
-    memoryId: p.memoryId,
-    sessionRunId: p.sessionRunId,
-    probability: p.probability,
+  const lifecycle = {
     status: p.status,
     decidedAt: p.decidedAt === null ? null : p.decidedAt.toISOString(),
     createdAt: p.createdAt.toISOString(),
+  }
+  if (p.source === 'evidence') {
+    return {
+      id: p.id,
+      memoryId: p.memoryId,
+      source: p.source,
+      evidenceReference: p.evidenceReference,
+      evidenceState: p.evidenceState,
+      evidenceObservedAt: p.evidenceObservedAt?.toISOString() ?? null,
+      ...lifecycle,
+    }
+  }
+  return {
+    id: p.id,
+    memoryId: p.memoryId,
+    source: p.source,
+    sessionRunId: p.sessionRunId,
+    probability: p.probability,
+    ...lifecycle,
   }
 }
 
@@ -491,7 +511,7 @@ export function createAdminTools(toolNames: () => readonly string[]): ToolDefini
       description:
         'List proposals awaiting review (optionally by status), reject one, or accept one. Four kinds are reviewed the same way: consolidation proposals, where accepting materializes the proposed edge and a supersedes/updates edge also closes the predecessor; extracted-fact proposals, where accepting writes the structured fact so `get_facts` can read it; resolution proposals; and retention proposals from the forgetting pass. Accept and reject take the proposal id either way. Reject and accept require the write scope.',
       inputSchema: reviewProposalsInputSchema,
-      outputSchema: reviewProposalsOutputV4Schema,
+      outputSchema: reviewProposalsOutputV5Schema,
       // Per-action (list is a read; reject/accept are writes), so the hints
       // describe the write path. destructiveHint: false: accepting materializes
       // an edge, and a supersedes/updates edge CLOSES the predecessor's validity
