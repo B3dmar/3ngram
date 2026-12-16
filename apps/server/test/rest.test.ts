@@ -368,7 +368,10 @@ const fakeGateway = {
 beforeAll(async () => {
   // A gateway is configured for the contract suite (search needs one); individual
   // tests that assert the no-gateway 503 spin up their own app.
-  server = buildApp(fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway']).listen(0)
+  server = buildApp(fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway']).listen(
+    0,
+    '127.0.0.1',
+  )
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -758,7 +761,7 @@ describe('POST /api/v1/search', () => {
   })
 
   it('503s when no embedding gateway is configured', async () => {
-    const noGwApp = buildApp(undefined).listen(0)
+    const noGwApp = buildApp(undefined).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => noGwApp.once('listening', resolve))
     const addr = noGwApp.address()
     if (addr === null || typeof addr === 'string') throw new Error('expected a TCP address')
@@ -3878,7 +3881,7 @@ describe('GET /api/v1/budget', () => {
     const budgetServer = buildApp(
       fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway'],
       wiredBudget,
-    ).listen(0)
+    ).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => budgetServer.once('listening', resolve))
     const address = budgetServer.address()
     if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -3975,7 +3978,7 @@ describe('access gate enforcement (#429)', () => {
       fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway'],
       gatedBudget,
       denyingAccess,
-    ).listen(0)
+    ).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => gatedServer.once('listening', resolve))
     const address = gatedServer.address()
     if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
