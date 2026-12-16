@@ -22,7 +22,7 @@ import type { BudgetEnforcement, CloserEnqueueRequest } from '@3ngram/core'
 import type { Gateway } from '@3ngram/llm'
 import { type Job, Queue, Worker } from 'bullmq'
 import type { Redis } from 'ioredis'
-import { buildCloserDeps } from './closer-deps.js'
+import { buildCloserDeps, warnCloserDeprecated } from './closer-deps.js'
 import { CONSOLIDATION_JOB, runConsolidation } from './jobs/consolidation.js'
 import { FORGETTING_PASS_JOB, runForgettingPassJob } from './jobs/forgetting-pass.js'
 import { GC_CLIENTS_JOB, runGcClients } from './jobs/gc-clients.js'
@@ -285,6 +285,7 @@ export async function startQueues(connection: Redis): Promise<WorkerHandles> {
   // drift apart again.
   const { gateway, budget } = buildCloserDeps()
   const closer = loadSessionCloserConfig()
+  if (closer.enabled) warnCloserDeprecated()
   const forgetting = loadForgettingPassConfig()
   const flags = { closer: closer.enabled, forgetting: forgetting.enabled }
   const worker = new Worker(QUEUE_NAME, (job) => process(job, queue, gateway, budget, flags), {

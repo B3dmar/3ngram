@@ -8,6 +8,19 @@ import { loadBudgetConfig, loadJevGatewayConfig, loadLlmGatewayConfig, log } fro
 import { type BudgetEnforcement, SELFHOST_LIMITS } from '@3ngram/core'
 import { composeGateway, createJevGateway, createOpenAIGateway, type Gateway } from '@3ngram/llm'
 
+/** What the boot warning says while SESSION_CLOSER_ENABLED is on. */
+export const CLOSER_DEPRECATED_MESSAGE =
+  'worker: the session closer is deprecated and will be removed in a later release (SESSION_CLOSER_ENABLED)'
+
+/**
+ * Log, once per worker boot, that the closer is deprecated: its validation bar
+ * was measured and not met (docs/concepts/session-continuity.mdx, "Deprecation").
+ * Called by both worker modes, only while the flag is on.
+ */
+export function warnCloserDeprecated(): void {
+  log().warn({ flag: 'SESSION_CLOSER_ENABLED' }, CLOSER_DEPRECATED_MESSAGE)
+}
+
 export interface CloserDeps {
   gateway: Gateway | undefined
   budget: BudgetEnforcement

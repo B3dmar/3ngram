@@ -52,8 +52,9 @@ async function runSessionSweepOnce(job: OnceJob): Promise<unknown> {
     return { sweep: await runSessionSweep(), skipped: 'closer-disabled' }
   }
   const { createCloserCollector } = await import('./once-closer.js')
-  const { buildCloserDeps } = await import('./closer-deps.js')
+  const { buildCloserDeps, warnCloserDeprecated } = await import('./closer-deps.js')
   const { runSessionCloser } = await import('./jobs/session-closer.js')
+  warnCloserDeprecated()
   const { gateway, budget } = buildCloserDeps()
   const collector = createCloserCollector()
   const sweep = await runSessionSweep(collector.enqueue)

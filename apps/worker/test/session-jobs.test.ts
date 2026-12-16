@@ -62,6 +62,7 @@ async function bootQueues(closerEnabled: boolean, forgettingEnabled = false) {
   }[] = []
   const upsert = vi.fn(async () => ({}))
   const removeScheduler = vi.fn(async () => true)
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
 
   vi.doMock('bullmq', () => ({
     Queue: class {
@@ -89,7 +90,7 @@ async function bootQueues(closerEnabled: boolean, forgettingEnabled = false) {
     },
   }))
   vi.doMock('@3ngram/config', () => ({
-    log: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+    log: () => logger,
     loadLlmGatewayConfig: () => undefined,
     loadJevGatewayConfig: () => undefined,
     loadSessionCloserConfig: () => ({ enabled: closerEnabled }),
@@ -134,7 +135,17 @@ async function bootQueues(closerEnabled: boolean, forgettingEnabled = false) {
 
   const { startQueues } = await import('../src/queues.js')
   const handles = await startQueues({} as never)
-  return { handles, processor, added, upsert, removeScheduler, sweepRun, closerRun, forgettingRun }
+  return {
+    handles,
+    processor,
+    added,
+    upsert,
+    removeScheduler,
+    sweepRun,
+    closerRun,
+    forgettingRun,
+    logger,
+  }
 }
 
 function unmountQueues(): void {
@@ -218,6 +229,23 @@ describe('queue wiring — dispatch and enqueue', () => {
     const { processor, closerRun } = await bootQueues(true)
     await processor?.({ name: 'session-closer', data: DATA })
     expect(closerRun.mock.calls[0]?.[1]).toBeUndefined()
+    unmountQueues()
+  })
+})
+
+describe('the closer is deprecated', () => {
+  const deprecations = (logger: { warn: ReturnType<typeof vi.fn> }) =>
+    logger.warn.mock.calls.filter(([, msg]) => /deprecated/.test(String(msg)))
+
+  it('warns once at boot while the flag is on', async () => {
+    const { logger } = await bootQueues(true)
+    expect(deprecations(logger)).toEqual([[{ flag: 'SESSION_CLOSER_ENABLED' }, expect.any(String)]])
+    unmountQueues()
+  })
+
+  it('says nothing while the flag is off', async () => {
+    const { logger } = await bootQueues(false)
+    expect(deprecations(logger)).toEqual([])
     unmountQueues()
   })
 })

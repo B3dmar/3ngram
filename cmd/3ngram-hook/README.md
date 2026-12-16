@@ -111,6 +111,10 @@ to another account. Keep existing sessions on their original credential.
 
 ## Stop nudge (default-off)
 
+**Deprecated.** The nudge did not meet its validation bar and will be removed
+with the session closer; leave `THREENGRAM_STOP_NUDGE` unset. See
+[Deprecation](../../docs/concepts/session-continuity.mdx#deprecation).
+
 `3ngram-hook stop` can also ask the server whether this turn is worth a debrief,
 and — only if the server says yes — continue the turn with the debrief prompt.
 It implements layer 4 of
