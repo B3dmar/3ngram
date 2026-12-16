@@ -187,6 +187,12 @@ export {
   type UserDataExport,
 } from './data-export.js'
 export { assertDoneWhenTarget, DoneWhenTargetNotFoundError } from './done-when.js'
+// --- the local evidence check's read (issue #662, criterion 8) ---
+export {
+  commitmentsToCheck,
+  type DoneWhenCheckPage,
+  type DoneWhenCheckRow,
+} from './done-when-check.js'
 export {
   FACT_PROPOSAL_COLUMNS,
   type FactProposalRow,

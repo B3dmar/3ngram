@@ -463,6 +463,7 @@ its row here even when its name and kind are unchanged.
 | `isCloserEligible` | function | `5ba2c96e3393` |
 | `isJudgmentEnabled` | function | `42e9b1ae785f` |
 | `listAllProposals` | function | `a406e03c4581` |
+| `listCommitmentsToCheck` | function | `18f896d75822` |
 | `listEdgeProposalsPage` | function | `3ad34c3c272d` |
 | `listMemories` | function | `949fe93c7c39` |
 | `listMemoryFacets` | function | `cbc8e4234f68` |
@@ -691,6 +692,8 @@ its row here even when its name and kind are unchanged.
 | `DEFAULT_RECENCY_HALF_LIFE_DAYS` | const | `f8e82bdcf21b` |
 | `DEFAULT_RUNTIME_ROLE` | const | `a203c74e9dec` |
 | `DEFAULT_SUPERSESSION_PENALTY` | const | `ed8292e4c5a6` |
+| `DoneWhenCheckPage` | interface | `fe4670945754` |
+| `DoneWhenCheckRow` | interface | `de24a9aa2f39` |
 | `DoneWhenTargetNotFoundError` | class | `c7d6f9d8a0d3` |
 | `DuplicateEmailError` | class | `4f7a078f9631` |
 | `DuplicateMemoryError` | class | `93f0fe6bc97d` |
@@ -860,6 +863,7 @@ its row here even when its name and kind are unchanged.
 | `closeSession` | function | `0f12d1991868` |
 | `closerBackoffDelayMs` | function | `a90ec2357606` |
 | `commitments` | const | `e1f53c9e5f26` |
+| `commitmentsToCheck` | function | `6141b09dc28f` |
 | `completeSessionTriage` | function | `3a3467b20029` |
 | `conflictPairs` | function | `4b3462ffbe92` |
 | `consolidationProposals` | const | `c87ade1c93dc` |
@@ -1223,6 +1227,9 @@ its row here even when its name and kind are unchanged.
 | `DescribeEnvironmentOutputV5` | type | `9c31ff029673` |
 | `DescribeEnvironmentOutputWithWritePolicy` | type | `71c3fdf7a369` |
 | `DoneWhen` | type | `278dec6a2fcb` |
+| `DoneWhenCheckItem` | type | `5cc919f67578` |
+| `DoneWhenCheckQuery` | type | `1372bb46bd2e` |
+| `DoneWhenCheckResponse` | type | `a3a58d72b41c` |
 | `DoneWhenReference` | type | `e7710bf4ec71` |
 | `EDGE_TYPES` | const | `2123ce5046a8` |
 | `EXCERPT_MARKER` | const | `c94c597ad8df` |
@@ -1282,6 +1289,7 @@ its row here even when its name and kind are unchanged.
 | `MAX_BRIEFING_SECTION_CEILING` | const | `9cc0a36f612c` |
 | `MAX_CONTENT_LENGTH` | const | `acc5daa385ab` |
 | `MAX_DASHBOARD_SEARCH_LIMIT` | const | `627835e2debc` |
+| `MAX_DONE_WHEN_CHECK_BATCH` | const | `6ab19b1f4bf3` |
 | `MAX_DONE_WHEN_LENGTH` | const | `fe9d2996edd1` |
 | `MAX_EXCERPT_LENGTH` | const | `1b9f95d12bf5` |
 | `MAX_FACTS_PER_WRITE` | const | `8624f5b35d3a` |
@@ -1546,6 +1554,9 @@ its row here even when its name and kind are unchanged.
 | `describeEnvironmentOutputV5Schema` | const | `1d189293d4da` |
 | `describeEnvironmentOutputWithWritePolicySchema` | const | `71c839521984` |
 | `describeEnvironmentWritePolicyFields` | const | `3b8caf59ecce` |
+| `doneWhenCheckItemSchema` | const | `fac537e42022` |
+| `doneWhenCheckQuerySchema` | const | `0261f51dbf5f` |
+| `doneWhenCheckResponseSchema` | const | `725ac8cf7b94` |
 | `doneWhenSchema` | const | `a80d05b40088` |
 | `edgeInputSchema` | const | `56912f6f68d8` |
 | `edgeTypeSchema` | const | `86414d0a3335` |

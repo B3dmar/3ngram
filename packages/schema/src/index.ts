@@ -232,6 +232,16 @@ export {
   RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE,
   resolutionProposalSourceSchema,
 } from './done-when.js'
+// --- the local evidence check's read (issue #662, criterion 8) ---
+export {
+  type DoneWhenCheckItem,
+  type DoneWhenCheckQuery,
+  type DoneWhenCheckResponse,
+  doneWhenCheckItemSchema,
+  doneWhenCheckQuerySchema,
+  doneWhenCheckResponseSchema,
+  MAX_DONE_WHEN_CHECK_BATCH,
+} from './done-when-check.js'
 // --- doneWhen read path (issue #662) — appended block ---
 export type {
   BriefingCommitmentV2Output,
