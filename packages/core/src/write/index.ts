@@ -26,6 +26,7 @@ export {
   kickEmbed,
 } from './embed.js'
 export {
+  DoneWhenTargetNotFoundError,
   DuplicateMemoryError,
   type RememberResult,
   remember,

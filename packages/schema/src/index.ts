@@ -675,6 +675,7 @@ export {
   type ReviseRequest,
   rememberInputSchema,
   rememberWithFactsInputSchema,
+  reviseCommitmentFieldsCheck,
   reviseEdgeIntentSchema,
   reviseInputSchema,
   reviseMoveEventPayloadSchema,

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod'
+import { doneWhenSchema } from './done-when.js'
 import { isoDateTime } from './iso-datetime.js'
 import { actorKindSchema, edgeTypeSchema, memoryTypeSchema } from './memory.js'
 import { exceedsFractionalSecondPrecision } from './recorded-range.js'
@@ -128,12 +129,13 @@ function factBoundDescription(bound: 'start' | 'end'): string {
  * The import path's nullableTimestampSchema DOES admit a Date because it is a
  * programmatic/SDK contract, not a tool surface.
  */
-const factTimestampSchema = isoDateTime()
-  .refine((value) => !exceedsFractionalSecondPrecision(value, MAX_FACT_WRITE_FRACTION_DIGITS), {
+const factInstantSchema = isoDateTime().refine(
+  (value) => !exceedsFractionalSecondPrecision(value, MAX_FACT_WRITE_FRACTION_DIGITS),
+  {
     message: `use at most ${MAX_FACT_WRITE_FRACTION_DIGITS} fractional-second digits (millisecond precision) — a finer instant would be silently truncated`,
-  })
-  .nullish()
-  .transform((value) => value ?? undefined)
+  },
+)
+const factTimestampSchema = factInstantSchema.nullish().transform((value) => value ?? undefined)
 
 /**
  * One structured fact asserted by a write: the (subject, predicate, value)
@@ -241,6 +243,45 @@ const commitmentOwnerField = commitmentOwnerSchema
   .optional()
   .describe('Commitments only: who owns the commitment, as a short label. Omit when unknown.')
 
+const DONE_WHEN_FORMS =
+  'a GitHub issue or pull request URL, or the memory id of a commitment or blocker'
+
+/**
+ * `doneWhen` (issue #662): the explicit done-condition, {@link doneWhenSchema}.
+ * Declared, never inferred from the content. `null` means none, as for `dueAt`.
+ * Whether a memory id names a commitment or blocker this tenant owns is a read,
+ * checked in the write transaction.
+ */
+const commitmentDoneWhenField = doneWhenSchema
+  .nullish()
+  .transform((value) => value ?? undefined)
+  .describe(
+    `Commitments only: the explicit done-condition, ${DONE_WHEN_FORMS}. Omit (or null) for none; never inferred from content.`,
+  )
+
+/**
+ * Reject a commitment-only VALUE on any other memory type. A silently dropped
+ * value would look accepted to the caller; `null` (no value) is accepted on
+ * every type. The issue is reported at the offending key, not at `memoryType`,
+ * so an agent reading the validation error sees which argument to remove.
+ */
+function rejectCommitmentOnlyValues(
+  input: { memoryType: string } & Partial<Record<CommitmentOnlyKey, unknown>>,
+  ctx: z.RefinementCtx,
+): void {
+  if (input.memoryType === 'commitment') return
+  for (const key of COMMITMENT_ONLY_KEYS) {
+    if (input[key] === undefined || input[key] === null) continue
+    ctx.addIssue({
+      code: 'custom',
+      message: `${key} applies to commitment memories only`,
+      path: [key],
+    })
+  }
+}
+const COMMITMENT_ONLY_KEYS = ['dueAt', 'owner', 'doneWhen'] as const
+type CommitmentOnlyKey = (typeof COMMITMENT_ONLY_KEYS)[number]
+
 /**
  * Native-only optional scope: omission is preserved for the write-scope policy
  * (see {@link nativeRememberInputSchema}).
@@ -277,18 +318,9 @@ export const nativeRememberInputSchema = rememberWithFactsInputSchema
     sessionRunId: sessionRunIdField,
     dueAt: commitmentDueAtField,
     owner: commitmentOwnerField,
+    doneWhen: commitmentDoneWhenField,
   })
-  .superRefine((input, ctx) => {
-    if (input.memoryType === 'commitment') return
-    for (const key of ['dueAt', 'owner'] as const) {
-      if (input[key] === undefined) continue
-      ctx.addIssue({
-        code: 'custom',
-        message: `${key} applies to commitment memories only`,
-        path: [key],
-      })
-    }
-  })
+  .superRefine(rejectCommitmentOnlyValues)
 export type NativeRememberInput = z.infer<typeof nativeRememberInputSchema>
 
 /**
@@ -331,10 +363,40 @@ export const reviseInputSchema = rememberInputSchema
   .strict()
 export type ReviseInput = z.infer<typeof reviseInputSchema>
 
-/** Native successor revise: same optional sessionRunId as {@link nativeRememberInputSchema}. */
+/**
+ * Native successor revise: same optional sessionRunId as
+ * {@link nativeRememberInputSchema}, plus a commitment successor's `dueAt` and
+ * `doneWhen` (issue #662). Unlike remember, `null` keeps its own meaning here:
+ * omitted carries the predecessor commitment's value, `null` clears it, a value
+ * replaces it. A value on a non-commitment successor is rejected by
+ * {@link reviseCommitmentFieldsCheck} on the request unions, not here: this
+ * object stays free of refinements so callers can still `.omit()` from it.
+ */
 export const nativeReviseInputSchema = reviseInputSchema.safeExtend({
   sessionRunId: sessionRunIdField,
+  dueAt: factInstantSchema
+    .nullable()
+    .optional()
+    .describe(
+      `Commitments only: the successor's deadline, as a UTC ISO-8601 instant ending in Z with at most ${MAX_FACT_WRITE_FRACTION_DIGITS} fractional-second digits. Omitted: the predecessor commitment's deadline is kept. null: no deadline.`,
+    ),
+  doneWhen: doneWhenSchema
+    .nullable()
+    .optional()
+    .describe(
+      `Commitments only: the successor's explicit done-condition, ${DONE_WHEN_FORMS}. Omitted: the predecessor commitment's is kept. null: none.`,
+    ),
 })
+
+/**
+ * The refinement every revise request union applies: a successor's `dueAt` or
+ * `doneWhen` VALUE on a non-commitment is rejected; `null` passes on any type.
+ * The move and disposition kinds carry neither field, so they pass.
+ */
+export function reviseCommitmentFieldsCheck(input: object, ctx: z.RefinementCtx): void {
+  if (!('memoryType' in input) || typeof input.memoryType !== 'string') return
+  rejectCommitmentOnlyValues(input as { memoryType: string }, ctx)
+}
 export type NativeReviseInput = z.infer<typeof nativeReviseInputSchema>
 
 /**
@@ -414,10 +476,9 @@ export const reviseRequestSchema = z.union([reviseMoveInputSchema, reviseInputSc
 export type ReviseRequest = z.infer<typeof reviseRequestSchema>
 
 /** Native revise request: both kinds accept the optional sessionRunId. */
-export const nativeReviseRequestSchema = z.union([
-  nativeReviseMoveInputSchema,
-  nativeReviseInputSchema,
-])
+export const nativeReviseRequestSchema = z
+  .union([nativeReviseMoveInputSchema, nativeReviseInputSchema])
+  .superRefine(reviseCommitmentFieldsCheck)
 export type NativeReviseRequest = z.infer<typeof nativeReviseRequestSchema>
 
 /**

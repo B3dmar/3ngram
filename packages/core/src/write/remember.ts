@@ -26,7 +26,12 @@ import { assertWithinBudget, resolveResourceLimits } from '../budget/index.js'
 import { resolveWriteScope } from '../scope/write-policy.js'
 import { EMBED_OPERATION, type EmbedOptions, kickEmbed } from './embed.js'
 
-export { DuplicateMemoryError, UnknownSessionRunError, type WrittenMemory } from '@3ngram/db'
+export {
+  DoneWhenTargetNotFoundError,
+  DuplicateMemoryError,
+  UnknownSessionRunError,
+  type WrittenMemory,
+} from '@3ngram/db'
 export type { EmbedOptions } from './embed.js'
 
 /**
@@ -167,6 +172,7 @@ export async function remember(
       commitment: {
         dueAt: parsed.dueAt === undefined ? undefined : new Date(parsed.dueAt),
         owner: parsed.owner,
+        doneWhen: parsed.doneWhen,
       },
     },
     maxLiveMemories,

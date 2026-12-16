@@ -35,6 +35,7 @@ import {
   CommitmentExistsError,
   CommitmentNotFoundError,
   CommitmentStateChangedError,
+  DoneWhenTargetNotFoundError,
   DuplicateMemoryError,
   EdgeConflictError,
   EpisodicSupersessionError,
@@ -118,6 +119,13 @@ export function mapRestError(route: string, err: unknown): RestError | undefined
   // as detail — never the reason itself. Mirrors MCP.
   if (err instanceof ResolveReasonNotSupportedError) {
     log().warn({ route, err: err.name }, 'rest: resolve reason rejected for a blocker')
+    return { status: 400, reason: 'invalid_input', detail: err.message }
+  }
+  // A memory-id doneWhen that names no commitment or blocker in this account
+  // (issue #662): 400 invalid_input with the fixed text as detail, the same for
+  // a missing id and another tenant's, never the value itself. Mirrors MCP.
+  if (err instanceof DoneWhenTargetNotFoundError) {
+    log().warn({ route, err: err.name }, 'rest: doneWhen target rejected')
     return { status: 400, reason: 'invalid_input', detail: err.message }
   }
   // Malformed CLIENT input — a ZodError from a boundary INPUT .parse() or a

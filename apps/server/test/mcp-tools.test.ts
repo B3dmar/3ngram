@@ -233,6 +233,12 @@ class UnscopedWriteError extends Error {
     this.name = 'UnscopedWriteError'
   }
 }
+class DoneWhenTargetNotFoundError extends Error {
+  constructor() {
+    super('doneWhen must be the memory id of a commitment or blocker in this account')
+    this.name = 'DoneWhenTargetNotFoundError'
+  }
+}
 class ResolveReasonNotSupportedError extends Error {
   readonly memoryId: string
   constructor(memoryId: string) {
@@ -343,6 +349,7 @@ vi.mock('@3ngram/core', () => ({
   formatUnscopedRetrievalDetail,
   UnscopedRetrievalError,
   UnscopedWriteError,
+  DoneWhenTargetNotFoundError,
   ResolveReasonNotSupportedError,
   // D3 admin tools
   listScopes,

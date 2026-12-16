@@ -367,6 +367,109 @@ describe('remember commitment deadline parity (issue #165)', () => {
   })
 })
 
+describe('commitment doneWhen parity (issue #662)', () => {
+  const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+  const commitmentRow = (memoryId: string) =>
+    ownerPool.query<{ done_when: string | null; due_at: Date | null }>(
+      'SELECT done_when, due_at FROM commitments WHERE memory_id = $1',
+      [memoryId],
+    )
+  const restRemember = (body: Record<string, unknown>) =>
+    rest('/api/v1/memories', { method: 'POST', key: keyA, body })
+
+  it('stores the same doneWhen from REST and MCP, and revise sets dueAt and doneWhen on both', async () => {
+    const body = { memoryType: 'commitment', topic: 'c', doneWhen: PR }
+    const restRes = await restRemember({ ...body, content: `dw-rest-${crypto.randomUUID()}` })
+    expect(restRes.status).toBe(201)
+    const restId = ((await restRes.json()) as { memory: { id: string } }).memory.id
+    const client = await connect(tokenA)
+    const mcpRes = await client.callTool({
+      name: 'remember',
+      arguments: { ...body, content: `dw-mcp-${crypto.randomUUID()}` },
+    })
+    expect(mcpRes.isError).toBeFalsy()
+    const mcpId = (mcpRes.structuredContent as { memory: { id: string } }).memory.id
+    for (const id of [restId, mcpId]) {
+      expect((await commitmentRow(id)).rows[0]?.done_when).toBe(PR)
+    }
+
+    // A revise that sets dueAt and points doneWhen at the other commitment.
+    const dueAt = '2026-12-30T17:00:00.000Z'
+    const successor = (predecessorId: string, target: string) => ({
+      memoryType: 'commitment',
+      topic: 'c',
+      content: `dw-revised-${crypto.randomUUID()}`,
+      dueAt,
+      doneWhen: target,
+      predecessorId,
+    })
+    const { predecessorId: _restPredecessor, ...restSuccessor } = successor(restId, mcpId)
+    const restRevised = await rest(`/api/v1/memories/${restId}/revise`, {
+      method: 'POST',
+      key: keyA,
+      body: restSuccessor,
+    })
+    expect(restRevised.status).toBe(200)
+    const restSuccessorId = ((await restRevised.json()) as { memory: { id: string } }).memory.id
+    const mcpRevised = await client.callTool({
+      name: 'revise',
+      arguments: successor(mcpId, restSuccessorId),
+    })
+    await client.close()
+    expect(mcpRevised.isError).toBeFalsy()
+    const mcpSuccessorId = (mcpRevised.structuredContent as { memory: { id: string } }).memory.id
+    for (const [id, target] of [
+      [restSuccessorId, mcpId],
+      [mcpSuccessorId, restSuccessorId],
+    ] as const) {
+      const row = (await commitmentRow(id)).rows[0]
+      expect(row?.done_when).toBe(target)
+      expect(row?.due_at?.toISOString()).toBe(dueAt)
+    }
+  })
+
+  it("rejects another tenant's memory id on both, as for a missing one, writing nothing", async () => {
+    const foreign = await rest('/api/v1/memories', {
+      method: 'POST',
+      key: keyB,
+      body: { memoryType: 'commitment', topic: 'b', content: `dw-b-${crypto.randomUUID()}` },
+    })
+    const foreignId = ((await foreign.json()) as { memory: { id: string } }).memory.id
+    const missingId = crypto.randomUUID()
+    const contents: string[] = []
+    const client = await connect(tokenA)
+    const restBodies: unknown[] = []
+    const mcpTexts: string[] = []
+    for (const target of [foreignId, missingId]) {
+      const restContent = `dw-foreign-rest-${crypto.randomUUID()}`
+      const mcpContent = `dw-foreign-mcp-${crypto.randomUUID()}`
+      contents.push(restContent, mcpContent)
+      const body = { memoryType: 'commitment', topic: 'c', doneWhen: target }
+      const restRes = await restRemember({ ...body, content: restContent })
+      expect(restRes.status).toBe(400)
+      restBodies.push(await restRes.json())
+      const mcpRes = await client.callTool({
+        name: 'remember',
+        arguments: { ...body, content: mcpContent },
+      })
+      expect(mcpRes.isError).toBe(true)
+      mcpTexts.push(toolText(mcpRes))
+    }
+    await client.close()
+    // The same answer for a foreign id and a missing one: existence never leaks.
+    expect(restBodies[0]).toEqual(restBodies[1])
+    expect(restBodies[0]).toMatchObject({ error: 'invalid_input' })
+    expect(mcpTexts[0]).toBe(mcpTexts[1])
+    expect(mcpTexts[0]).toContain('commitment or blocker in this account')
+    expect(mcpTexts[0]).not.toContain(foreignId)
+    const written = await ownerPool.query(
+      'SELECT count(*)::int AS n FROM memories WHERE content = ANY($1)',
+      [contents],
+    )
+    expect(written.rows[0].n).toBe(0)
+  })
+})
+
 describe('A4 search parity (same tenant, same projection)', () => {
   it.each(['REST', 'MCP'])(
     '%s search leaves an open commitment and its audit unchanged (#322)',

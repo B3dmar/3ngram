@@ -4537,6 +4537,28 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "doneWhen": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          {
+                            "maxLength": 300,
+                            "pattern": "^https:\\/\\/github\\.com\\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\\/(?!\\.+\\/)([A-Za-z0-9._-]{1,100})\\/(issues|pull)\\/([1-9][0-9]{0,9})$",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Commitments only: the explicit done-condition, a GitHub issue or pull request URL, or the memory id of a commitment or blocker. Omit (or null) for none; never inferred from content."
+                  },
                   "dueAt": {
                     "anyOf": [
                       {
@@ -6920,6 +6942,41 @@
                         "maxLength": 2000,
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "doneWhen": {
+                        "anyOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              {
+                                "maxLength": 300,
+                                "pattern": "^https:\\/\\/github\\.com\\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\\/(?!\\.+\\/)([A-Za-z0-9._-]{1,100})\\/(issues|pull)\\/([1-9][0-9]{0,9})$",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Commitments only: the successor's explicit done-condition, a GitHub issue or pull request URL, or the memory id of a commitment or blocker. Omitted: the predecessor commitment's is kept. null: none."
+                      },
+                      "dueAt": {
+                        "anyOf": [
+                          {
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Commitments only: the successor's deadline, as a UTC ISO-8601 instant ending in Z with at most 3 fractional-second digits. Omitted: the predecessor commitment's deadline is kept. null: no deadline."
                       },
                       "edgeIntent": {
                         "default": "supersedes",
