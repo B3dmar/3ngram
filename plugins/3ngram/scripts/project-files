@@ -1,0 +1,160 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# The project files /3ngram:setup creates in a repository. It never changes,
+# replaces or writes through a file that exists:
+#
+#   project-files plan          what create would do; changes nothing
+#   project-files create        writes the missing files, and nothing else
+#   project-files show <file>   what setup writes as <file>
+#
+# plan and create print `root=<path>`, the checkout's top folder, then one
+# line per file, AGENTS.md, CLAUDE.md, docs/README.md, docs/decisions/README.md:
+#
+#   create=<file>    plan: missing, and create would write it
+#   created=<file>   create: written now
+#   exists=<file>    there already, as a file, folder or link: left as it is
+#   suggest=<file>   AGENTS.md, when CLAUDE.md exists without it: not written
+#   blocked=<file>   a folder on its path is a file or a link: not written
+#   failed=<file>    create: could not be written
+#
+# or, alone, `error=<kind>`: no_git, not_a_repository.
+
+set -eu
+
+FILES="AGENTS.md CLAUDE.md docs/README.md docs/decisions/README.md"
+
+usage() {
+  echo "usage: project-files plan | create | show <file>" >&2
+  exit 2
+}
+
+template() {
+  case $1 in
+    AGENTS.md)
+      cat <<'EOF'
+# AGENTS.md
+
+## What this repository is
+<one paragraph: what it does and who uses it>
+
+## Commands
+<install, check, test, run: one line each>
+
+## Rules
+<what must never happen here; what needs asking first>
+
+## Workflow
+<branching, review and merge in this repository>
+
+## Memory
+Decisions, commitments and blockers for this repository live in 3ngram.
+Start a session with a briefing; end it with a debrief.
+EOF
+      ;;
+    CLAUDE.md)
+      echo "@AGENTS.md"
+      ;;
+    docs/README.md)
+      cat <<'EOF'
+# Docs
+
+What this repository's documentation holds, one line per file.
+
+- [decisions/](decisions/README.md): decisions that shaped the repository, one file each.
+EOF
+      ;;
+    docs/decisions/README.md)
+      cat <<'EOF'
+# Decisions
+
+One file per decision that is expensive to rediscover: what was decided, why, and what was
+rejected. Name files `NNNN-short-title.md`. Day-to-day decisions live in 3ngram, not here.
+EOF
+      ;;
+    *) usage ;;
+  esac
+}
+
+present() {
+  [ -e "$1" ] || [ -L "$1" ]
+}
+
+# A folder that is a link or not a folder: nothing is written beneath it.
+blocked() {
+  [ -L "$1" ] || { [ -e "$1" ] && [ ! -d "$1" ]; }
+}
+
+state() {
+  if present "$root/$1"; then
+    echo exists
+    return
+  fi
+  case $1 in
+    docs/*)
+      if blocked "$root/docs"; then
+        echo blocked
+        return
+      fi
+      ;;
+  esac
+  case $1 in
+    docs/decisions/*)
+      if blocked "$root/docs/decisions"; then
+        echo blocked
+        return
+      fi
+      ;;
+  esac
+  if [ "$1" = AGENTS.md ] && present "$root/CLAUDE.md"; then
+    echo suggest
+    return
+  fi
+  echo create
+}
+
+write() {
+  if ! mkdir -p "$root/$(dirname "$1")" 2>/dev/null; then
+    echo "failed=$1"
+    return
+  fi
+  # noclobber: the write fails, and changes nothing, if the file appeared.
+  if (set -C && template "$1" >"$root/$1") 2>/dev/null; then
+    echo "created=$1"
+  elif present "$root/$1"; then
+    echo "exists=$1"
+  else
+    echo "failed=$1"
+  fi
+}
+
+[ $# -ge 1 ] || usage
+case $1 in
+  show)
+    [ $# -eq 2 ] || usage
+    template "$2"
+    exit 0
+    ;;
+  plan | create) [ $# -eq 1 ] || usage ;;
+  *) usage ;;
+esac
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "error=no_git"
+  exit 0
+fi
+if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
+  echo "error=not_a_repository"
+  exit 0
+fi
+root=$(git rev-parse --show-toplevel)
+echo "root=$root"
+
+for file in $FILES; do
+  s=$(state "$file")
+  if [ "$1" = create ] && [ "$s" = create ]; then
+    write "$file"
+  else
+    echo "$s=$file"
+  fi
+done
