@@ -368,16 +368,14 @@ export const envSchema = z
     // behaviour are separate axes (data-model D4).
     PASSWORD_BREACH_CHECK_ENABLED: z.stringbool().default(false),
     // Session closer (docs/concepts/session-continuity.mdx layer 5). When true,
-    // the worker registers the lease-expiry sweep and processes closer jobs: a
-    // background LLM pass that auto-RESOLVES briefed commitments a closed
-    // session completed. Nothing else — it never writes new memories.
+    // the worker processes closer jobs and the lease-expiry sweep enqueues
+    // them: a background LLM pass that auto-RESOLVES briefed commitments a
+    // closed session completed. Nothing else — it never writes new memories.
     //
-    // DEFAULT OFF, and it stays off until measured. The page's validation bar is
-    // a positive commitment-recall improvement over the 0% baseline, judged by a
-    // dogfood audit rather than by CI, plus a spurious rate near the curated
-    // path's zero. Flipping this default is that later decision, not this one.
-    // With the flag off the sweep is never scheduled, so no row is implicitly
-    // closed and no generation is billed.
+    // DEFAULT OFF, and DEPRECATED: the page's validation bar was measured and
+    // not met, so the closer will be removed (the page's "Deprecation"). The
+    // sweep runs whatever this flag says; with the flag off it closes crashed
+    // sessions and clears excerpts, enqueues no closer, and bills nothing.
     SESSION_CLOSER_ENABLED: z.stringbool().default(false),
     // Forgetting pass (docs/concepts/forgetting-pass.mdx). When true, the worker
     // runs a daily pass that judges stale and conflicting memories of tenants
@@ -949,7 +947,7 @@ export function loadRateLimitStoreConfig(): { kind: RateLimitStoreKind; explicit
 
 /** Resolved session-closer config (docs/concepts/session-continuity.mdx layer 5). */
 export interface SessionCloserConfig {
-  /** Register the lease-expiry sweep and process closer jobs. Default off. */
+  /** Process closer jobs and let the sweep enqueue them. Default off; deprecated. */
   enabled: boolean
 }
 
