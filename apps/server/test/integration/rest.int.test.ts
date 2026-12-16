@@ -461,6 +461,65 @@ describe('REST /api/v1 revise + resolve (runtime role, real DB)', () => {
   })
 })
 
+describe('REST /api/v1/resolution-proposals/evidence (runtime role, real DB, issue #662)', () => {
+  const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+
+  it('stages once, returns the pending proposal after, and refuses another tenant', async () => {
+    const written = await api('/api/v1/memories', {
+      method: 'POST',
+      key: keyA,
+      body: {
+        memoryType: 'commitment',
+        topic: 'evidence-route',
+        content: `evidence-route-${crypto.randomUUID()}`,
+        doneWhen: PR,
+      },
+    })
+    expect(written.status).toBe(201)
+    const memoryId = ((await written.json()) as { memory: { id: string } }).memory.id
+    const body = {
+      memoryId,
+      reference: PR,
+      observedState: 'merged',
+      observedAt: new Date(Date.now() - 60_000).toISOString(),
+    }
+
+    const first = await api('/api/v1/resolution-proposals/evidence', {
+      method: 'POST',
+      key: keyA,
+      body,
+    })
+    expect(first.status).toBe(200)
+    const staged = (await first.json()) as { outcome: string; proposal: { id: string } }
+    expect(staged).toMatchObject({
+      outcome: 'staged',
+      proposal: { memoryId, source: 'evidence', evidenceReference: PR, status: 'proposed' },
+    })
+
+    const second = await api('/api/v1/resolution-proposals/evidence', {
+      method: 'POST',
+      key: keyA,
+      body,
+    })
+    expect(await second.json()).toMatchObject({
+      outcome: 'pending',
+      proposal: { id: staged.proposal.id },
+    })
+
+    const foreign = await api('/api/v1/resolution-proposals/evidence', {
+      method: 'POST',
+      key: keyB,
+      body,
+    })
+    expect(foreign.status).toBe(404)
+    const rows = await ownerPool.query(
+      'SELECT count(*)::int AS n FROM resolution_proposals WHERE memory_id = $1',
+      [memoryId],
+    )
+    expect((rows.rows[0] as { n: number }).n).toBe(1)
+  })
+})
+
 describe('REST /api/v1 archive (runtime role, real DB)', () => {
   it('archive round-trips: status flips (valid_to stays NULL), audits, lists, counts — then 404s a re-archive', async () => {
     const written = await api('/api/v1/memories', {

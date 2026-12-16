@@ -80,6 +80,8 @@ import {
   sessionEventsQuerySchema,
   sessionEventsResponseSchema,
   sessionTriageAttemptsResponseSchema,
+  stageEvidenceProposalBodySchema,
+  stageEvidenceProposalResponseSchema,
   statsResponseSchema,
   triageAttemptLogEntrySchema,
   versionResponseSchema,
@@ -90,6 +92,7 @@ import { z } from 'zod'
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROUTER_SOURCES = [
   resolve(HERE, '../src/rest/router.ts'),
+  resolve(HERE, '../src/rest/evidence-router.ts'),
   resolve(HERE, '../src/rest/search-router.ts'),
   resolve(HERE, '../src/rest/session-router.ts'),
   resolve(HERE, '../src/rest/settings-router.ts'),
@@ -522,6 +525,7 @@ const ROUTES: readonly RouteDoc[] = [
   { method: 'get', path: '/api/v1/proposals', operationId: 'listProposals', summary: 'List consolidation proposals (bounded, cursor-paginated)', query: proposalsListQuerySchema, status: 200, response: proposalsListResponseSchema },
   { method: 'post', path: '/api/v1/proposals/:id/apply', operationId: 'applyProposal', summary: 'Accept a consolidation proposal', status: 200, response: proposalDecision },
   { method: 'post', path: '/api/v1/proposals/:id/reject', operationId: 'rejectProposal', summary: 'Reject a consolidation proposal', body: proposalRejectBodySchema, optionalBody: true, status: 200, response: proposalDecision },
+  { method: 'post', path: '/api/v1/resolution-proposals/evidence', operationId: 'stageEvidenceProposal', summary: 'Stage a resolution proposal from a commitment\'s doneWhen evidence: a local checker observed the PR merged, the issue completed or the memory resolved. The owner accepts or rejects it in review_proposals; nothing resolves automatically. A memory reference is read by the server, which ignores the claimed state. outcome is staged, pending (a proposal of either source was already waiting, so nothing was staged) or decided (this commitment, reference and state were proposed and decided before, so it is never staged again).', body: stageEvidenceProposalBodySchema, status: 200, response: stageEvidenceProposalResponseSchema, errors: [{ status: 400, description: 'A malformed body, a state that is not the reference kind\'s done state, or an observation more than five minutes after the server clock', response: invalidInputRestErrorResponseSchema }, { status: 404, description: 'The memory id carries no commitment in this account', reasons: ['not_found'] }, { status: 409, description: 'The commitment is not open or waiting, its doneWhen is not the reference, or the memory reference is not done or was superseded', reasons: ['evidence_refused'] }] },
   { method: 'post', path: '/api/v1/agent-sessions/open', operationId: 'openAgentSession', summary: 'Open or re-activate an agent session by its natural key (SessionStart). Idempotent: startup inserts, resume reuses the row and advances activation_epoch, and neither restamps the briefing.', body: agentSessionOpenBodySchema, status: 200, response: agentSessionOpenResponseSchema, errors: [{ status: 409, description: 'A startup open reused a natural key already opened with different project, scope or selector', reasons: ['conflict'] }, { status: 410, description: 'The account was erased while the request was in flight', reasons: ['account_deleted'] }] },
   { method: 'post', path: '/api/v1/agent-sessions/close', operationId: 'closeAgentSession', summary: 'Close an agent session by natural key (SessionEnd). Carries no activation_epoch and is idempotent — a repeat close echoes the first close timestamp.', body: agentSessionCloseBodySchema, status: 200, response: agentSessionCloseResponseSchema, errors: [{ status: 404, description: 'This tenant owns no session with that natural key', reasons: ['not_found'] }] },
   { method: 'post', path: '/api/v1/agent-sessions/heartbeat', operationId: 'heartbeatAgentSession', summary: 'Refresh an agent session lease by natural key (Stop), resurrecting a closed or lease-expired row and optionally snapshotting the turn\'s bounded last assistant message.', body: agentSessionHeartbeatBodySchema, status: 200, response: agentSessionHeartbeatResponseSchema, errors: [{ status: 404, description: 'This tenant owns no session with that natural key', reasons: ['not_found'] }] },
