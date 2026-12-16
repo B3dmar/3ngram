@@ -2926,6 +2926,7 @@ describe('GET /api/v1/scopes', () => {
 // route validates, calls core, and shapes ISO timestamps.
 describe('GET /api/v1/commitments/done-when (issue #662)', () => {
   const ROW = crypto.randomUUID()
+  const CURSOR = `2026-12-16T09:30:00.123456Z_${ROW}`
   const item = {
     id: ROW,
     memoryId: NEW_ID,
@@ -2935,7 +2936,7 @@ describe('GET /api/v1/commitments/done-when (issue #662)', () => {
   }
 
   it('defaults the limit to 25 and returns the page as core shaped it', async () => {
-    const page = { commitments: [item], hasMore: true, nextCursor: ROW }
+    const page = { commitments: [item], hasMore: true, nextCursor: CURSOR }
     listCommitmentsToCheck.mockResolvedValue(page)
     const res = await call('/api/v1/commitments/done-when', { key: VALID_KEY })
     expect(res.status).toBe(200)
@@ -2945,17 +2946,18 @@ describe('GET /api/v1/commitments/done-when (issue #662)', () => {
 
   it('passes the cursor and a coerced limit through', async () => {
     listCommitmentsToCheck.mockResolvedValue({ commitments: [], hasMore: false, nextCursor: null })
-    const res = await call(`/api/v1/commitments/done-when?cursor=${ROW}&limit=3`, {
+    const res = await call(`/api/v1/commitments/done-when?cursor=${CURSOR}&limit=3`, {
       key: VALID_KEY,
     })
     expect(res.status).toBe(200)
-    expect(listCommitmentsToCheck).toHaveBeenCalledWith(TENANT, { cursor: ROW, limit: 3 })
+    expect(listCommitmentsToCheck).toHaveBeenCalledWith(TENANT, { cursor: CURSOR, limit: 3 })
   })
 
   it.each([
     ['a limit over 25', '?limit=26'],
     ['a zero limit', '?limit=0'],
     ['a malformed cursor', '?cursor=nope'],
+    ['a bare commitment id as the cursor', `?cursor=${ROW}`],
     ['an unknown key', '?cursro=x'],
     ['a repeated limit', '?limit=1&limit=2'],
   ])('400s %s before core', async (_label, query) => {

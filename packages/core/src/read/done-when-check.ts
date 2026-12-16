@@ -11,9 +11,10 @@ export async function listCommitmentsToCheck(
   userId: string,
   query: DoneWhenCheckQuery,
 ): Promise<DoneWhenCheckResponse> {
-  const page = await withTenant(userId, (tx) =>
-    commitmentsToCheck(tx, userId, query.cursor, query.limit),
-  )
+  // The schema has checked the cursor's shape: a six-digit UTC time and a uuid.
+  const [at, id] = query.cursor?.split('_') ?? []
+  const after = at !== undefined && id !== undefined ? { at, id } : undefined
+  const page = await withTenant(userId, (tx) => commitmentsToCheck(tx, userId, after, query.limit))
   const items = page.items.map((row) => ({
     id: row.id,
     memoryId: row.memoryId,
@@ -21,9 +22,10 @@ export async function listCommitmentsToCheck(
     doneWhen: row.doneWhen,
     updatedAt: row.updatedAt.toISOString(),
   }))
+  const last = page.items.at(-1)
   return {
     commitments: items,
     hasMore: page.hasMore,
-    nextCursor: page.hasMore ? (items.at(-1)?.id ?? null) : null,
+    nextCursor: last !== undefined && page.hasMore ? `${last.position}_${last.id}` : null,
   }
 }

@@ -191,6 +191,7 @@ export { assertDoneWhenTarget, DoneWhenTargetNotFoundError } from './done-when.j
 export {
   commitmentsToCheck,
   type DoneWhenCheckPage,
+  type DoneWhenCheckPosition,
   type DoneWhenCheckRow,
 } from './done-when-check.js'
 export {

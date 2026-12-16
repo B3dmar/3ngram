@@ -7,8 +7,9 @@
 //   - oldest updated_at first, then id, at full database precision;
 //   - keyset pages: walking nextCursor visits every commitment exactly once, and
 //     the last page has no cursor;
-//   - a cursor that names no checkable commitment of this tenant's (resolved
-//     since, another tenant's, or unknown) starts again from the oldest.
+//   - the cursor is a position: a page continues after it even when the
+//     cursor's commitment changed since, and a position past the end is an
+//     empty last page.
 import { closeDb } from '@3ngram/db'
 import { type ActorKind, doneWhenCheckResponseSchema } from '@3ngram/schema'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -62,8 +63,12 @@ async function commitment(
   return { id: row.rows[0]?.id as string, memoryId }
 }
 
-async function read(userId: string, query: { cursor?: string; limit?: number } = {}) {
-  const page = await listCommitmentsToCheck(userId, { limit: 25, ...query })
+async function read(userId: string, query: { cursor?: string | undefined; limit?: number } = {}) {
+  const { cursor, limit = 25 } = query
+  const page = await listCommitmentsToCheck(userId, {
+    limit,
+    ...(cursor === undefined ? {} : { cursor }),
+  })
   return doneWhenCheckResponseSchema.parse(page)
 }
 
@@ -124,21 +129,29 @@ describe('commitments to check (issue #662)', () => {
     expect(seen).toEqual(expected)
   })
 
-  it('starts from the oldest when the cursor names nothing checkable of this tenant', async () => {
-    const first = await commitment(userA, '2026-12-01T00:00:00Z')
-    const second = await commitment(userA, '2026-12-02T00:00:00Z')
-    await commitment(userA, '2026-12-03T00:00:00Z')
-    const foreign = await commitment(userB, '2026-12-01T12:00:00Z')
+  it('continues after the position even when the cursor commitment changed since', async () => {
+    const a = await commitment(userA, '2026-12-01T00:00:00Z')
+    const b = await commitment(userA, '2026-12-02T00:00:00Z')
+    const c = await commitment(userA, '2026-12-03T00:00:00Z')
+    const d = await commitment(userA, '2026-12-04T00:00:00Z')
+    await commitment(userB, '2026-12-02T12:00:00Z')
 
-    const page = await read(userA, { limit: 2 })
-    expect(page.commitments.map((c) => c.id)).toEqual([first.id, second.id])
-    expect(page.nextCursor).toBe(second.id)
+    const first = await read(userA, { limit: 2 })
+    expect(first.commitments.map((x) => x.id)).toEqual([a.id, b.id])
+    expect(first.nextCursor).toBe(`2026-12-02T00:00:00.000000Z_${b.id}`)
 
-    // The cursor's commitment is resolved before the next run.
-    await ownerPool.query("UPDATE commitments SET status = 'resolved' WHERE id = $1", [second.id])
-    for (const cursor of [second.id, foreign.id, crypto.randomUUID()]) {
-      const restarted = await read(userA, { cursor, limit: 1 })
-      expect(restarted.commitments.map((c) => c.id)).toEqual([first.id])
-    }
+    // Between runs the cursor's commitment moves to waiting, which bumps it.
+    await ownerPool.query(
+      "UPDATE commitments SET status = 'waiting', updated_at = '2026-12-10T00:00:00Z' WHERE id = $1",
+      [b.id],
+    )
+    const second = await read(userA, { cursor: first.nextCursor ?? undefined, limit: 2 })
+    expect(second.commitments.map((x) => x.id)).toEqual([c.id, d.id])
+    const third = await read(userA, { cursor: second.nextCursor ?? undefined, limit: 2 })
+    expect(third.commitments.map((x) => x.id)).toEqual([b.id])
+    expect(third).toMatchObject({ hasMore: false, nextCursor: null })
+
+    const past = await read(userA, { cursor: `2027-01-01T00:00:00.000000Z_${a.id}` })
+    expect(past).toEqual({ commitments: [], hasMore: false, nextCursor: null })
   })
 })

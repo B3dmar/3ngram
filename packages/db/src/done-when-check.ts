@@ -2,11 +2,12 @@
 // The commitments a local evidence check reads (issue #662, criterion 8).
 //
 // Open and waiting commitments with a `doneWhen`, riding a live memory, oldest
-// `updated_at` first (then id), one bounded page per call. Paging is keyset:
-// `after` is a commitment id from the previous page, and the page continues
-// after that row's (updated_at, id) at full database precision. An `after` that
-// names no open, checkable commitment of this tenant's starts from the oldest
-// again, so a cursor reveals nothing about another account's rows.
+// `updated_at` first (then id), one bounded page per call. Paging is keyset on
+// (updated_at, id): `after` is a position, the previous page's last
+// `updated_at` at full database precision and its id, and the page continues
+// strictly after it. It is compared as given and never looked up, so a row that
+// changed since cannot move the walk, and a position only orders this tenant's
+// own rows.
 //
 // SQL only (hard rule 5); the caller runs it inside withTenant (hard rule 3),
 // and every predicate binds user_id as well. No topic or content is read.
@@ -20,6 +21,14 @@ export interface DoneWhenCheckRow {
   status: 'open' | 'waiting'
   doneWhen: string
   updatedAt: Date
+  /** `updated_at` in UTC with six fraction digits: the keyset position. */
+  position: string
+}
+
+/** A keyset position: `updated_at` with six fraction digits, and the id. */
+export interface DoneWhenCheckPosition {
+  at: string
+  id: string
 }
 
 export interface DoneWhenCheckPage {
@@ -41,22 +50,13 @@ function checkable(userId: string): SQL {
 export async function commitmentsToCheck(
   tx: TenantTx,
   userId: string,
-  after: string | undefined,
+  after: DoneWhenCheckPosition | undefined,
   limit: number,
 ): Promise<DoneWhenCheckPage> {
   const conditions: SQL[] = [checkable(userId)]
   if (after !== undefined) {
-    // The cursor row, read under the same predicate. When it is not there the
-    // subquery is empty, NOT EXISTS holds, and the page starts from the oldest.
-    const cursor = sql`(
-      SELECT c.updated_at, c.id FROM commitments c
-      JOIN memories m ON m.user_id = c.user_id AND m.id = c.memory_id
-      WHERE c.id = ${after}::uuid AND c.user_id = ${userId}::uuid
-        AND c.status IN ('open', 'waiting') AND c.done_when IS NOT NULL
-        AND m.valid_to IS NULL AND m.status = 'active'
-    )`
     conditions.push(
-      sql`(NOT EXISTS ${cursor} OR (${commitments.updatedAt}, ${commitments.id}) > (SELECT updated_at, id FROM ${cursor} AS cur))`,
+      sql`(${commitments.updatedAt}, ${commitments.id}) > (${after.at}::timestamptz, ${after.id}::uuid)`,
     )
   }
   const rows = await tx
@@ -66,6 +66,7 @@ export async function commitmentsToCheck(
       status: commitments.status,
       doneWhen: commitments.doneWhen,
       updatedAt: commitments.updatedAt,
+      position: sql<string>`to_char(${commitments.updatedAt} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
     })
     .from(commitments)
     .innerJoin(
@@ -82,6 +83,7 @@ export async function commitmentsToCheck(
     status: row.status as DoneWhenCheckRow['status'],
     doneWhen: row.doneWhen as string,
     updatedAt: row.updatedAt,
+    position: row.position,
   }))
   return { items, hasMore: rows.length > limit }
 }

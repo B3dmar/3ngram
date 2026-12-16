@@ -2342,8 +2342,7 @@
             "name": "cursor",
             "required": false,
             "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+              "maxLength": 64,
               "type": "string"
             }
           },
@@ -2416,8 +2415,7 @@
                     "nextCursor": {
                       "anyOf": [
                         {
-                          "format": "uuid",
-                          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                          "maxLength": 64,
                           "type": "string"
                         },
                         {
@@ -2462,7 +2460,7 @@
             "description": "Malformed cursor or limit, or an unknown query key"
           }
         },
-        "summary": "List the caller's open and waiting commitments that have a doneWhen, oldest updatedAt first, at most 25 per page (issue #662). The local evidence check reads one page per run and passes nextCursor on the next run; a cursor that names no such commitment of the caller's starts again from the oldest. Ids, statuses, the stored reference and a time only."
+        "summary": "List the caller's open and waiting commitments that have a doneWhen, oldest updatedAt first, at most 25 per page (issue #662). The local evidence check reads one page per run and passes nextCursor, a position (updatedAt to the microsecond, then the id), on the next run. Ids, statuses, the stored reference and a time only."
       }
     },
     "/api/v1/dashboard/search": {

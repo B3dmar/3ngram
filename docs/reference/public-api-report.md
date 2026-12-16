@@ -693,7 +693,8 @@ its row here even when its name and kind are unchanged.
 | `DEFAULT_RUNTIME_ROLE` | const | `a203c74e9dec` |
 | `DEFAULT_SUPERSESSION_PENALTY` | const | `ed8292e4c5a6` |
 | `DoneWhenCheckPage` | interface | `fe4670945754` |
-| `DoneWhenCheckRow` | interface | `de24a9aa2f39` |
+| `DoneWhenCheckPosition` | interface | `fbfa2bfa5b6b` |
+| `DoneWhenCheckRow` | interface | `ac8a9e5d4311` |
 | `DoneWhenTargetNotFoundError` | class | `c7d6f9d8a0d3` |
 | `DuplicateEmailError` | class | `4f7a078f9631` |
 | `DuplicateMemoryError` | class | `93f0fe6bc97d` |
@@ -863,7 +864,7 @@ its row here even when its name and kind are unchanged.
 | `closeSession` | function | `0f12d1991868` |
 | `closerBackoffDelayMs` | function | `a90ec2357606` |
 | `commitments` | const | `e1f53c9e5f26` |
-| `commitmentsToCheck` | function | `6141b09dc28f` |
+| `commitmentsToCheck` | function | `8fd8c5939f97` |
 | `completeSessionTriage` | function | `3a3467b20029` |
 | `conflictPairs` | function | `4b3462ffbe92` |
 | `consolidationProposals` | const | `c87ade1c93dc` |
@@ -1554,9 +1555,10 @@ its row here even when its name and kind are unchanged.
 | `describeEnvironmentOutputV5Schema` | const | `1d189293d4da` |
 | `describeEnvironmentOutputWithWritePolicySchema` | const | `71c839521984` |
 | `describeEnvironmentWritePolicyFields` | const | `3b8caf59ecce` |
+| `doneWhenCheckCursorSchema` | const | `a2757b0cb11e` |
 | `doneWhenCheckItemSchema` | const | `fac537e42022` |
-| `doneWhenCheckQuerySchema` | const | `0261f51dbf5f` |
-| `doneWhenCheckResponseSchema` | const | `725ac8cf7b94` |
+| `doneWhenCheckQuerySchema` | const | `104b2e255ab1` |
+| `doneWhenCheckResponseSchema` | const | `37db09757e29` |
 | `doneWhenSchema` | const | `a80d05b40088` |
 | `edgeInputSchema` | const | `56912f6f68d8` |
 | `edgeTypeSchema` | const | `86414d0a3335` |

@@ -6,7 +6,9 @@
 // MAX_DONE_WHEN_CHECK_BATCH per read. `3ngram-hook commitments check` makes one
 // such read per run. A run passes the previous page's `nextCursor`, so with
 // more than one page of commitments the rest are read on the following runs
-// instead of the same oldest page being read every time.
+// instead of the same oldest page being read every time. The cursor is a
+// position (time and id), not a row reference, so a commitment that changes
+// between runs cannot move the walk past rows it has not read yet.
 //
 // Ids, statuses, the stored reference and a time only: no topic or content.
 import { z } from 'zod'
@@ -17,16 +19,36 @@ import { isoDateTime } from './iso-datetime.js'
 export const MAX_DONE_WHEN_CHECK_BATCH = 25
 
 /**
- * The read's query. `cursor` is the commitment id a previous page returned as
- * `nextCursor`; the read continues after that commitment. A cursor that names
- * no open commitment of the caller's (resolved since, or never theirs) starts
- * again from the oldest, so it reveals nothing about other accounts. Strict,
- * so a misspelled key is a 400 rather than a silent first page; `limit` is
- * coerced because query values are strings.
+ * A page position: the last commitment's `updated_at` at full database
+ * precision (six fraction digits) and its id, joined by `_`. It names a
+ * position, never a row, so it is read the same whatever happened to that
+ * commitment since, and it can only ever position a read within the caller's
+ * own commitments.
+ */
+export const doneWhenCheckCursorSchema = z
+  .string()
+  .max(64)
+  .refine(
+    (cursor) => {
+      const [at, id, ...rest] = cursor.split('_')
+      return (
+        rest.length === 0 &&
+        z.iso.datetime({ precision: 6 }).safeParse(at).success &&
+        z.uuid().safeParse(id).success
+      )
+    },
+    { message: 'cursor is <updatedAt with six fraction digits>_<commitment id>' },
+  )
+
+/**
+ * The read's query. `cursor` is a previous page's `nextCursor`; the read
+ * continues after that position. Strict, so a misspelled key is a 400 rather
+ * than a silent first page; `limit` is coerced because query values are
+ * strings.
  */
 export const doneWhenCheckQuerySchema = z
   .object({
-    cursor: z.uuid().optional(),
+    cursor: doneWhenCheckCursorSchema.optional(),
     limit: z.coerce
       .number()
       .int()
@@ -50,22 +72,23 @@ export const doneWhenCheckItemSchema = z
 export type DoneWhenCheckItem = z.infer<typeof doneWhenCheckItemSchema>
 
 /**
- * A page. `nextCursor` is the last item's id when more follow, and null on the
- * last page, after which the next read starts from the oldest again.
+ * A page. `nextCursor` is the last item's position when more follow, and null
+ * on the last page, after which the next read starts from the oldest again.
  */
 export const doneWhenCheckResponseSchema = z
   .object({
     commitments: z.array(doneWhenCheckItemSchema).max(MAX_DONE_WHEN_CHECK_BATCH),
     hasMore: z.boolean(),
-    nextCursor: z.uuid().nullable(),
+    nextCursor: doneWhenCheckCursorSchema.nullable(),
   })
   .strict()
   .refine((page) => (page.nextCursor !== null) === page.hasMore, {
     message: 'nextCursor is set exactly when hasMore is true',
     path: ['nextCursor'],
   })
-  .refine((page) => page.nextCursor === null || page.nextCursor === page.commitments.at(-1)?.id, {
-    message: 'nextCursor is the last commitment on the page',
-    path: ['nextCursor'],
-  })
+  .refine(
+    (page) =>
+      page.nextCursor === null || page.nextCursor.endsWith(`_${page.commitments.at(-1)?.id}`),
+    { message: 'nextCursor is the last commitment on the page', path: ['nextCursor'] },
+  )
 export type DoneWhenCheckResponse = z.infer<typeof doneWhenCheckResponseSchema>

@@ -237,6 +237,7 @@ export {
   type DoneWhenCheckItem,
   type DoneWhenCheckQuery,
   type DoneWhenCheckResponse,
+  doneWhenCheckCursorSchema,
   doneWhenCheckItemSchema,
   doneWhenCheckQuerySchema,
   doneWhenCheckResponseSchema,
