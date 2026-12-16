@@ -928,6 +928,29 @@ async function restRemember(key: string, memoryType: string, label: string): Pro
   return ((await res.json()) as { memory: { id: string } }).memory.id
 }
 
+/**
+ * `remember` acks before its embedding lands: the background write sets
+ * `embedding` and `updated_at = now()` (memory-embedding.ts). A test that
+ * snapshots `updated_at` right after remembering can see it move between two
+ * reads (#631). Wait until each memory's embed attempt has settled, with the
+ * vector stored or an `embed_failed` event recorded, so nothing is in flight.
+ */
+async function waitForEmbedSettled(ids: string[], timeoutMs = 10_000): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const pending = await ownerPool.query(
+      `SELECT count(*)::int AS n FROM memories m
+        WHERE m.id = ANY($1::uuid[]) AND m.embedding IS NULL
+          AND NOT EXISTS (SELECT 1 FROM memory_events e
+                           WHERE e.memory_id = m.id AND e.event_kind = 'embed_failed')`,
+      [ids],
+    )
+    if ((pending.rows[0] as { n: number }).n === 0) return
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  throw new Error('waitForEmbedSettled: embedding still pending before timeout')
+}
+
 describe('revise archive disposition parity (issue #217)', () => {
   it('same per-id outcomes over REST (URL id) and MCP (memoryIds), audited per transport', async () => {
     const restId = await restRemember(keyA, 'decision', 'archive-rest')
@@ -1029,6 +1052,7 @@ describe('revise reaffirm disposition parity (issue #218)', () => {
       key: keyA,
       body: { kind: 'archive' },
     })
+    await waitForEmbedSettled([restId, mcpId])
     const before = await ownerPool.query(
       'SELECT id, content, status, updated_at, recorded_at, valid_from, valid_to FROM memories WHERE id = ANY($1::uuid[]) ORDER BY id',
       [[restId, mcpId]],
