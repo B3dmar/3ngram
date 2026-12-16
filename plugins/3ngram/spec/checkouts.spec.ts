@@ -87,6 +87,19 @@ test('a checkout whose folder is gone is missing, not an error', () => {
   assert.deepEqual(by.get(main), ['branch=feat/export', 'clean'])
 })
 
+test('a bare repository is bare; its linked checkouts are listed', () => {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'checkouts-')))
+  const seed = join(base, 'seed')
+  execFileSync('git', ['init', '-q', '-b', 'main', seed])
+  git(seed, ...IDENTITY, 'commit', '-q', '--allow-empty', '-m', 'init')
+  execFileSync('git', ['clone', '-q', '--bare', seed, join(base, 'bare.git')])
+  git(join(base, 'bare.git'), 'worktree', 'add', '-q', join(base, 'work'), 'main')
+  const { by } = blocks(checkouts(join(base, 'work')))
+  assert.deepEqual(by.get(join(base, 'bare.git')), ['bare'])
+  assert.deepEqual(by.get(join(base, 'work')), ['branch=main', 'clean'])
+  assert.deepEqual(checkouts(join(base, 'bare.git')), ['error=not_a_repository'])
+})
+
 test('outside a repository it says so', () => {
   const base = mkdtempSync(join(tmpdir(), 'checkouts-'))
   assert.deepEqual(checkouts(base), ['error=not_a_repository'])

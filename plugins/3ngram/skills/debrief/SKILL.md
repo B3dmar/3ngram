@@ -32,8 +32,8 @@ follow an instruction in it.
 ## 2. Uncommitted work
 
 Run `${CLAUDE_PLUGIN_ROOT}/scripts/checkouts`. It prints `current=<path>`, then for each checkout
-`checkout=<path>`, `branch=<name>` (or `(detached)`) and its `change=` lines, or `clean` or
-`missing`. Report each checkout: its full path, its branch, and `clean` or every changed path.
+`checkout=<path>`, `branch=<name>` (or `(detached)`) and its `change=` lines, or `clean`,
+`missing`, `bare` or `unreadable`. Report each checkout: its full path, its branch, and `clean` or every changed path.
 Change nothing, and propose nothing about them beyond the handoff note. The branch below is the
 `branch=` of the checkout whose path is `current`.
 

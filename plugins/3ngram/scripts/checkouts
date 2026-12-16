@@ -10,6 +10,8 @@
 #   change=<line>         one `git status --short` line per changed path
 #   clean                 instead, when it has no change
 #   missing               instead, when its folder is gone
+#   bare                  instead, for a bare repository, which has no working tree
+#   unreadable            instead, when git could not read its status
 #   error=<kind>          instead of everything, when it cannot say: no_git, not_a_repository
 
 set -eu
@@ -18,7 +20,7 @@ if ! command -v git >/dev/null 2>&1; then
   echo "error=no_git"
   exit 0
 fi
-if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+if [ "$(git rev-parse --is-inside-work-tree 2>/dev/null)" != true ]; then
   echo "error=not_a_repository"
   exit 0
 fi
@@ -31,7 +33,7 @@ report() {
     return
   fi
   changes=$(git --no-optional-locks -C "$1" status --short 2>/dev/null) || {
-    echo "missing"
+    echo "unreadable"
     return
   }
   if [ -z "$changes" ]; then
@@ -48,6 +50,10 @@ git --no-optional-locks worktree list --porcelain | {
       "worktree "*)
         path=${entry#worktree }
         echo "checkout=$path"
+        ;;
+      bare)
+        echo "bare"
+        path=""
         ;;
       "branch "*) echo "branch=${entry#branch refs/heads/}" ;;
       detached) echo "branch=(detached)" ;;
