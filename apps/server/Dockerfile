@@ -60,7 +60,8 @@ ENV NODE_ENV=production
 RUN rm -rf /usr/local/lib/node_modules/npm \
   && rm -f /usr/local/bin/npm /usr/local/bin/npx
 # CVE-2025-6020 (pam), CVE-2026-124851 (zstd), CVE-2026-85091 (zlib),
-# CVE-2026-136270 (glibc) and CVE-2026-53613 (util-linux) are fixed in Debian 12
+# CVE-2026-136270 (glibc), CVE-2026-53613 (util-linux) and CVE-2026-150246
+# (shadow: login, passwd) are fixed in Debian 12
 # security updates, while upstream node:26.13.1-bookworm-slim has not been
 # rebuilt with them yet. Upgrade only those packages, pinned to their fixed
 # versions so the build fails loudly if a candidate moves. Drop this step once
@@ -73,6 +74,8 @@ RUN apt-get update \
     libpam0g=1.5.2-6+deb12u3 \
     libzstd1=1.5.4+dfsg2-5+deb12u1 \
     zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+    login=1:4.13.1+dfsg1-0+deb12u1 \
+    passwd=1:4.13.1+dfsg1-0+deb12u1 \
     libc-bin=2.36-9+deb12u15 \
     libc6=2.36-9+deb12u15 \
     bsdutils=1:2.38.1-5+deb12u4 \

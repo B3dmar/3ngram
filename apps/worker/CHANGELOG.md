@@ -1,5 +1,11 @@
 # @3ngram/worker
 
+## 1.16.1
+
+### Patch Changes
+
+- d1065db: Upgrade `login` and `passwd` in the server and worker images to the Debian 12 security fix for CVE-2026-150246, pinned until the `node:26.13.1-bookworm-slim` base ships it.
+
 ## 1.16.0
 
 ### Patch Changes
