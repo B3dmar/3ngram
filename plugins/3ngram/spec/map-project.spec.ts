@@ -114,6 +114,18 @@ test('an entry that is there as it is writes nothing', () => {
   assert.equal(readFileSync(s.file, 'utf8'), handwritten)
 })
 
+test('an empty object, on one line, is an empty file', () => {
+  const s = space()
+  const widgets = s.repository('widgets', 'https://github.com/example/widgets')
+  mkdirSync(join(s.config, '3ngram'), { recursive: true })
+  writeFileSync(s.file, '{}\n')
+  assert.equal(s.run(SCRIPT, widgets, 'write', A, 'work', 'widgets').get('action'), 'added')
+  assert.equal(
+    readFileSync(s.file, 'utf8'),
+    `{\n  ${line('github.com/example/widgets', A, 'work', 'widgets')}\n}\n`,
+  )
+})
+
 test('a file not in setup form is never rewritten', () => {
   const s = space()
   const widgets = s.repository('widgets', 'https://github.com/example/widgets')
@@ -123,6 +135,7 @@ test('a file not in setup form is never rewritten', () => {
     `{ ${line('github.com/example/other', A, 'work', 'other')} }\n`,
     `{\n  ${line('github.com/example/other', A, 'work', 'other')}\n}\n// note\n`,
     `{\n  ${line('github.com/example/other', A, 'work', 'other')}\n`,
+    `{}\n{\n}\n`,
   ]
   for (const form of forms) {
     writeFileSync(s.file, form)

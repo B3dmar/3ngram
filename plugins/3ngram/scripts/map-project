@@ -118,6 +118,7 @@ rewrite() {
     line == "" { next }
     { n++ }
     line == "{" { if (n != 1) bad = 1; opened++; next }
+    line == "{}" { if (n != 1) bad = 1; opened++; closed++; last = n; next }
     line == "}" { closed++; last = n; next }
     line ~ /^"[^"\\]*"[ \t]*:[ \t]*\{[ \t]*"accountId"[ \t]*:[ \t]*"[^"\\]*"[ \t]*,[ \t]*"scope"[ \t]*:[ \t]*"[^"\\]*"[ \t]*,[ \t]*"project"[ \t]*:[ \t]*"[^"\\]*"[ \t]*\}[ \t]*,?$/ {
       if (opened != 1 || closed) bad = 1
@@ -155,6 +156,7 @@ fi
 
 if mkdir -p "$folder" 2>/dev/null &&
   temporary=$(mktemp "$folder/.projects.json.XXXXXX" 2>/dev/null); then
+  trap 'rm -f "$temporary"; exit 1' HUP INT TERM
   if rewrite >"$temporary" 2>/dev/null && mv -f "$temporary" "$mapping_file" 2>/dev/null; then
     case $action in
       add) echo "action=added" ;;
