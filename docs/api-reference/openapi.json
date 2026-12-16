@@ -8123,6 +8123,28 @@
               }
             },
             "description": "The commitment is not open or waiting, its doneWhen is not the reference, or the memory reference is not done or was superseded"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "account_deleted"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The account was erased while the request was in flight"
           }
         },
         "summary": "Stage a resolution proposal from a commitment's doneWhen evidence: a local checker observed the PR merged, the issue completed or the memory resolved. The owner accepts or rejects it in review_proposals; nothing resolves automatically. A memory reference is read by the server, which ignores the claimed state. outcome is staged, pending (a proposal of either source was already waiting, so nothing was staged) or decided (this commitment, reference and state were proposed and decided before, so it is never staged again)."

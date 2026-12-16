@@ -927,6 +927,7 @@ its row here even when its name and kind are unchanged.
 | `getUserProfileAttributes` | function | `673f97623df1` |
 | `getWriteScopePolicy` | function | `c9edb51fecd6` |
 | `grantAccount` | function | `91b36e362e79` |
+| `guardEvidenceStaging` | function | `b02f17950264` |
 | `heartbeatSession` | function | `f792e4d2366f` |
 | `incrementWindowCounter` | function | `36c4508075c1` |
 | `insertApiKey` | function | `e0020f05cd8f` |

@@ -193,6 +193,7 @@ export {
   type EvidenceProposalKey,
   findEvidenceProposal,
   findPendingResolutionProposal,
+  guardEvidenceStaging,
   insertEvidenceProposal,
   type MemoryReferenceRow,
   readCommitmentForEvidence,

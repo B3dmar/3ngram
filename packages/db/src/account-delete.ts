@@ -309,10 +309,12 @@ export async function eraseAccountData(
   // keys on the reference and NULLs are distinct, so redacting two rows of one
   // commitment can never collide. The rest of the row (ids, source, the observed
   // state and time, a probability, status, timestamps) stays as the skeleton the
-  // other proposal tables keep, with no DELETE grant. retention_proposals (the
-  // forgetting pass) are left alone: ids, an action, probabilities keyed by
-  // action names and item refs, the judge's model name, status and timestamps,
-  // and no user text.
+  // other proposal tables keep, with no DELETE grant. The one writer of the
+  // reference, the evidence staging route, takes guardEvidenceStaging first
+  // (evidence-proposals.ts), so it cannot write one back after this commits.
+  // retention_proposals (the forgetting pass) are left alone: ids, an action,
+  // probabilities keyed by action names and item refs, the judge's model name,
+  // status and timestamps, and no user text.
   await tx
     .update(resolutionProposals)
     .set({ evidenceReference: null })

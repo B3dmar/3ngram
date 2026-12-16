@@ -14,10 +14,22 @@
 //     records its own observation time: a resolved commitment and a blocker
 //     that resolve archived are done; an open or expired commitment and an
 //     archived-not-resolved blocker are not; a superseded memory reports its
-//     successor.
-import { CommitmentNotFoundError, closeDb } from '@3ngram/db'
+//     successor;
+//   - an account erased while a request waits is refused (AccountDeletedError),
+//     so the reference erasure cleared is never written back.
+import { AccountDeletedError, CommitmentNotFoundError, closeDb } from '@3ngram/db'
 import type { ActorKind, StageEvidenceProposalBody } from '@3ngram/schema'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+// The two-connection harness runs its held transaction on the db package's own
+// sources, so the erasure below is the source module too, and so is its pool.
+import { eraseAccountData } from '../../../db/src/account-delete.js'
+import { closeDb as closeSourceDb } from '../../../db/src/client.js'
+import {
+  holdOpen,
+  releaseHeld,
+  track,
+  waitForLockWait,
+} from '../../../db/test/integration/concurrency.js'
 import {
   closePools,
   ownerPool,
@@ -50,9 +62,11 @@ beforeAll(async () => {
   userB = await seedUser(`evidence-stage-b-${crypto.randomUUID()}@test.local`)
 })
 beforeEach(resetDomainTables)
+afterEach(releaseHeld)
 afterAll(async () => {
   await resetDomainTables()
   await closeDb()
+  await closeSourceDb()
   await closePools()
 })
 
@@ -270,5 +284,19 @@ describe('memory references are read by the server (issue #662)', () => {
     expect(error.successorId).toBe(successor)
     expect(error.message).toContain(successor)
     expect(await proposalCount(userA)).toBe(0)
+  })
+})
+
+describe('staging against account erasure (issue #662)', () => {
+  it('refuses a request that waited on an erasure, writing no reference back', async () => {
+    const userC = await seedUser(`evidence-stage-c-${crypto.randomUUID()}@test.local`)
+    const memoryId = await remembered(userC, 'commitment', { doneWhen: PR })
+    const erase = holdOpen(userC, (tx) => eraseAccountData(tx, userC, new Date()))
+    await erase.ready
+    const staging = track(stageEvidenceProposal(userC, body(memoryId, PR), NOW))
+    await waitForLockWait({ locktype: 'advisory', blockedBy: erase.pid })
+    await erase.commit()
+    await expect(staging).rejects.toBeInstanceOf(AccountDeletedError)
+    expect(await proposalCount(userC)).toBe(0)
   })
 })

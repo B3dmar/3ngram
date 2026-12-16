@@ -13,8 +13,21 @@
 import type { EvidenceDoneState } from '@3ngram/schema'
 import { and, desc, eq, inArray, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
+import { guardSessionMutation } from './credential-guard.js'
 import { RESOLUTION_PROPOSAL_COLUMNS, type ResolutionProposalRow } from './resolution-proposals.js'
 import { commitments, memories, memoryEdges, resolutionProposals } from './schema/memory.js'
+
+/**
+ * The FIRST statement of a staging transaction. A proposal copies `doneWhen`
+ * into `evidence_reference`, user content that account erasure clears
+ * (account-delete.ts). Taking the account-lifecycle lock in shared mode and
+ * re-checking the tombstone under it orders this transaction against an
+ * erasure: one that already ran makes this throw AccountDeletedError, and one
+ * that starts later waits until this commits, then clears what it wrote.
+ */
+export async function guardEvidenceStaging(tx: TenantTx, userId: string): Promise<void> {
+  await guardSessionMutation(tx, userId)
+}
 
 /** The commitment a staging request names: its FSM status and current `doneWhen`. */
 export interface EvidenceCommitmentRow {

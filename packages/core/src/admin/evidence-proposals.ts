@@ -16,6 +16,7 @@ import {
   type EvidenceProposalKey,
   findEvidenceProposal,
   findPendingResolutionProposal,
+  guardEvidenceStaging,
   insertEvidenceProposal,
   type MemoryReferenceRow,
   readCommitmentForEvidence,
@@ -25,6 +26,7 @@ import {
 } from '@3ngram/db'
 import {
   DONE_STATE_BY_REFERENCE_KIND,
+  type DoneWhenReference,
   EVIDENCE_OBSERVED_AT_MAX_SKEW_MS,
   type EvidenceRefusal,
   evidenceRefusalText,
@@ -35,6 +37,9 @@ import type { ResolutionProposalRecord } from './proposals.js'
 
 /** Commitment states a proposal can still be accepted from. */
 const PROPOSABLE_STATUSES: ReadonlySet<string> = new Set(['open', 'waiting'])
+
+/** Insert attempts: a conflict can only repeat while concurrent proposals keep being decided. */
+const STAGE_ATTEMPTS = 3
 
 /** The server refused to stage; `code` says why, the message is fixed text. */
 export class EvidenceStageRefusedError extends Error {
@@ -94,7 +99,9 @@ export type StageEvidenceOutcome =
  * Then, in order: a pending proposal of either source is returned and nothing
  * is staged; an evidence proposal staged before for the same (commitment,
  * reference, state) is returned, decided, and never staged again; otherwise one
- * is staged. A concurrent request that wins either unique index is read back.
+ * is staged. A concurrent request that wins either unique index is read back;
+ * if it was decided before the read-back, eligibility is checked again and the
+ * insert retried. An account erased in flight is AccountDeletedError.
  */
 export async function stageEvidenceProposal(
   userId: string,
@@ -110,42 +117,52 @@ export async function stageEvidenceProposal(
   if (reference === null) throw new EvidenceStageRefusedError('reference_mismatch')
 
   return withTenant(userId, async (tx) => {
-    const commitment = await readCommitmentForEvidence(tx, userId, input.memoryId)
-    if (commitment === undefined) throw new CommitmentNotFoundError(input.memoryId, 'memory')
-    if (!PROPOSABLE_STATUSES.has(commitment.status)) {
-      throw new EvidenceStageRefusedError('commitment_not_open')
+    // FIRST statement (lock order: account-lifecycle before every other lock),
+    // so the reference this copies can never land after an erasure.
+    await guardEvidenceStaging(tx, userId)
+    const state = DONE_STATE_BY_REFERENCE_KIND[reference.kind]
+    const key: EvidenceProposalKey = { memoryId: input.memoryId, reference: input.reference, state }
+    // A conflict whose winner was decided before the read-back leaves nothing to
+    // return: check eligibility again and retry, a bounded number of times.
+    for (let attempt = 0; attempt < STAGE_ATTEMPTS; attempt++) {
+      const observedAt = await eligibleObservation(tx, userId, input, reference, claimedAt, now)
+      const existing = await settled(tx, userId, key)
+      if (existing !== undefined) return existing
+      const staged = await insertEvidenceProposal(tx, userId, key, observedAt)
+      if (staged !== undefined) return { outcome: 'staged', proposal: staged }
     }
-    if (commitment.doneWhen !== input.reference) {
-      throw new EvidenceStageRefusedError('reference_mismatch')
-    }
-
-    let observedAt = claimedAt
-    if (reference.kind === 'memory') {
-      const verdict = memoryReferenceVerdict(
-        await readMemoryReference(tx, userId, reference.memoryId),
-      )
-      if (!verdict.done) {
-        throw verdict.supersededBy === null
-          ? new EvidenceStageRefusedError('target_not_done')
-          : new EvidenceStageRefusedError('target_superseded', verdict.supersededBy)
-      }
-      observedAt = now
-    }
-    const key: EvidenceProposalKey = {
-      memoryId: input.memoryId,
-      reference: input.reference,
-      state: DONE_STATE_BY_REFERENCE_KIND[reference.kind],
-    }
-
-    const existing = await settled(tx, userId, key)
-    if (existing !== undefined) return existing
-    const staged = await insertEvidenceProposal(tx, userId, key, observedAt)
-    if (staged !== undefined) return { outcome: 'staged', proposal: staged }
-    // A concurrent request held a unique index between the reads and the insert.
-    const raced = await settled(tx, userId, key)
-    if (raced !== undefined) return raced
-    throw new Error('evidence proposal insert conflicted with no proposal to return')
+    throw new Error('evidence proposal insert kept conflicting with no proposal to return')
   })
+}
+
+/**
+ * Refuse unless the commitment may take this observation; return the time to
+ * record: the claim for a GitHub reference, the server's own for a memory one.
+ */
+async function eligibleObservation(
+  tx: TenantTx,
+  userId: string,
+  input: StageEvidenceProposalBody,
+  reference: DoneWhenReference,
+  claimedAt: Date,
+  now: Date,
+): Promise<Date> {
+  const commitment = await readCommitmentForEvidence(tx, userId, input.memoryId)
+  if (commitment === undefined) throw new CommitmentNotFoundError(input.memoryId, 'memory')
+  if (!PROPOSABLE_STATUSES.has(commitment.status)) {
+    throw new EvidenceStageRefusedError('commitment_not_open')
+  }
+  if (commitment.doneWhen !== input.reference) {
+    throw new EvidenceStageRefusedError('reference_mismatch')
+  }
+  if (reference.kind !== 'memory') return claimedAt
+  const verdict = memoryReferenceVerdict(await readMemoryReference(tx, userId, reference.memoryId))
+  if (!verdict.done) {
+    throw verdict.supersededBy === null
+      ? new EvidenceStageRefusedError('target_not_done')
+      : new EvidenceStageRefusedError('target_superseded', verdict.supersededBy)
+  }
+  return now
 }
 
 /** A pending proposal for the commitment, else this key's earlier proposal. */
