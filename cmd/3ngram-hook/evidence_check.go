@@ -25,12 +25,15 @@ import (
 // is staged as an evidence resolution proposal (evidence_stage.go). Nothing
 // resolves: the owner reviews each proposal.
 //
-// Each reference is checked at most once in 24 hours, remembered in
-// $XDG_CACHE_HOME/3ngram/commitment-checks.json (default ~/.cache/...), which
-// also keeps the read's cursor so a later run reads the commitments after
-// this page. Every call has a timeout. A failure (gh missing or signed out, a
-// rate limit, the network) is reported on stderr, stages nothing for what it
-// stopped, and the command still exits 0.
+// Each reference is read at most once in 24 hours: what it said is remembered
+// in $XDG_CACHE_HOME/3ngram/commitment-checks.json (default ~/.cache/...), and
+// every commitment naming a done reference is staged once a day from that one
+// observation. The file also keeps the read's cursor, so a later run reads the
+// commitments after this page. A lock beside it lets one run at a time load,
+// check and save; a run that finds it held checks nothing. Every call has a
+// timeout. A failure (gh missing or signed out, a rate limit, the network) is
+// reported on stderr, stages nothing for what it stopped, and the command
+// still exits 0.
 //
 // Hard rule 6: stderr and the stdout summary carry ids, kinds and counts only,
 // never a reference, a title or content. The cache stores a hash of each
@@ -43,6 +46,8 @@ const (
 	checkCallTimeout    = 15 * time.Second
 	checkCacheVersion   = 1
 	checkCacheFile      = "commitment-checks.json"
+	checkLockFile       = "commitment-checks.lock"
+	checkLockWait       = 2 * time.Second
 	checkStderrPrefix   = "3ngram-hook: commitments check: "
 	notDoneUnrecognised = "unrecognised_reference"
 )
@@ -67,8 +72,19 @@ type checkCache struct {
 }
 
 type checkAccount struct {
-	Cursor  *string           `json:"cursor"`
-	Checked map[string]string `json:"checked"`
+	Cursor *string `json:"cursor"`
+	// What each reference said when it was last read, by reference hash.
+	Observed map[string]checkObservation `json:"observed"`
+	// When each (commitment, reference) was last answered by the staging
+	// route, by hash, so a commitment is staged once a day, not once per
+	// reference.
+	Staged map[string]string `json:"staged"`
+}
+
+type checkObservation struct {
+	At    string `json:"at"`
+	Done  bool   `json:"done"`
+	State string `json:"state,omitempty"`
 }
 
 // checkSummary is the one stdout line: counts only.
@@ -108,6 +124,15 @@ func commitmentsCheckMain(parent context.Context, args []string, stdout, stderr 
 		return 0
 	}
 	path, pathOK := checkCachePath()
+	if pathOK {
+		unlock, locked := lockCheckCache(ctx, path)
+		if !locked {
+			fmt.Fprintln(stderr, checkStderrPrefix+"another check is running; nothing checked")
+			writeCheckSummary(stdout, checkSummary{})
+			return 0
+		}
+		defer unlock()
+	}
 	cache := loadCheckCache(path)
 	account := cache.account(apiHost(cfg.base) + " " + credentialHash(cfg.key))
 	summary := checkCommitments(ctx, cfg, account, now, stderr)
@@ -150,60 +175,67 @@ func checkCommitments(ctx context.Context, cfg readConfig, account *checkAccount
 	}
 	summary.Read, summary.HasMore = len(page.Commitments), page.HasMore
 
-	githubStopped, apiStopped := false, false
+	githubStopped, apiStopped, retryPage := false, false, false
 	for _, c := range page.Commitments {
 		if apiStopped {
 			summary.Deferred++
 			continue
 		}
-		key := referenceKey(c.DoneWhen)
-		if checkedRecently(account, key, now()) {
-			summary.Cached++
-			continue
-		}
-		ref, ok := parseDoneRef(c.DoneWhen)
-		if !ok {
-			fmt.Fprintf(stderr, "%scommitment %s: %s\n", checkStderrPrefix, c.MemoryID, notDoneUnrecognised)
-			summary.NotDone++
-			account.Checked[key] = now().UTC().Format(time.RFC3339)
-			continue
-		}
-		var verdict doneVerdict
-		var failure *readError
-		switch ref.Kind {
-		case doneRefMemory:
-			verdict, failure = checkMemoryReference(ctx, cfg, ref.MemoryID)
-		default:
-			if githubStopped {
+		refKey := hashKey(c.DoneWhen)
+		obs, fresh := account.observation(refKey, now())
+		if !fresh {
+			ref, ok := parseDoneRef(c.DoneWhen)
+			var verdict doneVerdict
+			var failure *readError
+			switch {
+			case !ok:
+				fmt.Fprintf(stderr, "%scommitment %s: %s\n", checkStderrPrefix, c.MemoryID, notDoneUnrecognised)
+			case ref.Kind == doneRefMemory:
+				verdict, failure = checkMemoryReference(ctx, cfg, ref.MemoryID)
+			case githubStopped:
 				summary.Deferred++
 				continue
+			default:
+				verdict, failure = checkGitHubReference(ctx, ref)
+				if failure != nil && batchFatal(failure.Kind) {
+					githubStopped = true
+				}
 			}
-			verdict, failure = checkGitHubReference(ctx, ref)
-			if failure != nil && batchFatal(failure.Kind) {
-				githubStopped = true
+			if failure != nil {
+				logCheckFailure(stderr, failure)
+				summary.Failed++
+				if failure.Route != "github" && checkStopsRun(failure.Kind) {
+					apiStopped = true
+				}
+				if checkRetryable(failure.Kind) {
+					retryPage = true
+				}
+				continue
 			}
-		}
-		if failure != nil {
-			logCheckFailure(stderr, failure)
-			summary.Failed++
-			if failure.Route != "github" && checkStopsRun(failure.Kind) {
-				apiStopped = true
-			}
-			continue
-		}
-		if !verdict.Done {
 			if verdict.Reason == notDoneSuperseded {
 				fmt.Fprintf(stderr, "%scommitment %s: done-when memory superseded; point doneWhen at its successor\n", checkStderrPrefix, c.MemoryID)
 			}
-			summary.NotDone++
-			account.Checked[key] = now().UTC().Format(time.RFC3339)
+			obs = checkObservation{At: now().UTC().Format(time.RFC3339), Done: verdict.Done, State: verdict.State}
+			account.Observed[refKey] = obs
+		}
+		if !obs.Done {
+			if fresh {
+				summary.Cached++
+			} else {
+				summary.NotDone++
+			}
+			continue
+		}
+		stagedKey := hashKey(c.MemoryID + " " + c.DoneWhen)
+		if within(account.Staged[stagedKey], now()) {
+			summary.Cached++
 			continue
 		}
 		stageCtx, cancel := context.WithTimeout(ctx, checkCallTimeout)
 		outcome, serr := stageEvidence(stageCtx, cfg, stageBody{
 			MemoryID:      c.MemoryID,
 			Reference:     c.DoneWhen,
-			ObservedState: verdict.State,
+			ObservedState: obs.State,
 			ObservedAt:    now().UTC().Format("2006-01-02T15:04:05.000Z"),
 		})
 		cancel()
@@ -212,6 +244,9 @@ func checkCommitments(ctx context.Context, cfg readConfig, account *checkAccount
 			summary.Failed++
 			if checkStopsRun(serr.Kind) {
 				apiStopped = true
+			}
+			if checkRetryable(serr.Kind) {
+				retryPage = true
 			}
 			continue
 		}
@@ -226,12 +261,24 @@ func checkCommitments(ctx context.Context, cfg readConfig, account *checkAccount
 			fmt.Fprintf(stderr, "%scommitment %s: staging refused\n", checkStderrPrefix, c.MemoryID)
 			summary.Refused++
 		}
-		account.Checked[key] = now().UTC().Format(time.RFC3339)
+		account.Staged[stagedKey] = now().UTC().Format(time.RFC3339)
 	}
-	if !apiStopped {
+	// A page with work a retry could finish is read again next run; otherwise
+	// the walk moves on. A signed-out or missing gh is not retried here: it
+	// needs the user, and the walk comes back to those references.
+	if !apiStopped && !retryPage {
 		account.Cursor = page.NextCursor
 	}
 	return summary
+}
+
+// checkRetryable is a failure the next run may not meet.
+func checkRetryable(kind string) bool {
+	switch kind {
+	case kindRateLimited, kindTimeout, kindCancelled, kindUnavailable:
+		return true
+	}
+	return false
 }
 
 // checkStopsRun is a 3ngram API failure every later call would hit too.
@@ -267,7 +314,40 @@ func checkMemoryReference(ctx context.Context, cfg readConfig, memoryID string) 
 		}
 		return doneVerdict{}, failure
 	}
-	return memoryDoneState(memory), nil
+	verdict := memoryDoneState(memory)
+	if !verdict.Done || memory.MemoryType != "blocker" {
+		return verdict, nil
+	}
+	// An archived blocker with closed validity was either archived by
+	// `resolve` (done) or archived and then revised (superseded). The detail
+	// cannot tell them apart; its history can: a supersedes or updates
+	// successor means revised.
+	historyPath, _ := memoryPath(memoryID, "/history")
+	var history memoryHistorySuccessors
+	if failure := apiGet(callCtx, cfg, "memory", historyPath, &history); failure != nil {
+		return doneVerdict{}, failure
+	}
+	if history.DirectRelationships == nil || history.DirectRelationships.Successors == nil {
+		return doneVerdict{}, &readError{Kind: kindBadResponse, Route: "memory"}
+	}
+	for _, rel := range *history.DirectRelationships.Successors {
+		if rel.Edge.EdgeType == "supersedes" || rel.Edge.EdgeType == "updates" {
+			return doneVerdict{Reason: notDoneSuperseded}, nil
+		}
+	}
+	return verdict, nil
+}
+
+// memoryHistorySuccessors is the one part of GET /api/v1/memories/:id/history
+// the check reads: the edge types of the memory's direct successors.
+type memoryHistorySuccessors struct {
+	DirectRelationships *struct {
+		Successors *[]struct {
+			Edge struct {
+				EdgeType string `json:"edgeType"`
+			} `json:"edge"`
+		} `json:"successors"`
+	} `json:"directRelationships"`
 }
 
 // logCheckFailure is one stderr line: where it failed, the kind and the status.
@@ -275,20 +355,22 @@ func logCheckFailure(stderr io.Writer, e *readError) {
 	fmt.Fprintf(stderr, "%s%s\n", checkStderrPrefix, e.Error())
 }
 
-// referenceKey is the cache key for a reference: a hash, so the cache file
-// never holds the reference itself.
-func referenceKey(reference string) string {
-	sum := sha256.Sum256([]byte(reference))
+// hashKey is a cache key: a hash, so the cache file never holds a reference.
+func hashKey(value string) string {
+	sum := sha256.Sum256([]byte(value))
 	return hex.EncodeToString(sum[:16])
 }
 
-func checkedRecently(account *checkAccount, key string, now time.Time) bool {
-	at, ok := account.Checked[key]
-	if !ok {
-		return false
-	}
+// within reports whether an RFC 3339 time is less than a day before now.
+func within(at string, now time.Time) bool {
 	t, err := time.Parse(time.RFC3339, at)
 	return err == nil && now.Sub(t) < checkInterval && !t.After(now)
+}
+
+// observation is a reference's last read, if it was less than a day ago.
+func (a *checkAccount) observation(key string, now time.Time) (checkObservation, bool) {
+	obs, ok := a.Observed[key]
+	return obs, ok && within(obs.At, now)
 }
 
 func (c *checkCache) account(key string) *checkAccount {
@@ -302,18 +384,54 @@ func (c *checkCache) account(key string) *checkAccount {
 		a = &checkAccount{}
 		c.Accounts[id] = a
 	}
-	if a.Checked == nil {
-		a.Checked = map[string]string{}
+	if a.Observed == nil {
+		a.Observed = map[string]checkObservation{}
+	}
+	if a.Staged == nil {
+		a.Staged = map[string]string{}
 	}
 	return a
 }
 
-// prune drops check times older than the interval, so the file stays small.
+// prune drops entries older than a day, so the file stays small.
 func (a *checkAccount) prune(now time.Time) {
-	for key := range a.Checked {
-		if !checkedRecently(a, key, now) {
-			delete(a.Checked, key)
+	for key, obs := range a.Observed {
+		if !within(obs.At, now) {
+			delete(a.Observed, key)
 		}
+	}
+	for key, at := range a.Staged {
+		if !within(at, now) {
+			delete(a.Staged, key)
+		}
+	}
+}
+
+// lockCheckCache takes an exclusive lock on a file beside the cache, so two
+// runs (two sessions starting together) never check the same references or
+// overwrite each other's cache. It waits at most checkLockWait; a run that
+// cannot take it checks nothing, since the other run is doing the work.
+func lockCheckCache(ctx context.Context, cachePath string) (func(), bool) {
+	if err := os.MkdirAll(filepath.Dir(cachePath), 0o700); err != nil {
+		return nil, false
+	}
+	f, err := os.OpenFile(filepath.Join(filepath.Dir(cachePath), checkLockFile), os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return nil, false
+	}
+	deadline := time.Now().Add(checkLockWait)
+	for {
+		if syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) == nil {
+			return func() {
+				_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
+				_ = f.Close()
+			}, true
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			_ = f.Close()
+			return nil, false
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

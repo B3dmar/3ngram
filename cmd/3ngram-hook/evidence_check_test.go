@@ -335,3 +335,122 @@ func TestCommitmentsCheckReportsASupersededMemory(t *testing.T) {
 		t.Errorf("stderr = %q", r.stderr)
 	}
 }
+
+// Review round 1: a reference two commitments share is read once and staged
+// for each, on one page and across pages.
+func TestCommitmentsCheckStagesEveryCommitmentSharingAReference(t *testing.T) {
+	gh := installFakeGH(t)
+	s := newCheckServer(t)
+	next := "2026-12-01T00:00:00.000000Z_" + uuidFor("c", 2)
+	s.page("", &next, commitmentFor(1, prMerged), commitmentFor(2, prMerged))
+	s.page(next, nil, commitmentFor(3, prMerged))
+
+	first := runCheck(t, context.Background(), checkNow)
+	second := runCheck(t, context.Background(), checkNow.Add(time.Minute))
+	_, staged, _ := s.snapshot()
+	var ids []string
+	for _, b := range staged {
+		ids = append(ids, b.MemoryID)
+	}
+	want := uuidFor("m", 1) + "," + uuidFor("m", 2) + "," + uuidFor("m", 3)
+	if strings.Join(ids, ",") != want || len(gh.calls()) != 1 {
+		t.Fatalf("staged %v, gh calls %d", ids, len(gh.calls()))
+	}
+	if first.summary.Staged != 2 || second.summary.Staged != 1 {
+		t.Errorf("summaries %+v %+v", first.summary, second.summary)
+	}
+	// The next day the reference is read once more and each commitment staged
+	// once more (the server answers pending for a proposal still waiting).
+	runCheck(t, context.Background(), checkNow.Add(25*time.Hour))
+	if _, staged, _ := s.snapshot(); len(staged) != 5 || len(gh.calls()) != 2 {
+		t.Errorf("next day: staged %d, gh calls %d", len(staged), len(gh.calls()))
+	}
+}
+
+// Review round 1: one run at a time. A run that finds the lock held checks
+// nothing and still exits 0.
+func TestCommitmentsCheckOneRunAtATime(t *testing.T) {
+	gh := installFakeGH(t)
+	s := newCheckServer(t)
+	s.page("", nil, commitmentFor(1, prMerged))
+	path, _ := checkCachePath()
+	unlock, ok := lockCheckCache(context.Background(), path)
+	if !ok {
+		t.Fatal("could not take the lock")
+	}
+	held := runCheck(t, context.Background(), checkNow)
+	requests, _, _ := s.snapshot()
+	if held.code != 0 || len(requests) != 0 || len(gh.calls()) != 0 || !strings.Contains(held.stderr, "another check is running") {
+		t.Fatalf("with the lock held: exit %d, %d requests, stderr %q", held.code, len(requests), held.stderr)
+	}
+	unlock()
+	if free := runCheck(t, context.Background(), checkNow); free.summary.Staged != 1 {
+		t.Errorf("after release: %+v", free.summary)
+	}
+}
+
+// Review round 1: an archived blocker with closed validity was resolved, or
+// archived and then revised. Its history decides.
+func TestCommitmentsCheckTellsAResolvedBlockerFromARevisedOne(t *testing.T) {
+	installFakeGH(t)
+	s := newCheckServer(t)
+	resolved, revised := targetUUID(3), targetUUID(4)
+	blocker := func(id string) string {
+		return `{"id":"` + id + `","memoryType":"blocker","status":"archived","validTo":"2026-12-15T00:00:00.000Z"}`
+	}
+	history := func(edge string) string {
+		successors := `[]`
+		if edge != "" {
+			successors = `[{"memory":{"id":"` + targetUUID(9) + `"},"edge":{"edgeType":"` + edge + `"}}]`
+		}
+		return `{"directRelationships":{"predecessors":[],"successors":` + successors + `,"truncated":false}}`
+	}
+	s.memories[resolved] = blocker(resolved)
+	s.memories[resolved+"/history"] = history("")
+	s.memories[revised] = blocker(revised)
+	s.memories[revised+"/history"] = history("supersedes")
+	s.page("", nil, commitmentFor(1, resolved), commitmentFor(2, revised))
+
+	r := runCheck(t, context.Background(), checkNow)
+	_, staged, _ := s.snapshot()
+	if len(staged) != 1 || staged[0].MemoryID != uuidFor("m", 1) || staged[0].ObservedState != doneStateResolved {
+		t.Fatalf("staged %+v", staged)
+	}
+	if !strings.Contains(r.stderr, uuidFor("m", 2)+": done-when memory superseded") {
+		t.Errorf("stderr = %q", r.stderr)
+	}
+}
+
+// Review round 1: a page with work a retry could finish is read again on the
+// next run; a signed-out gh, which needs the user, does not hold the walk.
+func TestCommitmentsCheckRetriesAPageAfterATransientFailure(t *testing.T) {
+	gh := installFakeGH(t)
+	s := newCheckServer(t)
+	next := "2026-12-01T00:00:00.000000Z_" + uuidFor("c", 1)
+	s.page("", &next, commitmentFor(1, prMerged))
+	s.page(next, nil, commitmentFor(2, issueDone))
+	limited := filepath.Join(gh.dir, "ratelimited")
+	if err := os.WriteFile(limited, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runCheck(t, context.Background(), checkNow)
+	if err := os.Remove(limited); err != nil {
+		t.Fatal(err)
+	}
+	recovered := runCheck(t, context.Background(), checkNow.Add(time.Minute))
+	runCheck(t, context.Background(), checkNow.Add(2*time.Minute))
+	_, staged, cursors := s.snapshot()
+	if strings.Join(cursors, ",") != ",,"+next || recovered.summary.Staged != 1 || len(staged) != 2 {
+		t.Fatalf("cursors %q, recovered %+v, staged %d", cursors, recovered.summary, len(staged))
+	}
+
+	unauth := filepath.Join(gh.dir, "unauthenticated")
+	if err := os.WriteFile(unauth, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	runCheck(t, context.Background(), checkNow.Add(26*time.Hour))
+	runCheck(t, context.Background(), checkNow.Add(26*time.Hour+time.Minute))
+	if _, _, cursors := s.snapshot(); strings.Join(cursors[3:], ",") != ","+next {
+		t.Errorf("signed out, cursors %q", cursors[3:])
+	}
+}
