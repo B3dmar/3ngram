@@ -120,8 +120,8 @@ and — only if the server says yes — continue the turn with the debrief promp
 It implements layer 4 of
 [`session-continuity.mdx`](../../docs/concepts/session-continuity.mdx) and is
 **off unless you set `THREENGRAM_STOP_NUDGE=1`**. With the flag unset the Stop
-hook is byte-for-byte the heartbeat it has always been and never calls a triage
-route at all.
+hook is only the lease heartbeat (the natural key, no message content) and never
+calls a triage route at all.
 
 **3ngram owns the words, the hook owns the trigger.** Each Stop:
 
@@ -235,7 +235,8 @@ empty and `3ngram-hook version` would print no version at all.
 
 `contract_gen.go` is generated and committed, so a source build needs no Node
 toolchain. It carries the bounds the hook must honour before it builds a
-request body (`MAX_BRIEFED_MEMORIES`, and `MAX_SESSION_EXCERPT_LENGTH`, unused since the Stop hook stopped sending the message), mirrored
+request body (`MAX_BRIEFED_MEMORIES`, and `MAX_SESSION_EXCERPT_LENGTH`, unused
+since the Stop hook stopped sending the message), mirrored
 from `packages/schema` by `scripts/gen-hook-contract.mjs`. Regenerate with
 `pnpm run docs:generate` from the repo root; CI's `docs-reference` lane diffs it
 byte for byte, so a schema change that is not regenerated goes red. Nothing else

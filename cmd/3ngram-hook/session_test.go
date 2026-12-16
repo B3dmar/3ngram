@@ -705,6 +705,27 @@ func TestRunHeartbeatSendsOnlyTheNaturalKey(t *testing.T) {
 	}
 }
 
+// TestRuneSafeCut pins the multi-byte back-off that briefing truncation relies on:
+// a cut that would land inside a rune moves back to its first byte.
+func TestRuneSafeCut(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		n    int
+		want int
+	}{
+		{"aé", 2, 1},
+		{"aé", 3, 3},
+		{"héllo", 2, 1},
+		{"abc", 2, 2},
+		{"abc", 9, 3},
+		{"é", 0, 0},
+	} {
+		if got := runeSafeCut(tc.in, tc.n); got != tc.want {
+			t.Errorf("runeSafeCut(%q, %d) = %d, want %d", tc.in, tc.n, got, tc.want)
+		}
+	}
+}
+
 // TestRunHeartbeatSurvivesADeadServer is the invisibility pin: when the server
 // is down the Stop hook still exits 0 and prints nothing on stdout. A hook that
 // can fail a turn is worse than a lapsed lease, which resurrection covers.

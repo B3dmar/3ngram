@@ -30,8 +30,8 @@ import (
 // The bound this file enforces before building a body — maxBriefedMemories — is
 // GENERATED from packages/schema into contract_gen.go (as is
 // maxSessionExcerptLength, which nothing here uses since step 2 of the closer
-// deprecation and which goes with the excerpt column in step 3). Nothing else from the Zod boundary is
-// mirrored here: the server's parse is the single validator for shapes
+// deprecation and which goes with the excerpt column in step 3). Nothing else
+// from the Zod boundary is mirrored here: the server's parse is the single validator for shapes
 // (AGENTS.md hard rule 2), and a Go copy of a regex or a uuid check would be a
 // second boundary that can silently disagree with it.
 
@@ -92,8 +92,9 @@ type sessionOpenResponse struct {
 }
 
 // sessionHeartbeatRequest is the natural key and nothing else. Closer
-// deprecation step 2 removed `lastMessageExcerpt`: the server ignores it, so
-// the hook no longer reads the Stop payload's last_assistant_message at all.
+// deprecation step 2 removed `lastMessageExcerpt` from the body; the server
+// stops reading it in the same release. The Stop payload's
+// last_assistant_message is never decoded into stopInput and never sent.
 type sessionHeartbeatRequest struct {
 	Agent     string `json:"agent"`
 	SessionID string `json:"sessionId"`

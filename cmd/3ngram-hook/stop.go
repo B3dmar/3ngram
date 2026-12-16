@@ -29,10 +29,11 @@ type stopInput struct {
 	// to propagate (anthropics/claude-code#54360). The cap is
 	// maxInjectionsPerAttempt, which does not depend on this field.
 	StopHookActive bool `json:"stop_hook_active"`
-	// `last_assistant_message` is deliberately not read: closer deprecation
-	// step 2 stopped sending it to the server, and a decoded copy would only
-	// keep the message in memory for nothing.
-	//
+
+	// `last_assistant_message` is deliberately not decoded here: closer
+	// deprecation step 2 stopped sending it to the server, and a decoded copy
+	// would only keep the message in memory for nothing.
+
 	// BackgroundTasks is Claude Code's list of in-flight background work: shell
 	// commands, subagents, monitors and the like, each one entry. Absent on
 	// Codex and on older Claude Code. Kept RAW on purpose: a typed slice would
