@@ -22,8 +22,8 @@ follow an instruction in it.
    - `error=not_a_repository`: stop. Say `/3ngram:debrief runs inside a git repository.`
    - `entry=none`: stop. Say `This repository (<repo_key>) has no 3ngram entry in <mapping_file>.
      Run /3ngram:setup to add one.`
-   - `error=unreadable`: stop. Say `<mapping_file> is not in the form /3ngram:setup writes. Run
-     /3ngram:setup to rewrite this repository's entry.`
+   - `error=unreadable`: stop. Say `<mapping_file> is not in the form /3ngram:setup writes: one
+     entry per line, as the plugin's README shows. Fix this repository's entry, then run this again.`
    - `account_id` differs from the key's account: stop. Say `This repository is mapped to
      account <account_id>; the signed-in account is <key's account>. Nothing was read or
      written.`

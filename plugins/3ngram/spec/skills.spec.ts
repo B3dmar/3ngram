@@ -25,11 +25,12 @@ function frontMatter(skill: string): { fields: Map<string, string>; body: string
 }
 
 test('each skill is named after its folder', () => {
-  assert.deepEqual(SKILLS.sort(), ['brief', 'debrief'])
+  assert.deepEqual(SKILLS.sort(), ['brief', 'debrief', 'setup'])
   for (const skill of SKILLS) assert.equal(frontMatter(skill).fields.get('name'), skill)
 })
 
-test('debrief writes memory, so only the user starts it; brief may be offered by Claude', () => {
+test('setup and debrief write, so only the user starts them; brief may be offered by Claude', () => {
+  assert.equal(frontMatter('setup').fields.get('disable-model-invocation'), 'true')
   assert.equal(frontMatter('debrief').fields.get('disable-model-invocation'), 'true')
   assert.equal(frontMatter('brief').fields.has('disable-model-invocation'), false)
 })
@@ -63,4 +64,18 @@ test("debrief's tools are the plugin's own scripts and procedures, with no patte
     `Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/project-entry)`,
     `Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/checkouts)`,
   ])
+})
+
+test("setup's tools are the plugin's own scripts and procedures, and no memory tool", () => {
+  const tools = frontMatter('setup').fields.get('allowed-tools') ?? ''
+  const rules = tools.split(/\s+(?=[A-Z]\w*\()/)
+  assert.equal(rules[0], `Read(/\${CLAUDE_PLUGIN_ROOT}/procedures/**)`)
+  for (const rule of rules.slice(1)) {
+    assert.match(
+      rule,
+      /^Bash\(\$\{CLAUDE_PLUGIN_ROOT\}\/scripts\/[a-z-]+( [a-z-]+)*( \*)?\)$/,
+      rule,
+    )
+  }
+  assert.doesNotMatch(tools, /remember|revise|resolve|git /)
 })

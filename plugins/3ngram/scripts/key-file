@@ -1,0 +1,58 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# The two steps /3ngram:setup takes around the API key, which the user writes
+# in their own terminal. Neither reads the key file or prints the key:
+#
+#   key-file folder   creates the key's folder, $XDG_CONFIG_HOME/3ngram (default
+#                     ~/.config/3ngram), when it is missing, so that
+#                     `umask 077; cat > <folder>/api-key` works; prints
+#                     folder=<path> and action=present, created or failed
+#   key-file verify   runs `3ngram-hook verify`, the hook on PATH, else
+#                     ~/.local/bin/3ngram-hook, and prints its report (the key's
+#                     first 8 characters at most), then result=ok, no_key,
+#                     failed, or no_hook when there is no hook
+
+set -eu
+
+usage() {
+  echo "usage: key-file folder | verify" >&2
+  exit 2
+}
+
+[ $# -eq 1 ] || usage
+
+case $1 in
+  folder)
+    if [ -n "${XDG_CONFIG_HOME:-}" ]; then
+      folder="$XDG_CONFIG_HOME/3ngram"
+    else
+      folder="${HOME:-}/.config/3ngram"
+    fi
+    echo "folder=$folder"
+    if [ -d "$folder" ]; then
+      echo "action=present"
+    elif [ ! -e "$folder" ] && [ ! -L "$folder" ] && (umask 077 && mkdir -p "$folder") 2>/dev/null; then
+      echo "action=created"
+    else
+      echo "action=failed"
+    fi
+    ;;
+  verify)
+    hook=$(command -v 3ngram-hook 2>/dev/null) || hook="${HOME:-}/.local/bin/3ngram-hook"
+    if [ ! -x "$hook" ]; then
+      echo "result=no_hook"
+      exit 0
+    fi
+    # The report goes to stdout; stderr holds advice for a terminal user that
+    # setup replaces with its own, so it is left out.
+    code=0
+    "$hook" verify </dev/null 2>/dev/null || code=$?
+    case $code in
+      0) echo "result=ok" ;;
+      1) echo "result=no_key" ;;
+      *) echo "result=failed" ;;
+    esac
+    ;;
+  *) usage ;;
+esac
