@@ -510,3 +510,33 @@ test('a write naming another account session run or a non-commitment doneWhen is
   })
   assert.equal((await writes()).length, 2)
 })
+
+test('a null sessionRunId writes with no session, and an all-rejected batch never checks the run', async () => {
+  await reset()
+  await tool('a', 'remember', {
+    memoryType: 'note',
+    topic: 'Unattributed',
+    content: 'Saved with no session.',
+    sessionRunId: null,
+  })
+  const batch = await tool('a', 'revise', {
+    kind: 'archive',
+    memoryIds: [fixtureId('a', 1), fixtureId('b', 3)],
+    sessionRunId: fixtureId('b', 1),
+  })
+  assert.deepEqual(
+    batch.outcomes.map((o: Json) => o.reason),
+    ['open_commitment', 'not_found'],
+  )
+  const refused = await call('a', 'revise', {
+    kind: 'archive',
+    memoryIds: [fixtureId('a', 5)],
+    sessionRunId: fixtureId('b', 1),
+  })
+  assert.equal(refused.isError, true, 'an id that would change meets the session check')
+  assert.equal(
+    accountByKey(instance.store(), 'a')?.memories.get(fixtureId('a', 5))?.status,
+    'active',
+  )
+  assert.equal((await writes()).length, 1)
+})

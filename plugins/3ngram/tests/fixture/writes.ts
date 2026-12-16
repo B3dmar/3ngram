@@ -11,7 +11,7 @@ import { type Account, addMemory, isLive, logWrite, type Memory, type Store } fr
 // Arguments arrive already parsed by the hosted input schemas (server.ts);
 // what is checked here are the rules the hosted write path applies after that.
 
-type Filing = { scope?: string; project?: string; tags?: string[]; sessionRunId?: string }
+type Filing = { scope?: string; project?: string; tags?: string[]; sessionRunId?: string | null }
 
 export type RememberInput = Filing & {
   memoryType: MemoryType
@@ -37,7 +37,7 @@ export type ResolveInput = {
   memoryId: string
   status: CommitmentStatus
   reason?: string
-  sessionRunId?: string
+  sessionRunId?: string | null
 }
 
 function header(m: Memory): object {
@@ -62,20 +62,17 @@ function refuseDuplicate(account: Account, content: string, predecessor?: Memory
 /**
  * The hosted checks on ids a write names (assertSessionRunOwnedIn and
  * assertDoneWhenTarget in packages/db): a sessionRunId must be a session row
- * of this account, open or closed; a memory-id doneWhen must name a
+ * of this account, open or closed, and null writes with no session; a memory-id doneWhen must name a
  * commitment or blocker of this account, superseded and archived ones
  * included. Each runs before anything is written.
  */
 function refuseForeignIds(
   store: Store,
   account: Account,
-  input: { sessionRunId?: string; doneWhen?: string | null },
+  input: { sessionRunId?: string | null; doneWhen?: string | null },
 ): void {
   const run = input.sessionRunId
-  if (
-    run !== undefined &&
-    !store.sessions.some((s) => s.account === account.id && s.runId === run)
-  ) {
+  if (run != null && !store.sessions.some((s) => s.account === account.id && s.runId === run)) {
     throw new InputError('unknown sessionRunId for this account')
   }
   if (input.doneWhen == null) return
@@ -157,7 +154,6 @@ function archiveOne(m: Memory | undefined, id: string): Outcome {
   const open = m.commitment?.status === 'open' || m.commitment?.status === 'waiting'
   if (open) return { memoryId: id, outcome: 'rejected', reason: 'open_commitment' }
   if (m.memoryType === 'blocker') return { memoryId: id, outcome: 'rejected', reason: 'blocker' }
-  m.status = 'archived'
   return { memoryId: id, outcome: 'archived' }
 }
 
@@ -165,31 +161,38 @@ function reaffirmOne(m: Memory | undefined, id: string): Outcome {
   if (!m) return { memoryId: id, outcome: 'rejected', reason: 'not_found' }
   if (m.supersededBy) return { memoryId: id, outcome: 'rejected', reason: 'superseded' }
   if (m.status === 'archived') return { memoryId: id, outcome: 'rejected', reason: 'archived' }
-  m.reviewedAt = new Date().toISOString()
   return { memoryId: id, outcome: 'reaffirmed' }
 }
 
-/** Archive or reaffirm: each id gets its own outcome; only changed ids are logged. */
+/**
+ * Archive or reaffirm: each id gets its own outcome first, as the hosted
+ * archiveMemoryIn reports them; the session check runs only when an id will
+ * change, and only changed ids are logged.
+ */
 function dispose(store: Store, account: Account, input: ReviseInput): object {
   const ids = input.memoryIds ?? []
   const one = input.kind === 'archive' ? archiveOne : reaffirmOne
   const outcomes = ids.map((id) => one(account.memories.get(id), id))
   const changed = outcomes.filter((o) => o.outcome === 'archived' || o.outcome === 'reaffirmed')
-  if (changed.length > 0)
-    logWrite(
-      store,
-      account,
-      'revise',
-      changed.map((o) => o.memoryId),
-    )
+  if (changed.length === 0) return { kind: input.kind, outcomes }
+  refuseForeignIds(store, account, input)
+  for (const { memoryId } of changed) {
+    const m = account.memories.get(memoryId) as Memory
+    if (input.kind === 'archive') m.status = 'archived'
+    else m.reviewedAt = new Date().toISOString()
+  }
+  logWrite(
+    store,
+    account,
+    'revise',
+    changed.map((o) => o.memoryId),
+  )
   return { kind: input.kind, outcomes }
 }
 
 export function revise(store: Store, account: Account, input: ReviseInput): object {
-  if (input.kind === 'archive' || input.kind === 'reaffirm' || input.kind === 'move') {
-    refuseForeignIds(store, account, input)
-  }
   if (input.kind === 'archive' || input.kind === 'reaffirm') return dispose(store, account, input)
+  if (input.kind === 'move') refuseForeignIds(store, account, input)
   const old = account.memories.get(input.predecessorId ?? '')
   if (!old) throw new InputError('predecessor not found')
   if (input.kind === 'move') {
