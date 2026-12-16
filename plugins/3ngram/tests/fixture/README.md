@@ -79,3 +79,8 @@ commitment counts as due within 7 days, so the `today` list includes it.
 - `node plugins/3ngram/tests/fixture/check-hook.ts [path to 3ngram-hook]` runs a real hook
   binary against an instance with each account's key: `verify`, `commitments list` and a
   SessionStart `briefing`. It needs the binary, so it runs locally, not in CI.
+- `node plugins/3ngram/tests/fixture/check-account.ts [model]` runs `claude -p` (default model
+  `haiku`) through [`procedures/account.md`](../../procedures/account.md) with account A's key,
+  three times: the only 3ngram server signed in as A (it uses that server), as B (it stops, naming
+  both ids), and two servers, one per account (it picks A's). It checks that the key never
+  appears and no memory write is made. It needs `claude` and `3ngram-hook`, so it runs locally.

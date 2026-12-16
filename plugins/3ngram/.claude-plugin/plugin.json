@@ -7,6 +7,7 @@
   "homepage": "https://github.com/B3dmar/3ngram/tree/main/plugins/3ngram",
   "repository": "https://github.com/B3dmar/3ngram",
   "license": "Apache-2.0",
+  "privacyPolicyUrl": "https://3ngram.ai/privacy",
   "keywords": ["memory", "commitments", "3ngram"],
   "types": "./types/index.d.ts",
   "userConfig": {

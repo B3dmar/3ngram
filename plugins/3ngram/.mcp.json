@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "3ngram": {
+      "type": "http",
+      "url": "https://mcp.3ngram.ai/mcp"
+    }
+  }
+}
