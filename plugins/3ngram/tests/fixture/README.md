@@ -1,0 +1,81 @@
+# Test instance
+
+A fake 3ngram for checking the plugin's setup, brief and debrief without a hosted, shared or
+self-host instance. One local process, on the loopback interface only, serves:
+
+- the REST calls `3ngram-hook` makes, for the account its `X-API-Key` names. Point the hook here
+  with its existing address variable, `THREENGRAM_API_BASE`;
+- one MCP server per account, by URL: `/a/mcp` and `/b/mcp`. They answer `describe_environment`,
+  `briefing`, `search`, `get_memories`, `remember`, `revise` and `resolve`, with the tool
+  definitions of the shipped MCP surface;
+- `GET /_fixture/writes`, every memory write received (`remember`, `revise` and `resolve` that
+  succeeded), and `POST /_fixture/reset`, which reseeds the records and empties that log.
+
+Reads, refused writes and the session rows the hooks open, refresh and close are never logged as
+writes. The plugin itself has no address option: a test registers the MCP server by URL and sets
+the hook's variable.
+
+```bash
+node plugins/3ngram/tests/fixture/server.ts --port 4100
+# 3ngram test instance: http://127.0.0.1:4100
+```
+
+## Accounts
+
+| | Account A | Account B |
+|---|---|---|
+| Account id | `0193f000-0000-7000-8000-a00000000000` | `0193f000-0000-7000-8000-b00000000000` |
+| API key (test only) | `3ng_fxa1_testinstanceonly` | `3ng_fxb1_testinstanceonly` |
+| MCP URL | `http://127.0.0.1:<port>/a/mcp` | `http://127.0.0.1:<port>/b/mcp` |
+| Scopes | `personal`, `work` | `home`, `work` |
+
+The keys open nothing but this process. Example `--mcp-config` for account A:
+
+```json
+{ "mcpServers": { "3ngram-test": { "type": "http", "url": "http://127.0.0.1:4100/a/mcp" } } }
+```
+
+## Records
+
+Both accounts hold records for the project `widgets` (a repository whose origin is
+`.../widgets.git`); account A also holds some for `gadgets`. Due dates and record times are set
+relative to the moment the process starts, and a reset reseeds from that same moment, so a run on
+any day sees the same picture.
+
+Every tool's arguments are parsed with the input schema the hosted server registers for it, and
+the REST search body with `searchQuerySchema`, so a call the hosted server refuses is refused here
+too, before anything is read or written. The instance follows the hosted rules the procedures
+depend on: a brief-mode briefing cuts each section at 3 items (25 in full mode), after the hosted
+order (commitments and overdue by due date, blockers, decisions and preferences newest first,
+stale candidates least recently reviewed first; `nextSurfacingAt` is not modelled); a stale
+candidate is a live decision, preference, blocker or fact not written or reaffirmed for 30 days,
+so a reaffirm takes it out; an archive refuses an open commitment, a blocker and a superseded
+memory; `resolve` archives a blocker (refusing a reason for it) and moves a commitment only along
+the hosted state machine; superseding a commitment carries its row (id, status, deadline) to the
+successor, and a successor of another type resolves a live one. A resolve to the status a
+commitment already has, and a move to the filing a memory already has, succeed and write nothing,
+as on the hosted server. A write is refused, as on the hosted server, when its content is already
+held by another unclosed memory of the account, when its `sessionRunId` is not a session of the
+account, or when a memory-id `doneWhen` names anything but a commitment or blocker of the account.
+Search matches words in the topic and content and keeps superseded memories, ranked below live
+ones. It does not model embeddings, ranking scores, provenance, commitment surfacing, or a stored
+`doneWhen` and its evidence checks.
+
+[`seed.ts`](seed.ts) lists every record and, for each brief check, which ids must appear
+(`expectations('today')`, `expectations('topic:export')`) and which must not: every other record
+of either account, among them account B's, the other project's and the resolved ones. An overdue
+commitment counts as due within 7 days, so the `today` list includes it.
+
+## Checks
+
+- `pnpm --filter @3ngram/claude-code-plugin test` runs the self-test
+  (`spec/fixture-server.spec.ts`): every answer parses under the output schema the hosted server
+  registers, memory writes and only memory writes are logged, and the accounts stay apart. It
+  also compares [`tools.json`](tools.json) with the shipped surface in
+  `eval/fixtures/transport-surfaces.json`; when a tool changes there, refresh it with
+  `jq '[.mcp.tools[] | select(.name | IN("briefing", "describe_environment", "get_memories",
+  "remember", "resolve", "revise", "search")) | {name, title, description, inputSchema,
+  annotations}]' eval/fixtures/transport-surfaces.json`, written over `tools.json`.
+- `node plugins/3ngram/tests/fixture/check-hook.ts [path to 3ngram-hook]` runs a real hook
+  binary against an instance with each account's key: `verify`, `commitments list` and a
+  SessionStart `briefing`. It needs the binary, so it runs locally, not in CI.
