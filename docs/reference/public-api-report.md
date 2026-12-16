@@ -400,7 +400,7 @@ its row here even when its name and kind are unchanged.
 | `UnknownSessionRunError` | class | `23f6755540c4` |
 | `UnscopedRetrievalError` | class | `8be3356bc4b7` |
 | `UnscopedWriteError` | class | `836d2ad0275b` |
-| `UserDataExport` | interface | `5730847ce5f0` |
+| `UserDataExport` | interface | `bec5584e0a4a` |
 | `UserIdentityRow` | interface | `73012f115901` |
 | `WriteScopePolicySetting` | interface | `ab65eda55f36` |
 | `WrittenCommitment` | interface | `537a8a5e4203` |
@@ -825,7 +825,7 @@ its row here even when its name and kind are unchanged.
 | `UnknownSessionRunError` | class | `23f6755540c4` |
 | `UserBudgetRow` | interface | `e0ce6cfee36e` |
 | `UserBudgetWrite` | interface | `8e6b2933fc5b` |
-| `UserDataExport` | interface | `5730847ce5f0` |
+| `UserDataExport` | interface | `bec5584e0a4a` |
 | `UserIdentityRow` | interface | `73012f115901` |
 | `UserRow` | interface | `41bacc4cab17` |
 | `VerifiedLogin` | interface | `17fc82c32761` |

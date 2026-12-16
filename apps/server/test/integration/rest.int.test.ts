@@ -1019,7 +1019,7 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
       const address = enriched.address()
       if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
       const res = await fetch(`http://127.0.0.1:${address.port}/api/v1/export`, {
-        headers: { authorization: `Bearer ${keyA}` },
+        headers: { 'x-api-key': keyA },
       })
       expect(res.status).toBe(200)
       const body = (await res.json()) as {
