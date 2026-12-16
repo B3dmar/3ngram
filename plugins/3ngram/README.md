@@ -38,7 +38,7 @@ The plugin declares one MCP server, `3ngram`, at `https://mcp.3ngram.ai/mcp`, th
 
 **Already connected to 3ngram?** If your Claude Code already reaches 3ngram through another server or connector (one added with `claude mcp add`, or the claude.ai connector), the plugin's server is a second one: sign in to it once more with `/mcp`, and both keep working. The Session tab counts each server on its own.
 
-**One account, stated.** The panel and the hooks read through `3ngram-hook` with your API key, never through an MCP server. A plugin procedure that reads or writes memory through MCP first follows [`procedures/account.md`](procedures/account.md): it asks `scripts/key-account` which account the API key belongs to (the script never prints the key), calls `describe_environment` on every 3ngram server you have, and uses one signed in as that account. When none is, it stops before any memory call and names both account ids.
+**One account, stated.** The panel and the hooks read through `3ngram-hook` with your API key, never through an MCP server. [`procedures/account.md`](procedures/account.md) holds the account rule for the plugin's procedures that read or write memory through MCP: ask `scripts/key-account` which account the API key belongs to (the script never prints the key), call `describe_environment` on every 3ngram server you have, and use one signed in as that account; when none is, stop before any memory call and name both account ids.
 
 ## What it shows, and what it does not
 

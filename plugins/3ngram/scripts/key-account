@@ -8,7 +8,9 @@
 #   key_file=<path>            where the key file is looked for
 #   project=<name>             what `3ngram-hook commitments context` reports
 #   account_id=<uuid>          context.account.id from `3ngram-hook commitments list`
-#   error=<kind>               instead of account_id, when the hook could not say
+#   error=<kind>               instead of account_id, when the hook could not say: its own
+#                              error kind (no_key, unauthorized, ...), or `unreadable` when the
+#                              answer named no account (no answer, or the account read failed)
 #
 # It never reads the key file or prints the key: it checks only whether the
 # variable is set and whether the file exists, and leaves the key to the hook.

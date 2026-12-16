@@ -16,13 +16,15 @@ below is in that folder.
 2. Find every tool named `mcp__<server>__describe_environment`. The plugin's own server is
    `plugin_3ngram_3ngram`; you may also have another 3ngram server or connector. If the tools
    are deferred, load them first. Call each one once, with no arguments. Keep the answers that
-   name an `account.id`.
+   name an `account.id`. A server whose call fails, or whose answer names no `account.id`, is not
+   signed in.
 3. When exactly one server's `account.id` equals the key's account, use that server for every
    memory call that follows, and say once: `3ngram: account <id>, through <server>.` When more
    than one does, use the plugin's own server among them, or else the first.
 4. When none does, stop before any memory call. Say `The API key belongs to account <key id>.`,
-   then one line per server: `<server> is signed in as <id>.` Then: `Sign in with /mcp as the
-   key's account, or use that account's key.` When no server answered at all, say instead: `No
-   3ngram server is signed in. Run /mcp and sign in to 3ngram.`
+   then one line per server: `<server> is signed in as <id>.`, or `<server> is not signed in.`
+   Then: `Sign in with /mcp as the key's account, or use that account's key.` When there is no
+   such tool at all, say instead: `No 3ngram server is available. Run /mcp and sign in to
+   3ngram.`
 5. Never read from or write to a server whose account differs from the key's, even when it holds
    what was asked for.
