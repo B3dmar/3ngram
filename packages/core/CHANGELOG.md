@@ -1,5 +1,20 @@
 # @3ngram/core
 
+## 0.23.0
+
+### Minor Changes
+
+- 3f0d9d6: The account data export (`GET /api/v1/export`) gains `accountGrants`: the other accounts the user may authorize as a login, with the label a deployment gave each. It is an empty list on self-host. `UserDataExport` in `@3ngram/db` gains the same required field (also re-exported by `@3ngram/core`; its row type `ExportAccountGrantRow` is exported from `@3ngram/db`), so an `ExportEnricher` is unaffected but code that builds a `UserDataExport` by hand must add it.
+- 6a35868: Export `listAccountGrants`, `grantAccount` and `withdrawAccount` from `@3ngram/db` over the `account_grants` functions, and re-export `listAccountGrants` from `@3ngram/core/auth`. A deployment builds its `resolveActAs` hook on `listAccountGrants`; `grantAccount` and `withdrawAccount` are for operator code and must stay off request paths. `grantAccount` throws the new `AccountGrantRefusedError` (`same_user` or `unknown_or_erased`) when the database refuses the pair.
+
+### Patch Changes
+
+- Updated dependencies [3f0d9d6]
+- Updated dependencies [6a35868]
+- Updated dependencies [5e331fc]
+  - @3ngram/db@0.21.0
+  - @3ngram/schema@0.18.0
+
 ## 0.22.0
 
 ### Minor Changes

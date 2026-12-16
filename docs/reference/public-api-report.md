@@ -194,7 +194,7 @@ its row here even when its name and kind are unchanged.
 | `hashUserId` | function | `0a49beeaacde` |
 | `redactDeep` | function | `f8cde51e7351` |
 
-## `@3ngram/core` 0.22.0
+## `@3ngram/core` 0.23.0
 
 ### `.`
 
@@ -400,7 +400,7 @@ its row here even when its name and kind are unchanged.
 | `UnknownSessionRunError` | class | `23f6755540c4` |
 | `UnscopedRetrievalError` | class | `8be3356bc4b7` |
 | `UnscopedWriteError` | class | `836d2ad0275b` |
-| `UserDataExport` | interface | `fa7b25dcf613` |
+| `UserDataExport` | interface | `5730847ce5f0` |
 | `UserIdentityRow` | interface | `73012f115901` |
 | `WriteScopePolicySetting` | interface | `ab65eda55f36` |
 | `WrittenCommitment` | interface | `537a8a5e4203` |
@@ -593,6 +593,7 @@ its row here even when its name and kind are unchanged.
 | `isPublicClientMetadataAddress` | function | `5b37fb246356` |
 | `issueApiKey` | function | `25c4e7fbc8ad` |
 | `issueSession` | function | `ebff31c79b98` |
+| `listAccountGrants` | function | `03e458c002e9` |
 | `listApiKeys` | function | `32a72d78eb47` |
 | `listAuthorizedClients` | function | `d01051f1de76` |
 | `login` | function | `35761bd7e5ff` |
@@ -629,7 +630,7 @@ its row here even when its name and kind are unchanged.
 | `verifyLogin` | function | `2ddbcaa82b9e` |
 | `verifyPassword` | function | `ff7837e2e5df` |
 
-## `@3ngram/db` 0.20.1
+## `@3ngram/db` 0.21.0
 
 ### `.`
 
@@ -637,6 +638,8 @@ its row here even when its name and kind are unchanged.
 |---|---|---|
 | `AccountDeletedError` | class | `f886d02839f5` |
 | `AccountErasureResult` | interface | `26238d348393` |
+| `AccountGrant` | interface | `55c518343fc9` |
+| `AccountGrantRefusedError` | class | `51a9961dfea3` |
 | `ActiveMemoryNotFoundError` | class | `6ee34ec19971` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
@@ -695,6 +698,7 @@ its row here even when its name and kind are unchanged.
 | `EmbedFailedMemoryRow` | interface | `92f24ef4bda7` |
 | `EnvironmentStats` | interface | `5f754665243f` |
 | `EpisodicSupersessionError` | class | `e7ffa0327350` |
+| `ExportAccountGrantRow` | interface | `855289337f09` |
 | `ExportAccountRow` | interface | `371759da5226` |
 | `ExportAgentSessionRow` | interface | `e6f3dea31e77` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
@@ -821,7 +825,7 @@ its row here even when its name and kind are unchanged.
 | `UnknownSessionRunError` | class | `23f6755540c4` |
 | `UserBudgetRow` | interface | `e0ce6cfee36e` |
 | `UserBudgetWrite` | interface | `8e6b2933fc5b` |
-| `UserDataExport` | interface | `fa7b25dcf613` |
+| `UserDataExport` | interface | `5730847ce5f0` |
 | `UserIdentityRow` | interface | `73012f115901` |
 | `UserRow` | interface | `41bacc4cab17` |
 | `VerifiedLogin` | interface | `17fc82c32761` |
@@ -829,6 +833,7 @@ its row here even when its name and kind are unchanged.
 | `WrittenCommitment` | interface | `537a8a5e4203` |
 | `WrittenMemory` | interface | `bec591e2c3d0` |
 | `acceptRetentionProposal` | function | `0a977ff486cc` |
+| `accountGrants` | const | `1b481f5eec4e` |
 | `activeBlockers` | function | `ff4df9d1adf9` |
 | `activePreferences` | function | `5ac7c5d85202` |
 | `agentSessions` | const | `a8e7698df3bc` |
@@ -907,6 +912,7 @@ its row here even when its name and kind are unchanged.
 | `getUserPasswordHashById` | function | `2521258de060` |
 | `getUserProfileAttributes` | function | `673f97623df1` |
 | `getWriteScopePolicy` | function | `c9edb51fecd6` |
+| `grantAccount` | function | `91b36e362e79` |
 | `heartbeatSession` | function | `f792e4d2366f` |
 | `incrementWindowCounter` | function | `36c4508075c1` |
 | `insertApiKey` | function | `e0020f05cd8f` |
@@ -928,6 +934,7 @@ its row here even when its name and kind are unchanged.
 | `insertSession` | function | `6613970ca9f8` |
 | `insertUnverifiedUserWithEmailVerificationToken` | function | `6891a4ff6db3` |
 | `insertUser` | function | `1526ee55b233` |
+| `listAccountGrants` | function | `03e458c002e9` |
 | `listApiKeys` | function | `32a72d78eb47` |
 | `listClientsAuthorizedByUser` | function | `3b6f157f2e8b` |
 | `listCloserCandidates` | function | `d25099863aa7` |
@@ -1036,6 +1043,7 @@ its row here even when its name and kind are unchanged.
 | `verifyEmailTokenAtomic` | function | `1f2fb3ded60a` |
 | `withSavepoint` | function | `657df486ef31` |
 | `withTenant` | function | `62362b3896cc` |
+| `withdrawAccount` | function | `c427ceff886a` |
 | `writeImportedEdge` | function | `2ad1fe7ce6c4` |
 | `writeImportedMemory` | function | `aeebd4625b00` |
 | `writeMemory` | function | `9ea868736452` |
@@ -1113,7 +1121,7 @@ its row here even when its name and kind are unchanged.
 | `createFakeGateway` | function | `4bf3968c5c87` |
 | `fakeEmbedding` | function | `6e5a3f63aa6d` |
 
-## `@3ngram/schema` 0.17.0
+## `@3ngram/schema` 0.18.0
 
 ### `.`
 
@@ -1256,6 +1264,7 @@ its row here even when its name and kind are unchanged.
 | `JudgmentPolicyBody` | type | `859d3eb9cfe2` |
 | `JudgmentPolicyResponse` | type | `a63181dab0d7` |
 | `LoginInput` | type | `80ad24a1c8e6` |
+| `MAX_ACCOUNT_GRANT_LABEL_LENGTH` | const | `de12aa9aef64` |
 | `MAX_BRIEFED_MEMORIES` | const | `a1a6ddbeaf28` |
 | `MAX_BRIEFING_SECTION_CEILING` | const | `9cc0a36f612c` |
 | `MAX_CONTENT_LENGTH` | const | `acc5daa385ab` |
@@ -1439,6 +1448,7 @@ its row here even when its name and kind are unchanged.
 | `WriteScopePolicy` | type | `d97d7e22d410` |
 | `WrittenMemoryOutput` | type | `56fbf701722c` |
 | `accountDeleteBodySchema` | const | `3de27a9bbf59` |
+| `accountGrantLabelSchema` | const | `9f890dece655` |
 | `accountIdentitySchema` | const | `180fdd5eecf4` |
 | `actorKindSchema` | const | `768f5910467d` |
 | `agentNameSchema` | const | `1e4eae0c30ad` |
@@ -1700,7 +1710,7 @@ its row here even when its name and kind are unchanged.
 | `writeScopePolicyScopeRequirements` | const | `c084219b9c65` |
 | `writtenMemorySchema` | const | `3da9a2062563` |
 
-## `@3ngram/server` 1.15.1
+## `@3ngram/server` 1.16.0
 
 ### `./app`
 

@@ -11,6 +11,13 @@ export {
   ERASED_PII,
   eraseAccountData,
 } from './account-delete.js'
+export {
+  type AccountGrant,
+  AccountGrantRefusedError,
+  grantAccount,
+  listAccountGrants,
+  withdrawAccount,
+} from './account-grants.js'
 // --- audit log — system table, getAdminDb() path ---
 export { type AuditLogEntry, auditLogEntryExists, insertAuditLog } from './audit-log.js'
 export {
@@ -156,6 +163,7 @@ export {
 } from './credential-guard.js'
 // --- full-account data export (GDPR portability) — appended block ---
 export {
+  type ExportAccountGrantRow,
   type ExportAccountRow,
   type ExportAgentSessionRow,
   type ExportBudgetRow,

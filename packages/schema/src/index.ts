@@ -101,6 +101,7 @@ export type {
   VerifyEmailInput,
 } from './auth.js'
 export {
+  accountGrantLabelSchema,
   apiKeyIdSchema,
   authorizeRequestSchema,
   changePasswordInputSchema,
@@ -112,6 +113,7 @@ export {
   hasForbiddenUriCharacter,
   issueApiKeyInputSchema,
   loginInputSchema,
+  MAX_ACCOUNT_GRANT_LABEL_LENGTH,
   oauthClientIdParamSchema,
   oauthClientRegistrationMethodSchema,
   redirectUriSchema,
