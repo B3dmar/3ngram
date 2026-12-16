@@ -188,7 +188,7 @@ install_hook() {
   command -v curl >/dev/null 2>&1 || stop "curl not found"
   new="$BIN_DIR/.3ngram-hook.new.$$"
   work=$(mktemp -d "${TMPDIR:-/tmp}/3ngram-hook.XXXXXX") || stop "could not create a temporary directory"
-  trap 'rm -rf "$work"; rm -f "$new"' EXIT
+  trap 'rm -rf "$work"; rm -f "$new" 2>/dev/null' EXIT
   trap 'exit 130' INT TERM
   url="$REPO_URL/releases/download/$tag/3ngram-hook-$target.tar.gz"
   download "$url" "$work/archive.tar.gz"

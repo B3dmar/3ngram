@@ -233,19 +233,16 @@ test('a hook elsewhere on PATH is reported and never changed', () => {
 })
 
 test('a ~/.local/bin that cannot be written stops with one line and leaves no file', () => {
+  // ~/.local is a file, so ~/.local/bin cannot be created: a failure that a
+  // mode bit would not give when the tests run as root.
   const { release, archive } = testRelease('3ngram-hook-v9.9.9')
   const box = sandbox(release)
-  const binDir = join(box.home, '.local', 'bin')
-  mkdirSync(binDir, { recursive: true })
-  chmodSync(binDir, 0o555)
-  try {
-    const out = run(box, ['install'], { curl: `file:${archive}` })
-    assert.equal(out.code, 1)
-    assertNothingInstalled(box, out.stderr)
-    assert.match(out.stderr, /could not write/)
-  } finally {
-    chmodSync(binDir, 0o755)
-  }
+  writeFileSync(join(box.home, '.local'), 'not a directory')
+  const out = run(box, ['install'], { curl: `file:${archive}` })
+  assert.equal(out.code, 1)
+  assertNothingInstalled(box, out.stderr)
+  assert.match(out.stderr, /could not write/)
+  assert.deepEqual(readdirSync(box.home), ['.local'], 'nothing else written to HOME')
 })
 
 test('plan changes nothing', () => {
