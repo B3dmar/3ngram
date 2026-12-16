@@ -118,12 +118,21 @@ write() {
     echo "failed=$1"
     return
   fi
-  # noclobber: the write fails, and changes nothing, if the file appeared.
-  if (set -C && template "$1" >"$root/$1") 2>/dev/null; then
+  # noclobber creates the file empty, and fails, changing nothing, if a file
+  # or link appeared there. Only then is the file this script's own: when
+  # filling it fails, it is removed, so no half-written file is left.
+  if ! (set -C && : >"$root/$1") 2>/dev/null; then
+    if present "$root/$1"; then
+      echo "exists=$1"
+    else
+      echo "failed=$1"
+    fi
+    return
+  fi
+  if template "$1" >"$root/$1" 2>/dev/null; then
     echo "created=$1"
-  elif present "$root/$1"; then
-    echo "exists=$1"
   else
+    rm -f "$root/$1"
     echo "failed=$1"
   fi
 }
