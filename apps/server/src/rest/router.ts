@@ -542,7 +542,7 @@ export function restRouter(options: RestRouterOptions): Router {
         status: memory.status,
         ...(memory.commitmentStatus === undefined || memory.commitmentStatus === null
           ? {}
-          : { commitmentStatus: memory.commitmentStatus }),
+          : { commitmentStatus: memory.commitmentStatus, doneWhen: memory.doneWhen ?? null }),
         tags: memory.tags,
         validFrom: memory.validFrom.toISOString(),
         validTo: memory.validTo?.toISOString() ?? null,

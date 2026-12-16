@@ -218,7 +218,7 @@ its row here even when its name and kind are unchanged.
 | `BeginTriageResult` | interface | `27b7ce303f4d` |
 | `BlockerNotFoundError` | class | `c9e230dee923` |
 | `Briefing` | interface | `a199b1441e0b` |
-| `BriefingCommitment` | interface | `7222cd5bf88d` |
+| `BriefingCommitment` | interface | `0f481be3d465` |
 | `BriefingMemoryItem` | interface | `287e29a418b1` |
 | `BriefingMode` | type | `d8c0518eb536` |
 | `BriefingQuery` | interface | `6a1f4ee194a6` |
@@ -338,7 +338,7 @@ its row here even when its name and kind are unchanged.
 | `MemoriesListQuery` | interface | `cb9e54940120` |
 | `MemoriesPage` | interface | `7ab4f1f2be69` |
 | `MemoryBatchItem` | interface | `5a5848f48d7e` |
-| `MemoryDetailRow` | interface | `3e9ace148a3a` |
+| `MemoryDetailRow` | interface | `e35a39a1429b` |
 | `MemoryFacets` | interface | `e6538468d5f2` |
 | `MemoryHistoryRead` | interface | `67d0e83b8093` |
 | `MemoryListRow` | interface | `8a1b49614b7a` |
@@ -659,7 +659,7 @@ its row here even when its name and kind are unchanged.
 | `BeginTriageOptions` | interface | `f4eb50fd0af3` |
 | `BeginTriageResult` | interface | `27b7ce303f4d` |
 | `BlockerNotFoundError` | class | `c9e230dee923` |
-| `BriefingCommitmentRow` | interface | `443172f7ecb8` |
+| `BriefingCommitmentRow` | interface | `33bd0fd2bf4c` |
 | `BriefingMemoryRow` | interface | `92d310713e1a` |
 | `BriefingPage` | interface | `a6a6e4f63345` |
 | `BriefingSelector` | type | `b0a556b10dfc` |
@@ -751,7 +751,7 @@ its row here even when its name and kind are unchanged.
 | `MEMORY_HISTORY_LINEAGE_NODE_LIMIT` | const | `29489b97b5dc` |
 | `MemoriesListQuery` | interface | `cb9e54940120` |
 | `MemoryBatchRow` | interface | `e2d3ee999549` |
-| `MemoryDetailRow` | interface | `3e9ace148a3a` |
+| `MemoryDetailRow` | interface | `e35a39a1429b` |
 | `MemoryEventWrite` | interface | `998f63354986` |
 | `MemoryFacets` | interface | `e6538468d5f2` |
 | `MemoryFacetsOptions` | interface | `0104b5dd61bd` |
@@ -1159,6 +1159,7 @@ its row here even when its name and kind are unchanged.
 | `BRIEFING_SECTION_NAMES` | const | `5763b573cd80` |
 | `BriefedMemory` | type | `43c4bea6e02f` |
 | `BriefingCommitmentOutput` | type | `3b4e5e010705` |
+| `BriefingCommitmentV2Output` | type | `85ac492d217f` |
 | `BriefingMemoryItemOutput` | type | `be9d107f2260` |
 | `BriefingModeInput` | type | `d6489784d10d` |
 | `BriefingSectionName` | type | `fa3371fd4626` |
@@ -1173,6 +1174,7 @@ its row here even when its name and kind are unchanged.
 | `BriefingToolOutputV2` | type | `cd343dc6e907` |
 | `BriefingToolOutputV3` | type | `08bdf195cede` |
 | `BriefingToolOutputV4` | type | `ea1ff510eac1` |
+| `BriefingToolOutputV5` | type | `a147f049a4ed` |
 | `BudgetStatusResponse` | type | `5b053b218552` |
 | `CLOSER_BACKOFF_BASE_MS` | const | `b4a789a552bc` |
 | `CLOSER_BACKOFF_MAX_MS` | const | `33bfc84631be` |
@@ -1244,7 +1246,9 @@ its row here even when its name and kind are unchanged.
 | `GetMemoriesArgs` | type | `0eaacea11834` |
 | `GetMemoriesInput` | type | `79cc642119c3` |
 | `GetMemoriesItemOutput` | type | `a5fa4a390e7c` |
+| `GetMemoriesItemV2Output` | type | `274b043aacb6` |
 | `GetMemoriesOutput` | type | `b6c7bb48d93f` |
+| `GetMemoriesOutputV2` | type | `944d9e8f0310` |
 | `HANDOFF_SECTION_NAMES` | const | `46e945db5b89` |
 | `HandoffCommitmentOutput` | type | `7757ed1b4f17` |
 | `HandoffCountsOutput` | type | `ef0c90168b1d` |
@@ -1323,6 +1327,7 @@ its row here even when its name and kind are unchanged.
 | `MemoriesListQuery` | type | `658398fb23cc` |
 | `MemoriesListResponse` | type | `c762db1cd8d6` |
 | `MemoryDetail` | type | `606e810dd4cb` |
+| `MemoryDetailV2` | type | `c33fff262910` |
 | `MemoryHistoryEdge` | type | `4884b961cc83` |
 | `MemoryHistoryEvent` | type | `c8aff99db525` |
 | `MemoryHistoryEventPayloadMetadata` | type | `90d9af8e5e5a` |
@@ -1486,6 +1491,7 @@ its row here even when its name and kind are unchanged.
 | `authorizeRequestSchema` | const | `570ce03110a9` |
 | `briefedMemorySchema` | const | `644d63b7a76e` |
 | `briefingCommitmentSchema` | const | `141d5e75d0f2` |
+| `briefingCommitmentV2Schema` | const | `fdd5d8436ad8` |
 | `briefingMemoryItemSchema` | const | `72cd0b44c81f` |
 | `briefingModeSchema` | const | `4124f29d7a33` |
 | `briefingSectionNameSchema` | const | `077c3845a881` |
@@ -1498,6 +1504,7 @@ its row here even when its name and kind are unchanged.
 | `briefingToolOutputV2Schema` | const | `e8e9bc85c01c` |
 | `briefingToolOutputV3Schema` | const | `f83c4f934b86` |
 | `briefingToolOutputV4Schema` | const | `3792ea4457d5` |
+| `briefingToolOutputV5Schema` | const | `a59a63b8bc54` |
 | `budgetStatusResponseSchema` | const | `350c20868744` |
 | `canTransition` | function | `753f70cf8b76` |
 | `capabilityDescriptorSchema` | const | `64ebc3cf1323` |
@@ -1554,7 +1561,9 @@ its row here even when its name and kind are unchanged.
 | `forgotPasswordInputSchema` | const | `bd34c5196ff8` |
 | `getMemoriesInputSchema` | const | `2092bd9a73e7` |
 | `getMemoriesItemSchema` | const | `9987a54ca155` |
+| `getMemoriesItemV2Schema` | const | `214ce827ab3f` |
 | `getMemoriesOutputSchema` | const | `71f045d2ca02` |
+| `getMemoriesOutputV2Schema` | const | `3cdb2221ae7c` |
 | `handoffCommitmentSchema` | const | `8d80b1deb054` |
 | `handoffCountsSchema` | const | `19a4f4765dbf` |
 | `handoffMemorySchema` | const | `8bece3348a56` |
@@ -1589,6 +1598,7 @@ its row here even when its name and kind are unchanged.
 | `memoriesListQuerySchema` | const | `fb46c70fae9b` |
 | `memoriesListResponseSchema` | const | `3b44eb1d4a89` |
 | `memoryDetailSchema` | const | `5146a276dc36` |
+| `memoryDetailV2Schema` | const | `09157d345251` |
 | `memoryHistoryEdgeSchema` | const | `c6963e79dcf5` |
 | `memoryHistoryEventPayloadMetadataSchema` | const | `605d325a27ab` |
 | `memoryHistoryEventSchema` | const | `25cc10bd98a2` |

@@ -160,7 +160,8 @@ export interface BriefingQuery {
 }
 
 /** A commitment line in the briefing (ids/topic/status/timestamps/filing — no
- * content). `owner` is null when none was recorded; it is never inferred. */
+ * content). `owner` is null when none was recorded; it is never inferred, and
+ * neither is `doneWhen`, the explicit done-condition (issue #662). */
 export interface BriefingCommitment {
   id: string
   memoryId: string
@@ -169,6 +170,7 @@ export interface BriefingCommitment {
   dueAt: string | null
   overdue: boolean
   owner: string | null
+  doneWhen: string | null
   scope: string
   project: string | null
 }
@@ -321,6 +323,7 @@ function toCommitment(row: BriefingCommitmentRow, now: Date): BriefingCommitment
     // Overdue == a due instant strictly in the past relative to the injected now.
     overdue: row.dueAt !== null && row.dueAt.getTime() < now.getTime(),
     owner: row.owner,
+    doneWhen: row.doneWhen,
     scope: row.scope,
     project: row.project,
   }

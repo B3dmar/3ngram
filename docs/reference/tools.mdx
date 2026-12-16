@@ -1638,6 +1638,18 @@ Structured session orientation: open/overdue commitments, blockers, stale candid
                     "type": "null"
                   }
                 ]
+              },
+              "doneWhen": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -1649,7 +1661,8 @@ Structured session orientation: open/overdue commitments, blockers, stale candid
               "overdue",
               "owner",
               "scope",
-              "project"
+              "project",
+              "doneWhen"
             ],
             "additionalProperties": true
           }
@@ -1739,6 +1752,18 @@ Structured session orientation: open/overdue commitments, blockers, stale candid
                     "type": "null"
                   }
                 ]
+              },
+              "doneWhen": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 300
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
               }
             },
             "required": [
@@ -1750,7 +1775,8 @@ Structured session orientation: open/overdue commitments, blockers, stale candid
               "overdue",
               "owner",
               "scope",
-              "project"
+              "project",
+              "doneWhen"
             ],
             "additionalProperties": true
           }
@@ -3597,6 +3623,18 @@ Fetch the full content of memories by id — use this after search or handoff re
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+          },
+          "doneWhen": {
+            "anyOf": [
+              {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 300
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         },
         "required": [
