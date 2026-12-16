@@ -9,7 +9,13 @@
 import { z } from 'zod'
 import { commitmentStatusSchema } from './commitment.js'
 import { edgeTypeSchema, eventKindSchema, memoryStatusSchema } from './memory.js'
-import { commitmentOwnerSchema, MAX_CONTENT_LENGTH, rememberInputSchema } from './write.js'
+import { exceedsFractionalSecondPrecision } from './recorded-range.js'
+import {
+  commitmentOwnerSchema,
+  MAX_CONTENT_LENGTH,
+  MAX_FACT_WRITE_FRACTION_DIGITS,
+  rememberInputSchema,
+} from './write.js'
 
 /** Serialized ceiling for a caller-supplied import event payload. The payload
  * carries source ids/types for correlation — it is metadata, never a body. */
@@ -59,9 +65,23 @@ export type ImportEventPayload = z.infer<typeof importEventPayloadSchema>
  * piped date check rejects strings that do not parse). `null` is rejected
  * outright — a required timestamp must be a real instant; bare z.coerce.date()
  * would silently coerce null to the 1970-01-01 epoch. Optional fields take
- * {@link nullableTimestampSchema} for DB-NULL semantics instead. */
+ * {@link nullableTimestampSchema} for DB-NULL semantics instead.
+ *
+ * PRECISION IS CAPPED, NOT TRUNCATED: a string with more than
+ * {@link MAX_FACT_WRITE_FRACTION_DIGITS} fractional-second digits is rejected,
+ * because the Date it converts to holds milliseconds and would silently drop
+ * the rest (the same guard the fact-write path applies). A Date is already at
+ * millisecond precision. */
 export const importTimestampSchema = z
   .union([z.date(), z.string()], { error: 'expected a Date or an ISO-8601 timestamp string' })
+  .refine(
+    (value) =>
+      typeof value !== 'string' ||
+      !exceedsFractionalSecondPrecision(value, MAX_FACT_WRITE_FRACTION_DIGITS),
+    {
+      error: `use at most ${MAX_FACT_WRITE_FRACTION_DIGITS} fractional-second digits (millisecond precision) — a finer instant would be silently truncated`,
+    },
+  )
   .pipe(z.coerce.date())
 
 /** DB-NULL semantics for OPTIONAL timestamps: exporters commonly emit explicit

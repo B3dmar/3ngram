@@ -44,6 +44,43 @@ describe('importTimestampSchema (required position)', () => {
   it('rejects a string that is not a parseable date', () => {
     expect(importTimestampSchema.safeParse('not-a-date').success).toBe(false)
   })
+
+  it('accepts up to three fractional-second digits', () => {
+    expect(importTimestampSchema.parse('2026-01-01T00:00:00.123Z')).toEqual(
+      new Date('2026-01-01T00:00:00.123Z'),
+    )
+    expect(importTimestampSchema.parse('2026-01-01T00:00:00.1Z')).toEqual(
+      new Date('2026-01-01T00:00:00.100Z'),
+    )
+  })
+
+  it('rejects more than three fractional-second digits instead of truncating (#150)', () => {
+    const result = importTimestampSchema.safeParse('2026-01-01T00:00:00.123456Z')
+    expect(result.success).toBe(false)
+    expect(result.error?.issues[0]?.message).toMatch(/at most 3 fractional-second digits/)
+  })
+})
+
+describe('import timestamps keep the precision cap in every position (#150)', () => {
+  const finer = '2026-01-01T00:00:00.123456Z'
+  it.each([
+    ['recordedAt', { recordedAt: finer }],
+    ['validFrom', { validFrom: finer }],
+    ['validTo', { validTo: finer }],
+    ['event.createdAt', { event: { createdAt: finer } }],
+    ['commitment.dueAt', { memoryType: 'commitment', commitment: { dueAt: finer } }],
+    ['commitment.resolvedAt', { memoryType: 'commitment', commitment: { resolvedAt: finer } }],
+  ])('rejects a sub-millisecond %s', (_name, override) => {
+    expect(importMemoryInputSchema.safeParse({ ...validMemory, ...override }).success).toBe(false)
+  })
+
+  it('still accepts a millisecond instant in an optional position', () => {
+    const parsed = importMemoryInputSchema.parse({
+      ...validMemory,
+      validFrom: '2026-01-01T00:00:00.123Z',
+    })
+    expect(parsed.validFrom).toEqual(new Date('2026-01-01T00:00:00.123Z'))
+  })
 })
 
 describe('import timestamps with explicit JSON null (DB-NULL semantics)', () => {
