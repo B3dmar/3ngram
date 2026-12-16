@@ -78,6 +78,9 @@ test('the key is the origin as host/owner/repo, and never carries a credential',
   for (const origin of [
     'https://user:pa/s3cret@github.com/o/r.git',
     'user:s3cret@github.com/o/r',
+    // A ? or # in the userinfo would otherwise be cut and read as the host.
+    'https://s3cret#x@github.com/o/r',
+    'https://u:s3cret?x@github.com/o/r',
   ]) {
     const s = setup(origin, null)
     const out = entry(s.repo, s.home, s.xdg)

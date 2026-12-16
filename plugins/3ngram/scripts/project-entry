@@ -85,6 +85,18 @@ normalize() {
 }
 
 if url=$(git config --get remote.origin.url 2>/dev/null) && [ -n "$url" ]; then
+  # Userinfo with a ? or # in it would be cut by the query strip and read as
+  # the host: an origin with an @ and a ? or # is refused, never shown.
+  case $url in
+    *@*)
+      case $url in
+        *[?#]*)
+          echo "error=unreadable"
+          exit 0
+          ;;
+      esac
+      ;;
+  esac
   repo_key=$(normalize "$url")
   case $repo_key in
     *@*)
