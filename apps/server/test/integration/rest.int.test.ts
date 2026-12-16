@@ -18,6 +18,7 @@ import { createFakeGateway } from '@3ngram/llm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { closePools, ownerPool } from '../../../../packages/db/test/integration/helpers.js'
 import { createApp } from '../../src/app.js'
+import { noOpExtension } from '../../src/composition/extension.js'
 
 const PASSWORD = 'rest-a2-contract-password'
 const gateway = createFakeGateway()
@@ -1003,6 +1004,34 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
       judgmentPolicy: unknown
     }
     expect(b.judgmentPolicy).toBeNull()
+  })
+
+  it('returns the rows an export enricher adds, under extensions (#659)', async () => {
+    const enriched = createApp({
+      gateway,
+      extension: {
+        ...noOpExtension,
+        exportEnricher: async (_tx, userId) => ({ subscriptions: [{ userId, plan: 'pro' }] }),
+      },
+    }).listen(0)
+    await new Promise<void>((resolve) => enriched.once('listening', resolve))
+    try {
+      const address = enriched.address()
+      if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
+      const res = await fetch(`http://127.0.0.1:${address.port}/api/v1/export`, {
+        headers: { authorization: `Bearer ${keyA}` },
+      })
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as {
+        extensions: { subscriptions: { userId: string; plan: string }[] }
+        account: { id: string }
+      }
+      expect(body.extensions.subscriptions).toEqual([{ userId: body.account.id, plan: 'pro' }])
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        enriched.close((err) => (err === undefined ? resolve() : reject(err)))
+      })
+    }
   })
 
   it('exports the accounts a login may authorize, to that login only (#639)', async () => {

@@ -333,11 +333,17 @@ export interface UserDataExport {
    * self-host, which writes no grant.
    */
   accountGrants: ExportAccountGrantRow[]
+  /**
+   * What an {@link ExportEnricher} returned, keyed by the name the deployment
+   * gave each set of rows. Namespaced so an extra key can never overwrite an
+   * engine field. Absent when no enricher is injected (self-host).
+   */
+  extensions?: Record<string, unknown>
 }
 
 /**
  * Injected hook that returns ADDITIONAL user-owned rows to merge into the export
- * (e.g. platform-specific records), keyed by field name. Runs inside the SAME
+ * (e.g. platform-specific records), keyed by field name; the archive carries them under `extensions`. Runs inside the SAME
  * withTenant snapshot transaction. Self-host injects none, so the base archive is
  * returned unchanged.
  */
@@ -653,7 +659,7 @@ export async function readUserDataExport(
     })),
   }
   if (enrich === undefined) return base
-  // Merge the platform hook's extra user-owned rows over the base archive in the
-  // same snapshot. The extras are runtime-only (self-host adds none).
-  return { ...base, ...(await enrich(tx, userId)) } as UserDataExport
+  // The platform hook's extra user-owned rows ride under `extensions`, read in the
+  // same snapshot. Namespaced so a hook key can never replace an engine field.
+  return { ...base, extensions: await enrich(tx, userId) }
 }

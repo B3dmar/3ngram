@@ -2657,6 +2657,28 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     })
   })
 
+  // #659: rows an ExportEnricher adds reach the response under `extensions`, and
+  // cannot replace an engine field. Without a hook the key is absent.
+  it('returns the enricher rows under extensions and omits the key without a hook', async () => {
+    exportUserData.mockResolvedValue({
+      ...sampleExport(),
+      extensions: { subscriptions: [{ id: 'sub-1', plan: 'pro' }] },
+    })
+    const withHook = (await (await call('/api/v1/export', { key: VALID_KEY })).json()) as {
+      extensions?: unknown
+      memories: unknown[]
+    }
+    expect(withHook.extensions).toEqual({ subscriptions: [{ id: 'sub-1', plan: 'pro' }] })
+    expect(withHook.memories).toHaveLength(1)
+
+    exportUserData.mockResolvedValue(sampleExport())
+    const noHook = (await (await call('/api/v1/export', { key: VALID_KEY })).json()) as Record<
+      string,
+      unknown
+    >
+    expect('extensions' in noHook).toBe(false)
+  })
+
   // THE DRIFT THIS CATCHES. The generated OpenAPI is built from the schema
   // mirror in generate-openapi.ts, while the response is built by hand in the
   // route — two lists of the same columns, with nothing tying them together. A

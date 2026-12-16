@@ -1166,6 +1166,9 @@ export function restRouter(options: RestRouterOptions): Router {
           accountUserId: grant.accountUserId,
           label: grant.label,
         })),
+        // Rows a deployment's ExportEnricher added, under their own key so they
+        // cannot collide with engine fields. Omitted when no hook is injected.
+        ...(data.extensions === undefined ? {} : { extensions: data.extensions }),
         counts: {
           memories: data.memories.length,
           facts: data.facts.length,
