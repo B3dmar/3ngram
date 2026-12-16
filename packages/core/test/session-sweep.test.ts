@@ -5,9 +5,11 @@
 // fan-out shape (one pre-tenant enumeration, then per-tenant work), that every
 // closed-and-untriaged run reaches the queue exactly once per pass, and that a
 // per-tenant failure is NOT swallowed into a falsely-green run.
+import { SESSION_EXCERPT_TTL_MS } from '@3ngram/schema'
 import { describe, expect, it } from 'vitest'
 import {
   type CloserEnqueueRequest,
+  dbSessionSweepRepo,
   type SessionSweepRepo,
   sweepSessions,
 } from '../src/admin/session-sweep.js'
@@ -117,10 +119,46 @@ describe('sweepSessions', () => {
     // Strictly in the past — core reads no clock of its own, so a wrong sign
     // here would clear every excerpt in the tenant on the first pass.
     expect((floor as Date).getTime()).toBeLessThan(NOW.getTime())
+    // With the closer on (the default), the excerpt waits out the whole TTL.
+    expect(NOW.getTime() - (floor as Date).getTime()).toBe(SESSION_EXCERPT_TTL_MS)
     // Bounded like the other two legs: an unbounded UPDATE over a big backlog
     // would hold row locks far past the advertised per-tenant batch.
     expect(ttlLimit).toBe(7)
     expect(result.excerptsExpired).toBe(2)
+  })
+
+  it('with the closer off, closes leases and clears every closed excerpt, enqueuing nothing', async () => {
+    // The Stop heartbeat stores an excerpt whatever the closer flag says, and
+    // this sweep is the only thing that clears it. With no closer to read it,
+    // the floor is `now`, not the TTL.
+    let floor: Date | undefined
+    const refuse = async (): Promise<never> => {
+      throw new Error('must not run with the closer off')
+    }
+    const repo = fakeRepo({
+      listCloserCandidates: refuse,
+      enqueueCloser: refuse,
+      expireStaleExcerpts: async (_userId, before) => {
+        floor = before
+        return 3
+      },
+    })
+    const result = await sweepSessions(repo, NOW, { closerEnabled: false })
+
+    expect(result).toEqual({
+      tenantsScanned: 1,
+      implicitlyClosed: 1,
+      enqueued: 0,
+      excerptsExpired: 3,
+    })
+    expect(floor).toEqual(NOW)
+  })
+
+  it('the db-backed repo built without a port refuses an enqueue', async () => {
+    const repo = dbSessionSweepRepo()
+    await expect(
+      repo.enqueueCloser({ userId: 'u', sessionRunId: 'r', activationEpoch: 1 }),
+    ).rejects.toThrow('closer is disabled')
   })
 
   it('propagates a per-tenant failure instead of reporting a green pass', async () => {

@@ -372,8 +372,9 @@ describe('queue wiring (harness, Redis mocked)', () => {
     vi.doMock('bullmq', () => ({
       Queue: class {
         upsertJobScheduler = vi.fn(async () => ({}))
-        // The closer flag is a kill switch: with it off, startQueues REMOVES the
-        // durable sweep scheduler rather than merely skipping the upsert.
+        // The forgetting flag is a kill switch: with it off, startQueues REMOVES
+        // the durable forgetting-pass scheduler rather than merely skipping the
+        // upsert.
         removeJobScheduler = vi.fn(async () => true)
         add = vi.fn(async () => ({}))
         on = vi.fn()
@@ -408,12 +409,13 @@ describe('queue wiring (harness, Redis mocked)', () => {
     const handles = await startQueues({} as never)
     expect(captured).toBeDefined()
 
-    // Both scheduler templates must carry the retry policy: without attempts,
+    // Every scheduler template must carry the retry policy: without attempts,
     // BullMQ defaults to a single attempt and a transient DB/Redis failure
-    // silently skips the pass until the next cron tick.
+    // silently skips the pass until the next cron tick. Four with both flags at
+    // their defaults: the session sweep runs whatever the closer flag says.
     const upsert = (handles.queue as unknown as { upsertJobScheduler: ReturnType<typeof vi.fn> })
       .upsertJobScheduler
-    expect(upsert).toHaveBeenCalledTimes(3)
+    expect(upsert).toHaveBeenCalledTimes(4)
     for (const [, , template] of upsert.mock.calls) {
       expect(template.opts).toEqual(JOB_RETRY_OPTS)
     }

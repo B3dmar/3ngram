@@ -181,10 +181,11 @@ services:
       retries: 3
 
   # Background jobs: consolidation proposals, surfacing/overdue, OAuth-client GC,
-  # and — behind SESSION_CLOSER_ENABLED — the session lease-expiry sweep plus the
-  # resolve-only closer (docs/concepts/session-continuity.mdx layer 5). Without
-  # this service those jobs have no runner: the server enqueues nothing and the
-  # closer cannot exist for a self-host deployment.
+  # the session lease-expiry sweep (closes crashed sessions, clears stored
+  # excerpts) and — behind SESSION_CLOSER_ENABLED — the resolve-only closer
+  # (docs/concepts/session-continuity.mdx layer 5). Without this service those
+  # jobs have no runner: the server enqueues nothing and the closer cannot exist
+  # for a self-host deployment.
   worker:
     build:
       context: .

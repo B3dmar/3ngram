@@ -442,8 +442,9 @@ Every **main-agent Stop** persists a bounded `last_assistant_message` onto
 carries it is the unconditional half of the hook. PreCompact may also
 snapshot; it is not the only writer. Ordinary sessions never compact, and SessionEnd
 has no final-message field — without the Stop path the closer sees null in the
-common case. Retention is unchanged: clear only after the closer durably consumes
-the excerpt (or a TTL sweep). Explicit close must not clear it first.
+common case. Retention: clear only after the closer durably consumes the
+excerpt, or in the sweep's TTL leg (after the TTL with the closer on; at the
+first sweep after close with it off). Explicit close must not clear it first.
 
 PreCompact must not open a session and must not restamp briefing fields.
 
@@ -915,11 +916,14 @@ relying on the nudge.
 <Note>
 **Shipped, default-off (step 6).** `apps/worker` runs the `session-sweep`
 repeatable job and the `session-closer` on-demand job on the existing
-`admin-maintenance` queue. Both are behind `SESSION_CLOSER_ENABLED` (default
-`false`), which is a **kill switch, not just a first-boot default**: BullMQ job
-schedulers are durable in Redis, so turning the flag off REMOVES the registered
-sweep scheduler and additionally makes both processors no-op, and a deployment
-that once ran with it on stops closing rows and stops billing generation.
+`admin-maintenance` queue. The closer is behind `SESSION_CLOSER_ENABLED`
+(default `false`), which is a **kill switch, not just a first-boot default**:
+turning the flag off makes the closer processor no-op, including closer jobs
+already in the queue, and the sweep then enqueues nothing, so a deployment that
+once ran with it on stops billing generation. The sweep itself runs whatever
+the flag says, because the Stop heartbeat stores an excerpt either way: it
+closes crashed sessions and clears excerpts, and with the flag off it clears
+every closed row's excerpt at once, since no closer will read it.
 Turning it on is the measured decision the validation bar below governs, not a
 config convenience. `apps/worker/Dockerfile` plus the `worker` service in BOTH
 `docker-compose.yml` and `compose.selfhost.yml` ship with it.

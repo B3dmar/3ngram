@@ -200,11 +200,10 @@ export function isLastAttempt(job: Job): boolean {
  * Dispatch a BullMQ job to its core-backed runner. Unknown names throw (visible
  * failure).
  *
- * The two session jobs are gated on the flag HERE as well as at registration.
- * Schedulers are durable in Redis and a queue can hold already-enqueued closer
- * jobs, so a deployment that flips the flag off must not keep draining work that
- * was produced while it was on. Startup removes the scheduler; this stops
- * anything already in flight.
+ * The closer job is gated on the flag HERE: a queue can hold closer jobs
+ * enqueued while the flag was on, so a deployment that flips it off must not
+ * keep draining that work. The sweep always runs; with the flag off it gets no
+ * enqueue port, so it closes leases and clears excerpts and produces nothing.
  */
 async function process(
   job: Job,
@@ -221,8 +220,9 @@ async function process(
     case GC_CLIENTS_JOB:
       return runGcClients()
     case SESSION_SWEEP_JOB:
-      if (!flags.closer) return closerDisabled(job.name)
-      return runSessionSweep(closerEnqueuer(queue))
+      // The sweep runs with the closer off too (leases close, excerpts clear);
+      // only the enqueue port is withheld.
+      return runSessionSweep(flags.closer ? closerEnqueuer(queue) : undefined)
     case SESSION_CLOSER_JOB:
       if (!flags.closer) return closerDisabled(job.name)
       return runSessionCloser(job.data, gateway, budget, isLastAttempt(job))
@@ -241,7 +241,7 @@ function forgettingDisabled(jobName: string): { skipped: 'forgetting-disabled' }
 }
 
 /**
- * A residual session job that arrived after the closer was disabled. Reported as
+ * A residual closer job that arrived after the closer was disabled. Reported as
  * a completed no-op rather than a failure: a failure would retry three times and
  * then sit in the failed set, which is noise for an operator action that was
  * deliberate.
@@ -337,33 +337,24 @@ export async function startQueues(connection: Redis): Promise<WorkerHandles> {
     },
   )
 
-  // DEFAULT-OFF, AND A REAL KILL SWITCH. Turning it on is a later, MEASURED
-  // decision (docs/concepts/session-continuity.mdx "Validation bar").
-  //
-  // BullMQ job schedulers are DURABLE: `upsertJobScheduler` writes a repeat entry
-  // into Redis that survives the process. So an operator who ran with the flag on
-  // and then turns it off would otherwise keep the sweep firing forever from a
-  // scheduler no code registers any more — still implicitly closing rows, still
-  // spending on generation. Removing it here is what makes "off" mean off. The
-  // processors are gated too (see `process`), because the queue can still hold
-  // closer jobs produced while it was on.
-  if (closer.enabled) {
-    await queue.upsertJobScheduler(
-      SESSION_SWEEP_JOB,
-      { pattern: SESSION_SWEEP_CRON },
-      {
-        name: SESSION_SWEEP_JOB,
-        opts: JOB_RETRY_OPTS,
-      },
-    )
-  } else {
-    // Idempotent: returns false when there was nothing registered, which is the
-    // overwhelmingly common case (a deployment that never enabled the closer).
-    await queue.removeJobScheduler(SESSION_SWEEP_JOB)
-  }
+  // The lease sweep is registered whatever SESSION_CLOSER_ENABLED says. The
+  // Stop heartbeat stores an excerpt either way, and only the sweep closes
+  // crashed sessions and clears excerpts. The closer itself stays default-off
+  // and a real kill switch: with the flag off `process` gives the sweep no
+  // enqueue port and no-ops any closer job already in the queue, so nothing
+  // spends on generation.
+  await queue.upsertJobScheduler(
+    SESSION_SWEEP_JOB,
+    { pattern: SESSION_SWEEP_CRON },
+    {
+      name: SESSION_SWEEP_JOB,
+      opts: JOB_RETRY_OPTS,
+    },
+  )
 
-  // The forgetting pass is default-off and a kill switch in the same way: the
-  // flag off removes the durable scheduler, and `process` no-ops a residual job.
+  // The forgetting pass is default-off and a real kill switch. BullMQ schedulers
+  // are durable in Redis, so the flag off removes the scheduler rather than only
+  // skipping the upsert, and `process` no-ops a residual job.
   // It walks every tenant in one job on this one-at-a-time queue, so a long pass
   // delays the jobs behind it; 04:30 keeps it clear of the other schedules.
   if (forgetting.enabled) {
