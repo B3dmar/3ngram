@@ -5,7 +5,7 @@ REST API (`/api/v1`). It replaces forked bash hook scripts — fetching a sessio
 briefing and surfacing relevant memories before file edits — all fire-and-forget
 so a hook never blocks your workflow.
 
-The one exception is opt-in and off by default: the
+The one exception is opt-in, off by default and deprecated: the
 [Stop debrief nudge](#stop-nudge-default-off) continues a turn when the server
 says the session is worth debriefing. It runs only with
 `THREENGRAM_STOP_NUDGE=1`; everything else, including the rest of the Stop hook,
@@ -370,7 +370,12 @@ alias, so an existing registration needs no edit.
 
 ### Enabling the Stop nudge (Claude Code)
 
-Claude Code is the **one registered harness** for the nudge's validation phase.
+**Deprecated.** The validation phase is over: the nudge did not meet its bar and
+will be removed ([Deprecation](../../docs/concepts/session-continuity.mdx#deprecation)).
+Leave `THREENGRAM_STOP_NUDGE` unset. The recipe below stays only for an
+existing opt-in until then.
+
+Claude Code was the **one registered harness** for the nudge's validation phase.
 The subcommand does not change — the flag does. Raise the `Stop` timeout,
 because the armed path makes three short calls (`begin`, the prompt render,
 `complete`) on top of the 2 s heartbeat:
@@ -466,7 +471,7 @@ Codex's SessionEnd allows up to 3 s (1 s by default); the `close` POST gives up
 at 1 s regardless. Restart Codex, then use `/hooks` to review and trust the hook
 definition.
 
-### Stop nudge on Codex — deferred, after the validation bar
+### Stop nudge on Codex — not supported (deprecated)
 
 The Codex continuation envelope **ships** in this binary: `deriveAgent` resolves
 `--agent codex`, and `continuationEnvelope` emits the portable
@@ -474,10 +479,10 @@ The Codex continuation envelope **ships** in this binary: `deriveAgent` resolves
 `hookSpecificOutput` on Stop). The blank-`reason` guard exists specifically for
 Codex, where an empty reason is a hook *failure* rather than a no-op.
 
-**Registration here is deliberately not documented yet.** The concept page's
-rollout is "one project, one harness, default-off", and Claude Code is that
-harness for the validation phase — so there is no `THREENGRAM_STOP_NUDGE`
-recipe on this page. The reason is specific rather than procedural: Codex has
+**Registration here is deliberately not documented, and will not be.** The
+concept page's rollout was "one project, one harness, default-off", and Claude
+Code was that harness for the validation phase — so there is no
+`THREENGRAM_STOP_NUDGE` recipe on this page. The reason is specific rather than procedural: Codex has
 **no built-in continuation cap** (openai/codex#37937), so an ungated triage there
 is an infinite turn loop rather than an annoyance, and openai/codex#20783 is a
 known caveat where a blocking continuation can fail with an invalid message id.
@@ -499,7 +504,7 @@ met, and the nudge is deprecated.
 | `THREENGRAM_BRIEFING_KIND` | (auto) | Briefing selector: `all`, `scope`, or `project` |
 | `THREENGRAM_AGENT` | (auto) | Harness name for the session natural key (kebab-case). `--agent` on the subcommand wins; Claude Code is auto-detected; anything else falls back to `unknown-agent` with a one-time stderr note |
 | `THREENGRAM_HOOK_ROLE` | (none) | Set to `subagent` to suppress the briefing auto-pull and every session-lifecycle call |
-| `THREENGRAM_STOP_NUDGE` | `0` | Set to **exactly** `1` to enable the [Stop debrief nudge](#stop-nudge-default-off). Anything else (including `true`) leaves Stop heartbeat-only. Claude Code is the only registered harness during the validation phase |
+| `THREENGRAM_STOP_NUDGE` | `0` | Set to **exactly** `1` to enable the [Stop debrief nudge](#stop-nudge-default-off). Anything else (including `true`) leaves Stop heartbeat-only. Deprecated: leave it unset; the nudge will be removed |
 | `THREENGRAM_HOOK_DEBUG` | `0` | Set to `1` to dump payloads to `/tmp/3ngram-hook-debug/` |
 | `THREENGRAM_PRECHECK_DISABLE` | `0` | Set to `1` to disable the PreToolUse surfacing |
 | `THREENGRAM_PRECHECK_LIMIT` | `3` | Max memories surfaced by precheck |

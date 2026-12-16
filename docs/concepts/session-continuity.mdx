@@ -14,11 +14,14 @@ provenance stay. See [Deprecation](#deprecation).
 **Status: shipped, default-off — the mechanism is built; the default-on
 behavior this page argued for was measured against the validation bar and did
 not meet it.**
-Every step of the plan below is implemented, step 7b included. Nothing here
-runs for a user who has not opted in: the Stop nudge ships behind
-`THREENGRAM_STOP_NUDGE=1` (`cmd/3ngram-hook/nudge.go`), registered for one
-harness, and the closer ships behind `SESSION_CLOSER_ENABLED`. Read the
-mechanism as shipped contract; its closer and nudge parts are deprecated.
+Every step of the plan below is implemented, step 7b included. Neither the
+nudge nor the closer runs for a user who has not opted in: the Stop nudge ships
+behind `THREENGRAM_STOP_NUDGE=1` (`cmd/3ngram-hook/nudge.go`), registered for
+one harness, and the closer ships behind `SESSION_CLOSER_ENABLED`. The rest
+needs no opt-in: session rows and the Stop heartbeat run wherever the hook is
+installed, and the worker's lease-expiry sweep closes crashed sessions and
+clears stored excerpts whatever the closer flag says. Read the mechanism as shipped contract; its closer and nudge parts are
+deprecated.
 
 Step 7b is the gated Stop nudge hook: `3ngram-hook stop` heartbeats
 unconditionally and, behind the flag, calls the handshake and emits the
@@ -452,7 +455,8 @@ snapshot; it is not the only writer. Ordinary sessions never compact, and Sessio
 has no final-message field — without the Stop path the closer sees null in the
 common case. Retention: clear only after the closer durably consumes the
 excerpt, or in the sweep's TTL leg (after the TTL with the closer on; at the
-first sweep after close with it off). Explicit close must not clear it first.
+first sweep after close with it off, at most 100 rows per tenant per sweep).
+Explicit close must not clear it first.
 
 PreCompact must not open a session and must not restamp briefing fields.
 
@@ -934,7 +938,9 @@ already in the queue, and the sweep then enqueues nothing, so a deployment that
 once ran with it on stops billing generation. The sweep itself runs whatever
 the flag says, because the Stop heartbeat stores an excerpt either way: it
 closes crashed sessions and clears excerpts, and with the flag off it clears
-every closed row's excerpt at once, since no closer will read it.
+every closed row's excerpt without waiting out the TTL, since no closer will
+read it. Like the sweep's other legs this is bounded at 100 rows per tenant per
+pass (`MAX_SESSION_SWEEP_BATCH`), so a backlog clears over several passes.
 The validation bar below was measured and not met, so the closer does not go
 default-on and is deprecated. `apps/worker/Dockerfile` plus the `worker` service in BOTH
 `docker-compose.yml` and `compose.selfhost.yml` ship with it.
@@ -1344,11 +1350,12 @@ what only they use. What stays: `agent_sessions` and its lease (layer 1),
 write-time provenance and its typed read (layers 2 and 3), SessionEnd as close
 (layer 6), and the lease-expiry sweep, which runs whatever the closer flag says.
 
-Removal, one step per release:
+Removal, one step per release, tracked in
+[issue #673](https://github.com/B3dmar/3ngram/issues/673):
 
 | Step | Change |
 |---|---|
-| 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). The worker warns at boot while `SESSION_CLOSER_ENABLED` is on. |
+| 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). While `SESSION_CLOSER_ENABLED` is on, the resident worker warns at boot and each one-shot `session-sweep` run warns ([#661](https://github.com/B3dmar/3ngram/pull/661)). |
 | 2 | The Stop hook stops sending `last_assistant_message`, and the heartbeat route ignores the field. |
 | 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. |
 
