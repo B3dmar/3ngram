@@ -186,6 +186,7 @@ export {
   readUserDataExport,
   type UserDataExport,
 } from './data-export.js'
+export { assertDoneWhenTarget, DoneWhenTargetNotFoundError } from './done-when.js'
 export {
   FACT_PROPOSAL_COLUMNS,
   type FactProposalRow,
@@ -307,6 +308,7 @@ export {
 export {
   archiveBlockerMemory,
   BlockerNotFoundError,
+  type CommitmentRevision,
   type MovedMemory,
   type MoveWrite,
   moveMemory,

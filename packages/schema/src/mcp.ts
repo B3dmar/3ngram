@@ -40,6 +40,7 @@ import {
   nativeReviseMoveInputSchema,
   projectSchema,
   rememberInputSchema,
+  reviseCommitmentFieldsCheck,
   sessionRunIdField,
 } from './write.js'
 
@@ -175,11 +176,9 @@ export type ReviseToolInput = z.infer<typeof reviseToolInputSchema>
  * contract, nativeReviseRequestSchema, stays successor | move).
  * `reviseToolInputSchema` keeps its object shape for callers that compose it.
  */
-export const reviseToolRequestSchema = z.union([
-  nativeReviseDispositionInputSchema,
-  nativeReviseMoveInputSchema,
-  nativeReviseInputSchema,
-])
+export const reviseToolRequestSchema = z
+  .union([nativeReviseDispositionInputSchema, nativeReviseMoveInputSchema, nativeReviseInputSchema])
+  .superRefine(reviseCommitmentFieldsCheck)
 export type ReviseToolRequest = z.infer<typeof reviseToolRequestSchema>
 /** Caller-side shape of either kind; what the SDK's revise body derives from. */
 export type ReviseToolRequestArgs = z.input<typeof reviseToolRequestSchema>

@@ -31,18 +31,11 @@ export const MAX_DONE_WHEN_LENGTH = 300
 export const GITHUB_DONE_WHEN_PATTERN =
   /^https:\/\/github\.com\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\/(?!\.+\/)([A-Za-z0-9._-]{1,100})\/(issues|pull)\/([1-9][0-9]{0,9})$/
 
-const githubDoneWhenSchema = z
-  .string()
-  .max(MAX_DONE_WHEN_LENGTH)
-  .regex(GITHUB_DONE_WHEN_PATTERN)
-  .describe('A GitHub issue or pull request URL.')
+const githubDoneWhenSchema = z.string().max(MAX_DONE_WHEN_LENGTH).regex(GITHUB_DONE_WHEN_PATTERN)
 
 // Lower-cased so a stored memory reference compares equal however the caller
 // spelled the id.
-const memoryDoneWhenSchema = z
-  .uuid()
-  .toLowerCase()
-  .describe('The memory id of a commitment or blocker in the same account.')
+const memoryDoneWhenSchema = z.uuid().toLowerCase()
 
 /**
  * The done-condition value. One message for every refusal, so a caller sees

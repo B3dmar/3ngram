@@ -321,6 +321,7 @@ export {
   CommitmentStateChangedError,
   type CreateCommitmentOptions,
   createCommitment,
+  DoneWhenTargetNotFoundError,
   DuplicateMemoryError,
   EdgeConflictError,
   IllegalCommitmentTransitionError,
