@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -359,6 +360,13 @@ func TestCommitmentsCheckStagesEveryCommitmentSharingAReference(t *testing.T) {
 	if first.summary.Staged != 2 || second.summary.Staged != 1 {
 		t.Errorf("summaries %+v %+v", first.summary, second.summary)
 	}
+	// Review round 2: a reused observation keeps the time it was read.
+	readAt := checkNow.UTC().Format(observedAtLayout)
+	for _, b := range staged {
+		if b.ObservedAt != readAt {
+			t.Errorf("observedAt %s, want the first read's %s", b.ObservedAt, readAt)
+		}
+	}
 	// The next day the reference is read once more and each commitment staged
 	// once more (the server answers pending for a proposal still waiting).
 	runCheck(t, context.Background(), checkNow.Add(25*time.Hour))
@@ -452,5 +460,57 @@ func TestCommitmentsCheckRetriesAPageAfterATransientFailure(t *testing.T) {
 	runCheck(t, context.Background(), checkNow.Add(26*time.Hour+time.Minute))
 	if _, _, cursors := s.snapshot(); strings.Join(cursors[3:], ",") != ","+next {
 		t.Errorf("signed out, cursors %q", cursors[3:])
+	}
+}
+
+// Review round 2: a blocker is done only on its whole history. A revising
+// edge in view settles it; otherwise an unavailable lineage section is
+// retried with its page, and a truncated list stages nothing.
+func TestCommitmentsCheckNeedsTheBlockersWholeHistory(t *testing.T) {
+	blocker := func(id string) string {
+		return `{"id":"` + id + `","memoryType":"blocker","status":"archived","validTo":"2026-12-15T00:00:00.000Z"}`
+	}
+	history := func(edge string, truncated bool, lineage string) string {
+		successors := `[]`
+		if edge != "" {
+			successors = `[{"memory":{"id":"` + targetUUID(9) + `"},"edge":{"edgeType":"` + edge + `"}}]`
+		}
+		sections := ""
+		if lineage != "" {
+			sections = `,"sections":{"lineage":"` + lineage + `","events":"ok"}`
+		}
+		return `{"directRelationships":{"predecessors":[],"successors":` + successors + `,"truncated":` + strconv.FormatBool(truncated) + `}` + sections + `}`
+	}
+	cases := []struct {
+		name, history, stderr string
+		staged                int
+		holdsPage             bool
+	}{
+		{"complete, sections ok", history("", false, "ok"), "", 1, false},
+		{"lineage unavailable", history("", false, "unavailable"), "history_unavailable", 0, true},
+		{"truncated", history("", true, "ok"), "history_truncated", 0, false},
+		{"truncated with a revising edge", history("updates", true, "ok"), "done-when memory superseded", 0, false},
+		{"no truncated flag", `{"directRelationships":{"predecessors":[],"successors":[]}}`, "bad_response", 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			installFakeGH(t)
+			s := newCheckServer(t)
+			target := targetUUID(5)
+			s.memories[target] = blocker(target)
+			s.memories[target+"/history"] = tc.history
+			next := "2026-12-01T00:00:00.000000Z_" + uuidFor("c", 1)
+			s.page("", &next, commitmentFor(1, target))
+			s.page(next, nil)
+			r := runCheck(t, context.Background(), checkNow)
+			runCheck(t, context.Background(), checkNow.Add(time.Minute))
+			_, staged, cursors := s.snapshot()
+			if len(staged) != tc.staged || (tc.stderr != "" && !strings.Contains(r.stderr, tc.stderr)) {
+				t.Fatalf("staged %d, stderr %q", len(staged), r.stderr)
+			}
+			if held := cursors[1] == ""; held != tc.holdsPage {
+				t.Errorf("cursors %q, want the page held: %v", cursors, tc.holdsPage)
+			}
+		})
 	}
 }

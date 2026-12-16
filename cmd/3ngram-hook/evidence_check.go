@@ -40,14 +40,16 @@ import (
 // reference, not the reference.
 
 const (
-	doneWhenCheckRoute  = "/api/v1/commitments/done-when"
-	checkInterval       = 24 * time.Hour
-	checkDeadline       = 2 * time.Minute
-	checkCallTimeout    = 15 * time.Second
-	checkCacheVersion   = 1
-	checkCacheFile      = "commitment-checks.json"
-	checkLockFile       = "commitment-checks.lock"
-	checkLockWait       = 2 * time.Second
+	doneWhenCheckRoute = "/api/v1/commitments/done-when"
+	checkInterval      = 24 * time.Hour
+	checkDeadline      = 2 * time.Minute
+	checkCallTimeout   = 15 * time.Second
+	checkCacheVersion  = 1
+	checkCacheFile     = "commitment-checks.json"
+	checkLockFile      = "commitment-checks.lock"
+	checkLockWait      = 2 * time.Second
+	// The staging route takes at most millisecond precision.
+	observedAtLayout    = "2006-01-02T15:04:05.000Z"
 	checkStderrPrefix   = "3ngram-hook: commitments check: "
 	notDoneUnrecognised = "unrecognised_reference"
 )
@@ -215,7 +217,7 @@ func checkCommitments(ctx context.Context, cfg readConfig, account *checkAccount
 			if verdict.Reason == notDoneSuperseded {
 				fmt.Fprintf(stderr, "%scommitment %s: done-when memory superseded; point doneWhen at its successor\n", checkStderrPrefix, c.MemoryID)
 			}
-			obs = checkObservation{At: now().UTC().Format(time.RFC3339), Done: verdict.Done, State: verdict.State}
+			obs = checkObservation{At: now().UTC().Format(observedAtLayout), Done: verdict.Done, State: verdict.State}
 			account.Observed[refKey] = obs
 		}
 		if !obs.Done {
@@ -236,7 +238,8 @@ func checkCommitments(ctx context.Context, cfg readConfig, account *checkAccount
 			MemoryID:      c.MemoryID,
 			Reference:     c.DoneWhen,
 			ObservedState: obs.State,
-			ObservedAt:    now().UTC().Format("2006-01-02T15:04:05.000Z"),
+			// When the reference was read, which a reused observation keeps.
+			ObservedAt: obs.At,
 		})
 		cancel()
 		if serr != nil {
@@ -275,7 +278,7 @@ func checkCommitments(ctx context.Context, cfg readConfig, account *checkAccount
 // checkRetryable is a failure the next run may not meet.
 func checkRetryable(kind string) bool {
 	switch kind {
-	case kindRateLimited, kindTimeout, kindCancelled, kindUnavailable:
+	case kindRateLimited, kindTimeout, kindCancelled, kindUnavailable, kindHistoryUnavailable:
 		return true
 	}
 	return false
@@ -327,19 +330,31 @@ func checkMemoryReference(ctx context.Context, cfg readConfig, memoryID string) 
 	if failure := apiGet(callCtx, cfg, "memory", historyPath, &history); failure != nil {
 		return doneVerdict{}, failure
 	}
-	if history.DirectRelationships == nil || history.DirectRelationships.Successors == nil {
+	d := history.DirectRelationships
+	if d == nil || d.Successors == nil || d.Truncated == nil {
 		return doneVerdict{}, &readError{Kind: kindBadResponse, Route: "memory"}
 	}
-	for _, rel := range *history.DirectRelationships.Successors {
+	// A revising successor in view settles it, even in a partial list.
+	for _, rel := range *d.Successors {
 		if rel.Edge.EdgeType == "supersedes" || rel.Edge.EdgeType == "updates" {
 			return doneVerdict{Reason: notDoneSuperseded}, nil
 		}
 	}
+	// Done needs the whole list: an unavailable lineage section comes back
+	// empty, and a truncated list can leave the revising edge out.
+	if history.Sections != nil && history.Sections.Lineage != "ok" {
+		return doneVerdict{}, &readError{Kind: kindHistoryUnavailable, Route: "memory"}
+	}
+	if *d.Truncated {
+		return doneVerdict{}, &readError{Kind: kindHistoryTruncated, Route: "memory"}
+	}
 	return verdict, nil
 }
 
-// memoryHistorySuccessors is the one part of GET /api/v1/memories/:id/history
-// the check reads: the edge types of the memory's direct successors.
+// memoryHistorySuccessors is the part of GET /api/v1/memories/:id/history the
+// check reads: the edge types of the memory's direct successors, whether that
+// list is complete, and whether the lineage section loaded (an older server
+// that omits sections means every section loaded).
 type memoryHistorySuccessors struct {
 	DirectRelationships *struct {
 		Successors *[]struct {
@@ -347,8 +362,20 @@ type memoryHistorySuccessors struct {
 				EdgeType string `json:"edgeType"`
 			} `json:"edge"`
 		} `json:"successors"`
+		Truncated *bool `json:"truncated"`
 	} `json:"directRelationships"`
+	Sections *struct {
+		Lineage string `json:"lineage"`
+	} `json:"sections"`
 }
+
+// A blocker's history that cannot show whether it was revised. Unavailable is
+// a load failure the next run may not meet; truncated is the list's bound and
+// will not change, so it does not hold the walk.
+const (
+	kindHistoryUnavailable = "history_unavailable"
+	kindHistoryTruncated   = "history_truncated"
+)
 
 // logCheckFailure is one stderr line: where it failed, the kind and the status.
 func logCheckFailure(stderr io.Writer, e *readError) {

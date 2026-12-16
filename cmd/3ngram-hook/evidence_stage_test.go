@@ -162,7 +162,7 @@ func writePinViolations(t *testing.T, name string, src []byte, stage bool) []str
 		}
 		return true
 	})
-	if stage && (requests > 1 || sends > 1 || (requests == 1) != (sends == 1)) {
+	if stage && (requests != 1 || sends != 1) {
 		v = append(v, "builds "+strconv.Itoa(requests)+" requests and sends "+strconv.Itoa(sends))
 	}
 	return v
