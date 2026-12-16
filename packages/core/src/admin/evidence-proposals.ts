@@ -131,6 +131,9 @@ export async function stageEvidenceProposal(
       const staged = await insertEvidenceProposal(tx, userId, key, observedAt)
       if (staged !== undefined) return { outcome: 'staged', proposal: staged }
     }
+    // The last conflict's winner may still be there to return.
+    const last = await settled(tx, userId, key)
+    if (last !== undefined) return last
     throw new Error('evidence proposal insert kept conflicting with no proposal to return')
   })
 }

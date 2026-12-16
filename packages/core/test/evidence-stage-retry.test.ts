@@ -96,6 +96,23 @@ describe('stageEvidenceProposal conflict retry (issue #662)', () => {
     expect(insertEvidenceProposal).toHaveBeenCalledOnce()
   })
 
+  it('returns the winner of the third conflict when it is still pending', async () => {
+    readCommitmentForEvidence.mockResolvedValue(OPEN)
+    insertEvidenceProposal.mockResolvedValue(undefined)
+    const winner = { ...ROW, source: 'closer' }
+    // Three pre-insert reads miss; the read after the third conflict finds it.
+    findPendingResolutionProposal
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce(winner)
+    expect(await stageEvidenceProposal(USER, BODY, NOW)).toEqual({
+      outcome: 'pending',
+      proposal: winner,
+    })
+    expect(insertEvidenceProposal).toHaveBeenCalledTimes(3)
+  })
+
   it('gives up after three conflicts instead of looping', async () => {
     readCommitmentForEvidence.mockResolvedValue(OPEN)
     insertEvidenceProposal.mockResolvedValue(undefined)
