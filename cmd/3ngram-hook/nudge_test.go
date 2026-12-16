@@ -792,9 +792,10 @@ func TestStopNudgeStaleAttemptIsNotFatal(t *testing.T) {
 }
 
 // TestStopNudgeStillHeartbeats pins the additive contract: the lease refresh and
-// the excerpt snapshot are UNCONDITIONAL, and they happen BEFORE the nudge can
-// spend any of the budget. A turn must never trade its heartbeat for a triage
-// call.
+// is UNCONDITIONAL, and it happens BEFORE the nudge can spend any of the
+// budget. A turn must never trade its heartbeat for a triage call. It carries
+// no message excerpt (closer deprecation step 2), even though the Stop payload
+// has a last_assistant_message.
 func TestStopNudgeStillHeartbeats(t *testing.T) {
 	ns := newNudgeServer(t)
 	ns.beginBody = armedBody(testAttemptID)
@@ -806,8 +807,8 @@ func TestStopNudgeStillHeartbeats(t *testing.T) {
 		t.Fatalf("the heartbeat was not the first call: %v", calls)
 	}
 	beat := ns.bodyFor(t, "/api/v1/agent-sessions/heartbeat")
-	if beat["lastMessageExcerpt"] != "did the thing" {
-		t.Fatalf("excerpt = %v", beat["lastMessageExcerpt"])
+	if _, present := beat["lastMessageExcerpt"]; present {
+		t.Fatalf("the heartbeat still sends the excerpt: %v", beat)
 	}
 }
 

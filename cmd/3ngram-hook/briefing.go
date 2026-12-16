@@ -264,11 +264,11 @@ func (cfg readConfig) runSessionStart(input sessionStartInput, args []string, pr
 
 	switch strings.TrimSpace(input.Source) {
 	case "compact":
-		return cfg.sessionHeartbeat(key, "", sessionProbeTimeout).sessionRunID
+		return cfg.sessionHeartbeat(key, sessionProbeTimeout).sessionRunID
 	case "resume":
 		return cfg.sessionOpen(key, "resume", project, selector, nil)
 	case "clear":
-		switch probe := cfg.sessionHeartbeat(key, "", sessionProbeTimeout); probe.outcome {
+		switch probe := cfg.sessionHeartbeat(key, sessionProbeTimeout); probe.outcome {
 		case heartbeatOK:
 			return probe.sessionRunID
 		case heartbeatNoRow:

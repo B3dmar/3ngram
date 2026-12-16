@@ -16,7 +16,7 @@ import (
 // (docs/concepts/session-continuity.mdx layers 1 and 6):
 //
 //	POST /api/v1/agent-sessions/open      SessionStart
-//	POST /api/v1/agent-sessions/heartbeat Stop  (lease + last_assistant_message)
+//	POST /api/v1/agent-sessions/heartbeat Stop  (lease)
 //	POST /api/v1/agent-sessions/close     SessionEnd
 //
 // NATURAL KEY, never a sessionRunId. Stop and SessionEnd are separate processes
@@ -27,9 +27,10 @@ import (
 // Every path here is fire-and-forget: a failure logs one line to stderr and the
 // caller exits 0. These hooks must be invisible when the server is down.
 //
-// The two bounds this file enforces before building a body —
-// maxSessionExcerptLength and maxBriefedMemories — are GENERATED from
-// packages/schema into contract_gen.go. Nothing else from the Zod boundary is
+// The bound this file enforces before building a body — maxBriefedMemories — is
+// GENERATED from packages/schema into contract_gen.go (as is
+// maxSessionExcerptLength, which nothing here uses since step 2 of the closer
+// deprecation and which goes with the excerpt column in step 3). Nothing else from the Zod boundary is
 // mirrored here: the server's parse is the single validator for shapes
 // (AGENTS.md hard rule 2), and a Go copy of a regex or a uuid check would be a
 // second boundary that can silently disagree with it.
@@ -90,11 +91,12 @@ type sessionOpenResponse struct {
 	Reopened        bool   `json:"reopened"`
 }
 
+// sessionHeartbeatRequest is the natural key and nothing else. Closer
+// deprecation step 2 removed `lastMessageExcerpt`: the server ignores it, so
+// the hook no longer reads the Stop payload's last_assistant_message at all.
 type sessionHeartbeatRequest struct {
 	Agent     string `json:"agent"`
 	SessionID string `json:"sessionId"`
-	// min(1) server-side: omitted rather than sent empty.
-	LastMessageExcerpt string `json:"lastMessageExcerpt,omitempty"`
 }
 
 type sessionHeartbeatResponse struct {
@@ -231,23 +233,22 @@ func (cfg readConfig) sessionOpen(key agentSessionKey, source, project string, s
 	return resp.SessionRunID
 }
 
-// sessionHeartbeat refreshes the lease by natural key, optionally snapshotting
-// the turn's bounded last_assistant_message.
+// sessionHeartbeat refreshes the lease by natural key. It sends no message
+// content (closer deprecation step 2).
 //
 // A 404 is reported as {@link heartbeatNoRow} rather than as a failure: it is
 // the definitive answer "this tenant owns no row for this conversation id",
 // which is what the clear path needs. Everything else — transport error, 401,
 // 5xx, malformed body — is {@link heartbeatFailed} and must never be read as an
 // existence answer.
-func sessionHeartbeat(key agentSessionKey, excerpt string, timeout time.Duration) heartbeatResult {
-	return resolveReadConfig().sessionHeartbeat(key, excerpt, timeout)
+func sessionHeartbeat(key agentSessionKey, timeout time.Duration) heartbeatResult {
+	return resolveReadConfig().sessionHeartbeat(key, timeout)
 }
 
-func (cfg readConfig) sessionHeartbeat(key agentSessionKey, excerpt string, timeout time.Duration) heartbeatResult {
+func (cfg readConfig) sessionHeartbeat(key agentSessionKey, timeout time.Duration) heartbeatResult {
 	body, err := json.Marshal(sessionHeartbeatRequest{
-		Agent:              key.Agent,
-		SessionID:          key.SessionID,
-		LastMessageExcerpt: excerpt,
+		Agent:     key.Agent,
+		SessionID: key.SessionID,
 	})
 	if err != nil {
 		return heartbeatResult{}
@@ -298,26 +299,14 @@ func sessionClose(key agentSessionKey, timeout time.Duration) {
 
 // logSessionFailure writes one bounded line to stderr. `route` is the REST path
 // tail, so the operator can tell a briefing read apart from a lifecycle write.
-// Route names and status codes only — no memory content, no briefing rows, no
-// excerpt (hard rule 6).
+// Route names and status codes only — no memory content, no briefing rows
+// (hard rule 6).
 func logSessionFailure(route string, status int, err error) {
 	if err != nil {
 		fmt.Fprintf(stderrWriter, "3ngram-hook: %s unreachable (%v)\n", route, err)
 		return
 	}
 	fmt.Fprintf(stderrWriter, "3ngram-hook: %s returned %d\n", route, status)
-}
-
-// boundExcerpt trims and truncates last_assistant_message to the server's cap.
-// The cut lands on a rune boundary: a byte-length cut is the SAFE direction
-// against the server's UTF-16 bound (a multi-byte rune is never fewer bytes than
-// UTF-16 units), but splitting one would ship a replacement character.
-func boundExcerpt(message string) string {
-	excerpt := strings.TrimSpace(message)
-	if len(excerpt) <= maxSessionExcerptLength {
-		return excerpt
-	}
-	return excerpt[:runeSafeCut(excerpt, maxSessionExcerptLength)]
 }
 
 // runeSafeCut returns the largest index <= n that does not split a UTF-8 rune.
