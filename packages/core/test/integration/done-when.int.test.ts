@@ -10,7 +10,9 @@
 //     message as a nonexistent id (and as a memory of another type), and the
 //     whole write rolls back, memory row included;
 //   - revise carries dueAt and doneWhen when omitted, replaces them when given,
-//     clears them with null, and sets them when promoting into a commitment.
+//     clears them with null, and sets them when promoting into a commitment;
+//   - briefing (open and overdue), the batch read and the single-id detail read
+//     it back as stored, null when none, and only where a commitment row rides.
 import { closeDb, DoneWhenTargetNotFoundError } from '@3ngram/db'
 import type { ActorKind } from '@3ngram/schema'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
@@ -20,6 +22,8 @@ import {
   resetDomainTables,
   seedUser,
 } from '../../../db/test/integration/helpers.js'
+import { briefing } from '../../src/read/briefing.js'
+import { getMemoriesByIds, getMemoryById } from '../../src/read/memory.js'
 import { remember } from '../../src/write/remember.js'
 import { revise } from '../../src/write/revise.js'
 
@@ -173,5 +177,39 @@ describe('revise dueAt and doneWhen (issue #662)', () => {
     await expect(
       revise(userA, memory('note', { predecessorId: note, doneWhen: null }), ACTOR),
     ).resolves.toMatchObject({ id: expect.any(String) })
+  })
+})
+
+describe('reading doneWhen (issue #662)', () => {
+  it('briefing returns it on open and overdue items, null when none was set', async () => {
+    const past = new Date(Date.now() - 60_000).toISOString()
+    const { id: dated } = await remember(
+      userA,
+      memory('commitment', { doneWhen: PR, dueAt: past }),
+      ACTOR,
+    )
+    const { id: plain } = await remember(userA, memory('commitment'), ACTOR)
+    const result = await briefing(userA, {
+      selector: { kind: 'all' },
+      mode: 'full',
+      now: new Date(),
+    })
+    const open = new Map(result.commitments.items.map((item) => [item.memoryId, item.doneWhen]))
+    expect(open.get(dated)).toBe(PR)
+    expect(open.get(plain)).toBeNull()
+    expect(result.overdue.items.find((item) => item.memoryId === dated)?.doneWhen).toBe(PR)
+  })
+
+  it('the batch and detail reads carry it with the commitment row only', async () => {
+    const { id: target } = await remember(userA, memory('blocker'), ACTOR)
+    const { id: pointed } = await remember(userA, memory('commitment', { doneWhen: target }), ACTOR)
+    const { id: none } = await remember(userA, memory('commitment'), ACTOR)
+    const { memories } = await getMemoriesByIds(userA, [pointed, none, target])
+    const byId = new Map(memories.map((row) => [row.id, row]))
+    expect(byId.get(pointed)?.doneWhen).toBe(target)
+    expect(byId.get(none)?.doneWhen).toBeNull()
+    expect(byId.get(target)?.commitmentStatus ?? null).toBeNull()
+    expect(byId.get(target)?.doneWhen ?? null).toBeNull()
+    expect((await getMemoryById(userA, pointed)).doneWhen).toBe(target)
   })
 })

@@ -264,7 +264,12 @@ test('the deterministic per-task totals match the committed fixtures (both cost 
       // description and its UUID / date-time / URL patterns. Tool descriptions
       // unchanged (no embeddings regen); CLI unchanged. MEASURED on staging
       // 4c25173 plus #672 and this change, not summed.
-      mcp: [42788, 344120, 85253],
+      // MCP +88/+704/+171 (issue #662, reading doneWhen): briefing output V5
+      // (doneWhen on commitment and overdue items) and get_memories output V2
+      // (doneWhen beside commitmentStatus). Inputs and descriptions unchanged
+      // (no embeddings regen); CLI and REST request surfaces unchanged.
+      // MEASURED on pre-staging 0346c52 plus this change, not summed.
+      mcp: [42876, 344824, 85424],
       cli: [333, 1236, 1236],
       rest: [5566, 6583, 6583],
     },

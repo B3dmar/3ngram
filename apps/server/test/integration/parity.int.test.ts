@@ -428,6 +428,44 @@ describe('commitment doneWhen parity (issue #662)', () => {
     }
   })
 
+  it('reads it back the same over REST and MCP: briefing items, the detail and get_memories', async () => {
+    const project = `dw-read-${crypto.randomUUID()}`
+    const restRes = await restRemember({
+      memoryType: 'commitment',
+      topic: 'c',
+      project,
+      content: `dw-read-${crypto.randomUUID()}`,
+      doneWhen: PR,
+    })
+    const id = ((await restRes.json()) as { memory: { id: string } }).memory.id
+    type Item = { memoryId: string; doneWhen?: string | null }
+    const briefed = (body: unknown) =>
+      (body as { commitments: { items: Item[] } }).commitments.items.find(
+        (item) => item.memoryId === id,
+      )?.doneWhen
+
+    const restBriefing = await rest(`/api/v1/briefing?kind=project&project=${project}`, {
+      key: keyA,
+    })
+    expect(restBriefing.status).toBe(200)
+    expect(briefed(await restBriefing.json())).toBe(PR)
+    const restDetail = await rest(`/api/v1/memories/${id}`, { key: keyA })
+    expect(((await restDetail.json()) as { doneWhen?: string }).doneWhen).toBe(PR)
+
+    const client = await connect(tokenA)
+    const mcpBriefing = await client.callTool({
+      name: 'briefing',
+      arguments: { selector: { kind: 'project', project } },
+    })
+    const mcpGet = await client.callTool({ name: 'get_memories', arguments: { ids: [id] } })
+    await client.close()
+    expect(mcpBriefing.isError).toBeFalsy()
+    expect(briefed(mcpBriefing.structuredContent)).toBe(PR)
+    expect(mcpGet.isError).toBeFalsy()
+    const got = mcpGet.structuredContent as { memories: Array<{ doneWhen?: string | null }> }
+    expect(got.memories[0]?.doneWhen).toBe(PR)
+  })
+
   it("rejects another tenant's memory id on both, as for a missing one, writing nothing", async () => {
     const foreign = await rest('/api/v1/memories', {
       method: 'POST',

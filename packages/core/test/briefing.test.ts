@@ -43,9 +43,12 @@ const {
   STALE_WINDOW_DAYS,
   MAX_BRIEFING_SECTION,
 } = await import('../src/read/briefing.js')
-const { MAX_BRIEFING_SECTION_CEILING, MEMORY_TYPES, briefingToolOutputV4Schema } = await import(
-  '@3ngram/schema'
-)
+const {
+  MAX_BRIEFING_SECTION_CEILING,
+  MEMORY_TYPES,
+  briefingToolOutputV4Schema,
+  briefingToolOutputV5Schema,
+} = await import('@3ngram/schema')
 
 const NOW = new Date('2026-06-06T12:00:00.000Z')
 
@@ -63,6 +66,7 @@ function commitmentRow(overrides: Record<string, unknown> = {}) {
     dueAt: null,
     nextSurfacingAt: null,
     owner: null,
+    doneWhen: null,
     scope: 'work',
     project: null,
     ...overrides,
@@ -189,6 +193,7 @@ describe('briefing — commitment owner and filing (issue #261)', () => {
       owner: 'release-captain',
       project: 'p1',
       dueAt: new Date(NOW.getTime() - 1000),
+      doneWhen: 'https://github.com/B3dmar/3ngram/pull/660',
     })
     const unscoped = commitmentRow({ scope: 'personal' })
     openCommitments.mockResolvedValue(page([owned, unscoped]))
@@ -201,7 +206,15 @@ describe('briefing — commitment owner and filing (issue #261)', () => {
       expect.objectContaining({ owner: null, scope: 'personal', project: null }),
     ])
     expect(result.overdue.items[0]).toMatchObject({ owner: 'release-captain', overdue: true })
-    expect(briefingToolOutputV4Schema.safeParse(result).success).toBe(true)
+    // doneWhen (issue #662) rides both sections as stored, null when none was set.
+    expect(result.commitments.items.map((item) => item.doneWhen)).toEqual([
+      'https://github.com/B3dmar/3ngram/pull/660',
+      null,
+    ])
+    expect(result.overdue.items[0]?.doneWhen).toBe('https://github.com/B3dmar/3ngram/pull/660')
+    expect(briefingToolOutputV5Schema.safeParse(result).success).toBe(true)
+    // The shipped V4 stays byte-identical: it does not admit the new field.
+    expect(briefingToolOutputV4Schema.safeParse(result).success).toBe(false)
   })
 })
 

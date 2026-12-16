@@ -61,6 +61,8 @@ export interface MemoryDetailRow {
   project: string | null
   status: string
   commitmentStatus?: string | null
+  /** The riding commitment's done-condition (issue #662); NULL when none, or when no commitment row joined. */
+  doneWhen?: string | null
   tags: string[]
   validFrom: Date
   validTo: Date | null
@@ -283,6 +285,7 @@ export async function getMemoryById(
       project: memories.project,
       status: memories.status,
       commitmentStatus: commitments.status,
+      doneWhen: commitments.doneWhen,
       tags: memories.tags,
       validFrom: memories.validFrom,
       validTo: memories.validTo,
@@ -370,6 +373,7 @@ export function getMemoriesByIdsQuery(tx: TenantTx, userId: string, memoryIds: s
       project: memories.project,
       status: memories.status,
       commitmentStatus: commitments.status,
+      doneWhen: commitments.doneWhen,
       successorId: successor.successorId,
       successorEdgeType: successor.successorEdgeType,
       tags: memories.tags,

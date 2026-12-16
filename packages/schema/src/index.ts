@@ -231,6 +231,21 @@ export {
   RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE,
   resolutionProposalSourceSchema,
 } from './done-when.js'
+// --- doneWhen read path (issue #662) — appended block ---
+export type {
+  BriefingCommitmentV2Output,
+  BriefingToolOutputV5,
+  GetMemoriesItemV2Output,
+  GetMemoriesOutputV2,
+  MemoryDetailV2,
+} from './done-when-read.js'
+export {
+  briefingCommitmentV2Schema,
+  briefingToolOutputV5Schema,
+  getMemoriesItemV2Schema,
+  getMemoriesOutputV2Schema,
+  memoryDetailV2Schema,
+} from './done-when-read.js'
 // --- get_facts range read: time-series reads over bi-temporal facts ---
 export type { FactsQueryArgsV2, FactsQueryInputV2, FactsRangeInput } from './facts-range.js'
 export { factsQueryInputV2Schema, factsRangeSchema } from './facts-range.js'

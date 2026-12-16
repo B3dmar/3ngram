@@ -84,6 +84,8 @@ export interface BriefingCommitmentRow {
   dueAt: Date | null
   nextSurfacingAt: Date | null
   owner: string | null
+  /** The explicit done-condition (issue #662), NULL when none was set. */
+  doneWhen: string | null
   scope: string
   project: string | null
 }
@@ -132,6 +134,7 @@ const COMMITMENT_COLUMNS = {
   dueAt: commitments.dueAt,
   nextSurfacingAt: commitments.nextSurfacingAt,
   owner: commitments.owner,
+  doneWhen: commitments.doneWhen,
   scope: memories.scope,
   project: memories.project,
   totalCount: TOTAL_COUNT,

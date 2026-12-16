@@ -19,6 +19,7 @@ import {
   describeEnvironmentOutputV5Schema,
   factsToolOutputSchema,
   getMemoriesOutputSchema,
+  getMemoriesOutputV2Schema,
   handoffToolOutputV2Schema,
   handoffToolOutputV3Schema,
   rememberToolOutputSchema,
@@ -3013,6 +3014,7 @@ describe('get_memories tool (batched full-content follow-up read)', () => {
     project: null,
     status: 'active',
     commitmentStatus: null,
+    doneWhen: null,
     supersededBy: null,
     tags: ['ops'],
     validFrom: new Date('2026-01-01T00:00:00.000Z'),
@@ -3034,7 +3036,7 @@ describe('get_memories tool (batched full-content follow-up read)', () => {
       notFound: [],
     })
     const result = await call('get_memories', { ids: [rowId] }, ctx())
-    const parsed = getMemoriesOutputSchema.parse(result.structuredContent)
+    const parsed = getMemoriesOutputV2Schema.parse(result.structuredContent)
     expect(parsed.memories[0]?.supersededBy).toEqual({ id: successor, edgeType: 'supersedes' })
   })
 
@@ -3049,12 +3051,14 @@ describe('get_memories tool (batched full-content follow-up read)', () => {
     expect(getMemoriesByIds).toHaveBeenCalledWith(UID, [rowId, MEMO_ID], {
       maxContentChars: 4096,
     })
-    const parsed = getMemoriesOutputSchema.parse(result.structuredContent)
+    const parsed = getMemoriesOutputV2Schema.parse(result.structuredContent)
     expect(parsed.count).toBe(1)
     expect(parsed.memories[0]?.id).toBe(rowId)
     expect(parsed.memories[0]?.validFrom).toBe('2026-01-01T00:00:00.000Z')
-    // A null LEFT-JOIN commitment status is OMITTED (schema optional), never null.
+    // A null LEFT-JOIN commitment status is OMITTED (schema optional), never null,
+    // and doneWhen with it (issue #662).
     expect(parsed.memories[0]).not.toHaveProperty('commitmentStatus')
+    expect(parsed.memories[0]).not.toHaveProperty('doneWhen')
     // notFound is DATA: the miss rides in the envelope, the call still succeeds.
     expect(parsed.notFound).toEqual([MEMO_ID])
   })
@@ -3065,8 +3069,23 @@ describe('get_memories tool (batched full-content follow-up read)', () => {
       notFound: [],
     })
     const result = await call('get_memories', { ids: [rowId] }, ctx())
-    const parsed = getMemoriesOutputSchema.parse(result.structuredContent)
+    const parsed = getMemoriesOutputV2Schema.parse(result.structuredContent)
     expect(parsed.memories[0]?.commitmentStatus).toBe('open')
+    // A commitment row carries doneWhen, null when none was set (issue #662).
+    expect(parsed.memories[0]?.doneWhen).toBeNull()
+  })
+
+  it('carries a commitment row doneWhen as stored, and the shipped V1 output rejects it (#662)', async () => {
+    const doneWhen = 'https://github.com/B3dmar/3ngram/issues/166'
+    getMemoriesByIds.mockResolvedValue({
+      memories: [coreRow({ memoryType: 'commitment', commitmentStatus: 'waiting', doneWhen })],
+      notFound: [],
+    })
+    const result = await call('get_memories', { ids: [rowId] }, ctx())
+    expect(getMemoriesOutputV2Schema.parse(result.structuredContent).memories[0]?.doneWhen).toBe(
+      doneWhen,
+    )
+    expect(getMemoriesOutputSchema.safeParse(result.structuredContent).success).toBe(false)
   })
 
   it('applies the schema default maxContentChars when omitted', async () => {

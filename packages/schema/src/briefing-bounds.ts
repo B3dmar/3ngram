@@ -219,7 +219,7 @@ export type HandoffToolArgsV2 = z.input<typeof handoffToolInputV2Schema>
  * {@link MAX_BRIEFING_SECTION_CEILING}: no caller can request past the ceiling,
  * so a longer slice is a producer bug the contract rejects rather than relays.
  */
-function briefingSectionV2Schema<T extends z.ZodType>(item: T) {
+export function briefingSectionV2Schema<T extends z.ZodType>(item: T) {
   return z
     .object({
       count: z.number().int().min(0),
