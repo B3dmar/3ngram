@@ -22,8 +22,12 @@ const CONTEXT = `{"contract":"3ngram-hook.commitments.v1","operation":"context",
 type Setup = {
   hook?: 'path' | 'local' | 'none'
   list?: string
-  envKey?: boolean
+  // true: the key; 'blank': only spaces, which the hook ignores.
+  envKey?: boolean | 'blank'
+  // The file under ~/.config.
   keyFile?: boolean
+  // XDG_CONFIG_HOME set, holding no file, an empty file, or the key.
+  xdg?: 'none' | 'empty' | 'key'
 }
 
 function run(setup: Setup) {
@@ -46,11 +50,18 @@ function run(setup: Setup) {
     mkdirSync(join(home, '.config', '3ngram'), { recursive: true })
     writeFileSync(join(home, '.config', '3ngram', 'api-key'), `${CANARY}\n`, { mode: 0o600 })
   }
+  const xdg = join(base, 'xdg')
+  if (setup.xdg) mkdirSync(join(xdg, '3ngram'), { recursive: true })
+  if (setup.xdg === 'empty' || setup.xdg === 'key') {
+    const content = setup.xdg === 'key' ? `${CANARY}\n` : ''
+    writeFileSync(join(xdg, '3ngram', 'api-key'), content, { mode: 0o600 })
+  }
   const out = spawnSync('sh', [SCRIPT], {
     env: {
       PATH: `${bin}:/usr/bin:/bin`,
       HOME: home,
-      ...(setup.envKey && { THREENGRAM_API_KEY: CANARY }),
+      ...(setup.envKey && { THREENGRAM_API_KEY: setup.envKey === 'blank' ? '  ' : CANARY }),
+      ...(setup.xdg && { XDG_CONFIG_HOME: xdg }),
     },
     encoding: 'utf8',
   })
@@ -60,11 +71,17 @@ function run(setup: Setup) {
       .split('\n')
       .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]),
   )
-  return { ...out, fields, home }
+  return { ...out, fields, home, xdg }
 }
 
 test("prints the key's account and the project, and never the key", () => {
-  for (const setup of [{ envKey: true }, { keyFile: true }, { envKey: true, keyFile: true }]) {
+  const setups: Setup[] = [
+    { envKey: true },
+    { keyFile: true },
+    { envKey: true, keyFile: true },
+    { xdg: 'key', keyFile: true },
+  ]
+  for (const setup of setups) {
     const out = run(setup)
     assert.equal(out.status, 0)
     assert.equal(out.fields.account_id, ACCOUNT)
@@ -81,6 +98,21 @@ test('says which key the hook uses: the variable wins over the file', () => {
   assert.equal(none.fields.error, 'no_key')
   assert.equal(none.fields.account_id, undefined)
   assert.equal(none.fields.key_file, join(none.home, '.config', '3ngram', 'api-key'))
+  assert.equal(run({ envKey: 'blank', keyFile: true }).fields.key_source, 'file')
+})
+
+test("follows the hook's file order: XDG_CONFIG_HOME first, ~/.config when that one is missing or empty", () => {
+  const both = run({ xdg: 'key', keyFile: true })
+  assert.equal(both.fields.key_source, 'file')
+  assert.equal(both.fields.key_file, join(both.xdg, '3ngram', 'api-key'))
+  for (const xdg of ['none', 'empty'] as const) {
+    const fallback = run({ xdg, keyFile: true })
+    assert.equal(fallback.fields.key_source, 'file', xdg)
+    assert.equal(fallback.fields.key_file, join(fallback.home, '.config', '3ngram', 'api-key'), xdg)
+  }
+  const neither = run({ xdg: 'none', list: NO_KEY })
+  assert.equal(neither.fields.key_source, 'none')
+  assert.equal(neither.fields.key_file, join(neither.xdg, '3ngram', 'api-key'), 'where to put one')
 })
 
 test('finds the hook in ~/.local/bin, and says when there is none', () => {

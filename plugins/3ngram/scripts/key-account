@@ -4,8 +4,8 @@
 # Prints the account the 3ngram API key belongs to, and this repository's
 # project name, as 3ngram-hook reports them:
 #
-#   key_source=env|file|none   which key the hook uses: THREENGRAM_API_KEY wins over the file
-#   key_file=<path>            where the key file is looked for
+#   key_source=env|file|none   which key the hook uses: THREENGRAM_API_KEY wins over the files
+#   key_file=<path>            the key file the hook reads, or where to put one when there is none
 #   project=<name>             what `3ngram-hook commitments context` reports
 #   account_id=<uuid>          context.account.id from `3ngram-hook commitments list`
 #   error=<kind>               instead of account_id, when the hook could not say: its own
@@ -13,21 +13,29 @@
 #                              answer named no account (no answer, or the account read failed)
 #
 # It never reads the key file or prints the key: it checks only whether the
-# variable is set and whether the file exists, and leaves the key to the hook.
+# variable holds more than blanks and whether a file is non-empty, and leaves
+# the key to the hook. The hook's order: THREENGRAM_API_KEY, then
+# $XDG_CONFIG_HOME/3ngram/api-key, then ~/.config/3ngram/api-key, each skipped
+# when empty. (A file holding only blanks counts here and not for the hook,
+# which then answers no_key.)
 
 set -eu
 
 hook=$(command -v 3ngram-hook 2>/dev/null) || hook="${HOME:-}/.local/bin/3ngram-hook"
-config="${XDG_CONFIG_HOME:-${HOME:-}/.config}/3ngram"
-key_file="$config/api-key"
+key_file=""
+for candidate in ${XDG_CONFIG_HOME:+"$XDG_CONFIG_HOME/3ngram/api-key"} "${HOME:-}/.config/3ngram/api-key"; do
+  [ -n "$key_file" ] || key_file=$candidate
+  if [ -f "$candidate" ] && [ -r "$candidate" ] && [ -s "$candidate" ]; then
+    found=$candidate
+    break
+  fi
+done
+key_file=${found:-$key_file}
 
-if [ -n "${THREENGRAM_API_KEY:-}" ]; then
-  echo "key_source=env"
-elif [ -f "$key_file" ]; then
-  echo "key_source=file"
-else
-  echo "key_source=none"
-fi
+case "${THREENGRAM_API_KEY:-}" in
+  *[![:space:]]*) echo "key_source=env" ;;
+  *) if [ -n "${found:-}" ]; then echo "key_source=file"; else echo "key_source=none"; fi ;;
+esac
 echo "key_file=$key_file"
 
 if [ ! -x "$hook" ]; then
