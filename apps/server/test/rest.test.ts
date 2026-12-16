@@ -3424,7 +3424,9 @@ describe('agent-session lifecycle routes', () => {
         body,
       })
       expect(res.status).toBe(200)
-      expect(await res.json()).toMatchObject({ resurrected: true, activationEpoch: 2 })
+      const echoed = await res.json()
+      expect(echoed).toMatchObject({ resurrected: true, activationEpoch: 2 })
+      expect(echoed).not.toHaveProperty('lastMessageExcerpt')
       expect(heartbeatAgentSession).toHaveBeenCalledWith(TENANT, body)
     })
 
@@ -3451,6 +3453,7 @@ describe('agent-session lifecycle routes', () => {
         body: { ...KEY, transcript: 'x' },
       })
       expect(res.status).toBe(400)
+      expect(await res.json()).toEqual({ error: 'invalid_input' })
       expect(heartbeatAgentSession).not.toHaveBeenCalled()
     })
 

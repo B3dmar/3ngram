@@ -15,10 +15,9 @@ package main
 
 const (
 	// MAX_SESSION_EXCERPT_LENGTH.
-	// Upper bound on `lastMessageExcerpt`. The server 400s a longer excerpt
-	// rather than deciding which half of an agent's message matters, and a 400
-	// on Stop would cost the turn its lease refresh — so the hook truncates to
-	// this before sending.
+	// Former upper bound on `lastMessageExcerpt`. Unused since closer
+	// deprecation step 2: the Stop hook no longer sends an excerpt and the
+	// heartbeat route ignores one. Removed with the excerpt column in step 3.
 	maxSessionExcerptLength = 4000
 
 	// MAX_BRIEFED_MEMORIES.

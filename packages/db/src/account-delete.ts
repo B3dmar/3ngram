@@ -214,7 +214,7 @@ export async function eraseAccountData(
   // `open`, which takes lockAccountLifecycleShared, then re-checks the deletion
   // tombstone, and REFUSES outright (AccountDeletedError) because its INSERT
   // carries the selector and briefing rows and a reopening startup restamps them.
-  // This tx holds the same key EXCLUSIVELY (line ~119), so it cannot write content
+  // This tx holds the same key EXCLUSIVELY (`lockAccountLifecycle`, taken first), so it cannot write content
   // back after this redaction commits. The heartbeat used to be a second writer
   // (it stored `last_message_excerpt` and dropped it on a tombstone); since closer
   // deprecation step 2 it ignores the field and writes no content, so it takes no

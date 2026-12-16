@@ -275,7 +275,10 @@ export const agentSessionHeartbeatBodySchema = z
     agent: agentNameSchema,
     sessionId: harnessSessionIdSchema,
     /** @deprecated Accepted and ignored; see above. */
-    lastMessageExcerpt: z.string().optional(),
+    lastMessageExcerpt: z
+      .string()
+      .optional()
+      .describe('Deprecated: accepted and ignored. The Stop hook no longer sends it.'),
   })
   .strict()
 export type AgentSessionHeartbeatInput = z.infer<typeof agentSessionHeartbeatBodySchema>

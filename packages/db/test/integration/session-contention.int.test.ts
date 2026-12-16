@@ -342,7 +342,8 @@ describe('heartbeat vs account erasure (claim 5)', () => {
 
     await pause.commit()
     await Promise.all([heartbeat, erase])
-    // Whichever of the two ran last, the excerpt was never written.
+    // Erasure's redaction is the last write either way. The assertion that tells
+    // the old behaviour from the new is the two-waiter ROW_LOCK wait above.
     expect((await committed()).last_message_excerpt).toBe(ERASED_PII)
   })
 

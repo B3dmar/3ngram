@@ -426,6 +426,18 @@ describe('heartbeatSession', () => {
     expect((await rawRow(opened.row.id)).last_message_excerpt).toBe('stored before step 2')
   })
 
+  it('ignores the excerpt on the resurrect path too, and still reopens the row', async () => {
+    const opened = await open(uid, { ...KEY, source: 'startup' })
+    await close(uid)
+
+    const result = await beat(uid, { ...KEY, lastMessageExcerpt: 'sent by an old hook' }, LATER)
+
+    expect(result.resurrected).toBe(true)
+    expect(result.row.activationEpoch).toBe(2)
+    expect((await rawRow(opened.row.id)).last_message_excerpt).toBeNull()
+    expect((await rawRow(opened.row.id)).closed_at).toBeNull()
+  })
+
   it('resurrects an explicitly closed row — a stale close is transient', async () => {
     const opened = await open(uid, { ...KEY, source: 'startup' })
     await close(uid)
