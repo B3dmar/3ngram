@@ -87,7 +87,7 @@ export async function lockAccountLifecycle(tx: TenantTx, userId: string): Promis
  * all of them, then locks every one of them out. Its one call site is
  * credential-guard.ts `guardSessionMutation`, for writers of user CONTENT that
  * must never land after erasure has run: session `open`, memory revise and
- * disposition, and proposal and fact-proposal apply. Account erasure takes the
+ * disposition, proposal and fact-proposal apply, and retention-proposal accept. Account erasure takes the
  * same key exclusively ({@link lockAccountLifecycle}).
  *
  * A tombstone re-check AFTER acquiring this is still required — the lock orders

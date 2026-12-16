@@ -15,9 +15,9 @@ package main
 
 const (
 	// MAX_SESSION_EXCERPT_LENGTH.
-	// Former upper bound on `lastMessageExcerpt`. Unused since closer
-	// deprecation step 2: the Stop hook no longer sends an excerpt and the
-	// heartbeat route ignores one. Removed with the excerpt column in step 3.
+	// Former upper bound on `lastMessageExcerpt`. Closer deprecation step 2
+	// stops the Stop hook sending an excerpt and makes the heartbeat route
+	// ignore one, so nothing should use this. Removed with the column in step 3.
 	maxSessionExcerptLength = 4000
 
 	// MAX_BRIEFED_MEMORIES.
