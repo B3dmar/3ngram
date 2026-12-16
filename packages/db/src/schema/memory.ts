@@ -6,6 +6,7 @@
 import {
   actorKindSchema,
   commitmentStatusSchema,
+  type EvidenceDoneState,
   edgeTypeSchema,
   eventKindSchema,
   evidenceDoneStateSchema,
@@ -17,6 +18,7 @@ import {
   proposalStatusSchema,
   RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE,
   RETENTION_ACTIONS_WITH_RELATED,
+  type ResolutionProposalSource,
   resolutionProposalSourceSchema,
   retentionActionSchema,
   retentionProposalStatusSchema,
@@ -461,7 +463,9 @@ export const resolutionProposals = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     // The commitment's MEMORY id — what resolve and get_memories key on.
     memoryId: uuid('memory_id').notNull(),
-    source: text('source').notNull().default('closer'),
+    // Typed for readers only ($type changes no SQL); the generated CHECKs
+    // below hold the values.
+    source: text('source').$type<ResolutionProposalSource>().notNull().default('closer'),
     // Closer rows only (RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE).
     sessionRunId: uuid('session_run_id'),
     // Double precision: a float4 0.8 reads back as 0.800000011920929.
@@ -470,7 +474,7 @@ export const resolutionProposals = pgTable(
     // check observed, and when it observed it (the client's clock, bounded by
     // the staging route).
     evidenceReference: text('evidence_reference'),
-    evidenceState: text('evidence_state'),
+    evidenceState: text('evidence_state').$type<EvidenceDoneState>(),
     evidenceObservedAt: timestamp('evidence_observed_at', { withTimezone: true }),
     status: text('status').notNull().default('proposed'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),

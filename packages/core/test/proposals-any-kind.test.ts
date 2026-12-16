@@ -213,16 +213,25 @@ describe('listAllProposals', () => {
     applyProposal.mockRejectedValue(new ProposalNotFoundError(ID))
     applyFactProposal.mockRejectedValue(new ProposalNotFoundError(ID))
     const memoryId = '019fecaa-0000-7000-8000-0000000000a1'
-    decideResolutionProposal.mockResolvedValue({ id: ID, memoryId, status: 'applied' })
+    decideResolutionProposal.mockResolvedValue({
+      id: ID,
+      memoryId,
+      source: 'closer',
+      status: 'applied',
+    })
     resolveCommitmentByMemoryId.mockResolvedValue({ id: 'c-1', status: 'resolved' })
 
     const decided = await acceptProposalAnyKind(USER, ID, 'user_mcp')
 
     expect(decideResolutionProposal).toHaveBeenCalledWith('tx', USER, ID, 'applied')
-    expect(resolveCommitmentByMemoryId).toHaveBeenCalledWith(USER, memoryId, 'user_mcp', {
-      proposalKind: 'resolution',
-      proposalId: ID,
-    })
+    // A closer proposal records no resolution reason.
+    expect(resolveCommitmentByMemoryId).toHaveBeenCalledWith(
+      USER,
+      memoryId,
+      'user_mcp',
+      { proposalKind: 'resolution', proposalId: ID },
+      undefined,
+    )
     // Claimed BEFORE the transition, so a racing reject loses cleanly.
     expect(decideResolutionProposal.mock.invocationCallOrder[0]).toBeLessThan(
       resolveCommitmentByMemoryId.mock.invocationCallOrder[0] ?? 0,
@@ -233,6 +242,33 @@ describe('listAllProposals', () => {
       commitmentId: 'c-1',
       commitmentStatus: 'resolved',
     })
+  })
+
+  it('accepts an evidence proposal with the evidence as the resolution reason (#662)', async () => {
+    reset()
+    applyProposal.mockRejectedValue(new ProposalNotFoundError(ID))
+    applyFactProposal.mockRejectedValue(new ProposalNotFoundError(ID))
+    const memoryId = '019fecaa-0000-7000-8000-0000000000a2'
+    decideResolutionProposal.mockResolvedValue({
+      id: ID,
+      memoryId,
+      source: 'evidence',
+      evidenceReference: 'https://github.com/B3dmar/3ngram/issues/166',
+      evidenceState: 'completed',
+      evidenceObservedAt: new Date('2026-12-16T23:00:00.000Z'),
+      status: 'applied',
+    })
+    resolveCommitmentByMemoryId.mockResolvedValue({ id: 'c-2', status: 'resolved' })
+
+    await acceptProposalAnyKind(USER, ID, 'user_mcp')
+
+    expect(resolveCommitmentByMemoryId).toHaveBeenCalledWith(
+      USER,
+      memoryId,
+      'user_mcp',
+      { proposalKind: 'resolution', proposalId: ID },
+      'Issue B3dmar/3ngram#166 completed 2026-12-16',
+    )
   })
 
   it('undoes the claim and propagates when the commitment transition is refused', async () => {

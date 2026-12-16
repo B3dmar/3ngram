@@ -28,7 +28,7 @@ import {
   reopenResolutionProposal,
   withTenant,
 } from '@3ngram/db'
-import type { ActorKind, CommitmentStatus } from '@3ngram/schema'
+import { type ActorKind, type CommitmentStatus, evidenceResolutionReason } from '@3ngram/schema'
 import { resolveCommitmentByMemoryId } from '../write/commitments.js'
 
 export {
@@ -46,7 +46,10 @@ export type ProposalRecord = ProposalRow
 /** An extracted-fact proposal record returned to a transport. */
 export type FactProposalRecord = FactProposalRow
 
-/** A resolution proposal record (the closer's mid band, issue #229) returned to a transport. */
+/**
+ * A resolution proposal record returned to a transport: the closer's mid band
+ * (issue #229) or an evidence check's observed done state (issue #662).
+ */
 export type ResolutionProposalRecord = ResolutionProposalRow
 
 /** A retention proposal record (the forgetting pass) returned to a transport. */
@@ -215,10 +218,13 @@ async function acceptResolutionProposal(
   )
   let resolved: { id: string; status: CommitmentStatus }
   try {
-    resolved = await resolveCommitmentByMemoryId(userId, proposal.memoryId, actorKind, {
-      proposalKind: 'resolution',
-      proposalId,
-    })
+    resolved = await resolveCommitmentByMemoryId(
+      userId,
+      proposal.memoryId,
+      actorKind,
+      { proposalKind: 'resolution', proposalId },
+      evidenceReason(proposal),
+    )
   } catch (error) {
     await withTenant(userId, (tx) => reopenResolutionProposal(tx, userId, proposalId))
     throw error
@@ -229,6 +235,29 @@ async function acceptResolutionProposal(
     commitmentId: resolved.id,
     commitmentStatus: resolved.status,
   }
+}
+
+/**
+ * The resolution reason an accepted EVIDENCE proposal records (issue #662), for
+ * example `PR B3dmar/3ngram#660 merged 2026-12-16`; none for a closer proposal.
+ * The reason is memory content: it is stored with the resolve event and never
+ * logged (hard rule 6).
+ */
+function evidenceReason(proposal: ResolutionProposalRecord): string | undefined {
+  if (
+    proposal.source !== 'evidence' ||
+    proposal.evidenceState === null ||
+    proposal.evidenceObservedAt === null
+  ) {
+    return undefined
+  }
+  return (
+    evidenceResolutionReason(
+      proposal.evidenceReference,
+      proposal.evidenceState,
+      proposal.evidenceObservedAt,
+    ) ?? undefined
+  )
 }
 
 /**

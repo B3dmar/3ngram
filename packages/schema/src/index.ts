@@ -225,6 +225,7 @@ export {
   DONE_STATE_BY_REFERENCE_KIND,
   doneWhenSchema,
   evidenceDoneStateSchema,
+  evidenceResolutionReason,
   GITHUB_DONE_WHEN_PATTERN,
   MAX_DONE_WHEN_LENGTH,
   parseDoneWhen,
@@ -570,6 +571,17 @@ export {
   searchToolOutputV3Schema,
   setRetrievalDefaultInputSchema,
 } from './retrieval-scope.js'
+// --- review_proposals V5: evidence resolution proposals (issue #662) — appended block ---
+export type {
+  ResolutionProposalRecordV2Output,
+  ReviewProposalsOutputV5,
+} from './review-evidence-proposals.js'
+export {
+  closerResolutionProposalRecordSchema,
+  evidenceResolutionProposalRecordSchema,
+  resolutionProposalRecordV2Schema,
+  reviewProposalsOutputV5Schema,
+} from './review-evidence-proposals.js'
 // --- review_proposals V2: extracted-fact proposals in the review flow ---
 export type {
   FactProposalRecordOutput,
