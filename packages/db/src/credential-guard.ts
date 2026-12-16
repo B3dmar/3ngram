@@ -121,10 +121,10 @@ export async function guardCredentialIssuance(tx: TenantTx, userId: string): Pro
  * (client.ts). Acquiring the lock first and reading `users` in a fresh statement
  * after it is what makes the answer current.
  *
- * THROWS rather than silently dropping the write, unlike the heartbeat's excerpt
- * guard (session-lifecycle.ts): a session open is a user-visible request whose
- * whole purpose is the row it would create, not a background stamp riding along
- * with structural bookkeeping that stays valid without it.
+ * THROWS rather than silently dropping the write: a session open is a
+ * user-visible request whose whole purpose is the row it would create, not a
+ * background stamp riding along with structural bookkeeping that stays valid
+ * without it.
  */
 export async function guardSessionMutation(tx: TenantTx, userId: string): Promise<void> {
   await lockAccountLifecycleShared(tx, userId)

@@ -313,7 +313,10 @@ describe('attach vs account erasure lock order (claim 4)', () => {
   })
 })
 
-describe('heartbeat excerpt vs account erasure (claim 5)', () => {
+describe('heartbeat vs account erasure (claim 5)', () => {
+  // Closer deprecation step 2: the heartbeat ignores `lastMessageExcerpt` and so
+  // writes no user content. It takes no account-lifecycle lock, which is what
+  // these two tests pin from both orders; erasure's redaction stays final.
   const EXCERPT = 'the agent said something'
   const beat = (now: Date) =>
     track(
@@ -322,33 +325,34 @@ describe('heartbeat excerpt vs account erasure (claim 5)', () => {
       ),
     )
 
-  it('a heartbeat holding the shared lifecycle lock makes erasure wait', async () => {
+  it('a heartbeat holding no lifecycle lock does not make erasure wait on it', async () => {
     await seedSession({ lastSeenAt: NOW })
-    // Park the heartbeat AFTER it took the shared lock: it reaches its row
-    // UPDATE and queues behind this row lock.
+    // Park the heartbeat at its row UPDATE. It never took the shared lifecycle
+    // lock, so erasure's exclusive request is blocked by the row only.
     const pause = holdRow()
     await pause.ready
     const heartbeat = beat(new Date(NOW.getTime() + 1_000))
-    const [beatPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: pause.pid })
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: pause.pid })
 
+    // Erasure takes the lifecycle lock EXCLUSIVELY before its row UPDATE. Reaching
+    // the row wait (two row waiters) proves the heartbeat held no lifecycle lock:
+    // had it, erasure would be parked on the advisory lock instead.
     const erase = startErase()
-    await waitForLockWait({ locktype: 'advisory', blockedBy: beatPid })
-    await assertPending(erase, 'erase')
+    await waitForLockWait({ locktype: ROW_LOCK, count: 2 })
 
     await pause.commit()
-    await heartbeat
-    await erase
-    // Erasure ran strictly after the content write, so it is the final one.
+    await Promise.all([heartbeat, erase])
+    // Whichever of the two ran last, the excerpt was never written.
     expect((await committed()).last_message_excerpt).toBe(ERASED_PII)
   })
 
-  it('a heartbeat waiting behind an uncommitted erasure drops its excerpt', async () => {
+  it('a heartbeat waiting behind an uncommitted erasure never writes its excerpt', async () => {
     await seedSession({ lastSeenAt: NOW })
     const erase = holdOpen(uid, (tx) => eraseAccountData(tx, uid, NOW))
     await erase.ready
 
     const heartbeat = beat(new Date(NOW.getTime() + 1_000))
-    await waitForLockWait({ locktype: 'advisory', blockedBy: erase.pid })
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: erase.pid })
     await assertPending(heartbeat, 'heartbeat')
 
     await erase.commit()

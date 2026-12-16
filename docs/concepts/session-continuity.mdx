@@ -285,7 +285,7 @@ agent_sessions (
   last_triaged_event_ids jsonb not null default '[]', -- event ids ACCOUNTED FOR by triage: all ids visible at the last complete/expire, and the ids visible when the current attempt began — never a since-attempt-begin slice
   briefing_delivered_at timestamptz null,    -- when a briefing was shown; NOT a change-feed cursor
   briefed_memories     jsonb not null default '[]', -- [{id, topic, status}] bounded, not bare UUIDs
-  last_message_excerpt text null,            -- bounded; closer input; cleared only after closer consumes; TTL sweep leftovers
+  last_message_excerpt text null,            -- DEPRECATED, no longer written (step 2); bounded; closer input; cleared only after closer consumes; sweep leftovers
   needs_look           boolean not null default false, -- closer scan discriminator: this run may hold an event outside the watermark; set by an attach onto a completed run, recomputed by every watermark stamp
   unique (user_id, agent, session_id)
 )
@@ -393,14 +393,16 @@ and they are not equally strong:
 - the final write-back, fenced on epoch AND attempt token — all-or-nothing.
 
 **Erasure is also the FINAL content write**, which the epoch fence alone does not
-give you: it fences the closer, not the hook. Both session writers of user content
-take the account-lifecycle advisory lock in **shared** mode and re-check the deletion
-tombstone under it, so neither can land after the redaction commits — the heartbeat
-**drops** `last_message_excerpt` and lets the structural lease refresh through, while
-`open` **refuses** (`410 account_deleted`), because its insert carries the selector
-and `briefed_memories` and a reopening `startup` restamps them, leaving nothing worth
-writing once the content is dropped. Shared mode is deliberate: these paths must not
-interleave with an erasure, but must not serialize against each other.
+give you: it fences the closer, not the hook. The one session writer of user content
+that remains, `open`, takes the account-lifecycle advisory lock in **shared** mode and
+re-checks the deletion tombstone under it, so it cannot land after the redaction
+commits: it **refuses** (`410 account_deleted`), because its insert carries the
+selector and `briefed_memories` and a reopening `startup` restamps them, leaving
+nothing worth writing once the content is dropped. Shared mode is deliberate: this
+path must not interleave with an erasure, but must not serialize against other
+opens. The heartbeat used to be a second writer (it stored `last_message_excerpt`
+and dropped it on an erased account); since deprecation step 2 it ignores the
+field, writes no content and takes no account-lifecycle lock.
 
 So an in-flight pass that observed the pre-erasure epoch either never claims the
 row, is very likely (though not provably, under adversarial scheduling) caught
@@ -445,12 +447,15 @@ at SessionEnd. That lesson stays. The feed itself is not this epic.
 
 ### PreCompact and Stop excerpt
 
-Every **main-agent Stop** persists a bounded `last_assistant_message` onto
-`last_message_excerpt`, whether or not the nudge is enabled — the heartbeat that
-carries it is the unconditional half of the hook. PreCompact may also
-snapshot; it is not the only writer. Ordinary sessions never compact, and SessionEnd
-has no final-message field — without the Stop path the closer sees null in the
-common case. Retention: clear only after the closer durably consumes the
+**Deprecated, and no longer written (step 2).** The Stop hook does not send
+`last_assistant_message`, and the heartbeat route accepts and ignores a
+`lastMessageExcerpt` from a hook installed before step 2, so nothing writes
+`last_message_excerpt` any more. Before step 2, every **main-agent Stop**
+persisted a bounded `last_assistant_message` onto it, whether or not the nudge
+was enabled. SessionEnd has no final-message field, so the closer now sees a null
+excerpt for every session opened after step 2. That is why step 2 ships only
+once `SESSION_CLOSER_ENABLED` is off in production. Rows written before step 2
+still hold an excerpt until the retention below clears it. Retention: clear only after the closer durably consumes the
 excerpt, or in the sweep's TTL leg (after the TTL with the closer on; at the
 first sweep after close with it off). Explicit close must not clear it first.
 
@@ -529,9 +534,8 @@ inputs. `.strict()` stays; stored provenance payloads still accept only UUIDs.
    the write's account, never the scope or project. Concurrent hooked
    sessions and agents that omit the field fall through to (4). Do not claim the
    hooked path always sends the id. The Stop hook heartbeats **unconditionally**,
-   nudge or no nudge, so the lease stays fresh during *completed* turns and
-   `last_assistant_message` is snapshotted every turn — the layer-4 triage is
-   additive on top of that call, never a replacement for it.
+   nudge or no nudge, so the lease stays fresh during *completed* turns — the
+   layer-4 triage is additive on top of that call, never a replacement for it.
 4. **Single-open-session default is the floor** (vanilla MCP and hooked sessions
    that omitted the id). If the write omits `sessionRunId` and the tenant has
    exactly one leased-open row for that project, the write path MAY attach it.
@@ -932,9 +936,10 @@ repeatable job and the `session-closer` on-demand job on the existing
 turning the flag off makes the closer processor no-op, including closer jobs
 already in the queue, and the sweep then enqueues nothing, so a deployment that
 once ran with it on stops billing generation. The sweep itself runs whatever
-the flag says, because the Stop heartbeat stores an excerpt either way: it
-closes crashed sessions and clears excerpts, and with the flag off it clears
-every closed row's excerpt at once, since no closer will read it.
+the flag says: it closes crashed sessions and clears excerpts, and with the flag
+off it clears every closed row's excerpt at once, since no closer will read it.
+(Until step 2 the Stop heartbeat stored an excerpt either way; since then only
+rows written earlier hold one.)
 The validation bar below was measured and not met, so the closer does not go
 default-on and is deprecated. `apps/worker/Dockerfile` plus the `worker` service in BOTH
 `docker-compose.yml` and `compose.selfhost.yml` ship with it.
@@ -1217,7 +1222,7 @@ there would `409` every resume of a live session instead of refreshing its lease
 |---|---|---|
 | `POST` | `/api/v1/agent-sessions/open` | startup insert / resume; body includes surviving `briefed_memories` after local truncate; `410` when the account was erased mid-request (shipped) |
 | `POST` | `/api/v1/agent-sessions/close` | set `closed_at` by natural key; no epoch (shipped) |
-| `POST` | `/api/v1/agent-sessions/heartbeat` | `last_seen_at` by natural key; optional bounded `last_message_excerpt` (shipped) |
+| `POST` | `/api/v1/agent-sessions/heartbeat` | `last_seen_at` by natural key; a deprecated `lastMessageExcerpt` from an older hook is accepted and ignored (shipped) |
 | `POST` | `/api/v1/agent-sessions/triage/begin` | evaluate the entry rule + debounce; arm a pending attempt or decline with a reason (shipped) |
 | `POST` | `/api/v1/agent-sessions/triage/complete` | absorb writes, stamp cumulative watermark, fenced on the attempt id; `defensive` lands `expired`, keeps the begin watermark and clears the arm stamp (shipped) |
 | `GET` | `/api/v1/agent-sessions/{sessionRunId}/events` | typed provenance read (shipped) |
@@ -1349,7 +1354,7 @@ Removal, one step per release:
 | Step | Change |
 |---|---|
 | 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). The worker warns at boot while `SESSION_CLOSER_ENABLED` is on. |
-| 2 | The Stop hook stops sending `last_assistant_message`, and the heartbeat route ignores the field. |
+| 2 | The Stop hook stops sending `last_assistant_message`, and the heartbeat route ignores the field. Shipped one release after step 1, and only once `SESSION_CLOSER_ENABLED` is off in production: with the closer on, new sessions reach it with no excerpt. The route still accepts the key, since a hook installed before step 2 keeps sending it. |
 | 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. |
 
 From step 1 a deployment can turn `SESSION_CLOSER_ENABLED` off at any time:

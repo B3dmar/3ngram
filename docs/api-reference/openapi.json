@@ -263,8 +263,6 @@
                     "type": "string"
                   },
                   "lastMessageExcerpt": {
-                    "maxLength": 4000,
-                    "minLength": 1,
                     "type": "string"
                   },
                   "sessionId": {
