@@ -45,7 +45,6 @@ import { startTestInstance } from './server.ts'
 const MODEL = process.argv[2] ?? 'sonnet'
 const instance = await startTestInstance(0)
 const SERVER = '3ngram-test'
-const allowedTools = [`mcp__${SERVER}__describe_environment`]
 
 const base = mkdtempSync(join(tmpdir(), '3ngram-setup-'))
 const copy = join(base, 'plugin')
@@ -55,6 +54,15 @@ writeFileSync(
   manifest,
   JSON.stringify({ ...JSON.parse(readFileSync(manifest, 'utf8')), name: CHECK_NAME }, null, 2),
 )
+// A skill's allowed-tools hold only for the turn that starts it; the steps
+// after `yes` run in later turns, where Claude Code asks the user to approve
+// each script. The check approves exactly the skill's own rules, as a user
+// would, and nothing else.
+const skill = readFileSync(join(copy, 'skills', 'setup', 'SKILL.md'), 'utf8')
+const rules = (/^allowed-tools: (.*)$/m.exec(skill)?.[1] ?? '')
+  .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, copy)
+  .split(/\s+(?=[A-Z]\w*\()/)
+const allowedTools = [`mcp__${SERVER}__describe_environment`, ...rules]
 const release = JSON.parse(readFileSync(join(PLUGIN, 'hook-release.json'), 'utf8')) as {
   tag: string
 }

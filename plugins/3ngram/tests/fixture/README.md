@@ -103,3 +103,14 @@ commitment counts as due within 7 days, so the `today` list includes it.
   commitment to resolve; that git state (status, branches, worktrees, stashes, commits) is
   unchanged; and that in a repository mapped to account B it refuses, naming both accounts. The
   scripted turns before the debrief get no 3ngram tool, so only the debrief can write.
+- `node plugins/3ngram/tests/fixture/check-setup.ts [model]` runs `/3ngram:setup` through
+  `claude -p` (default model `sonnet`) in throwaway repositories with a throwaway home folder:
+  every Bash command gets it through `CLAUDE_ENV_FILE`, while Claude Code keeps the real one for
+  its sign-in, and the plugin's own hooks get account A's key in `THREENGRAM_API_KEY`, so no real
+  key file is read. It downloads the real pinned release. It checks that the list shows the
+  download URL, the digest, the install path, the PATH line and every file, and that `no` writes
+  nothing; that `yes` installs the hook, adds exactly one PATH line, asks for the key with
+  `umask 077; cat > <path>` (the check then writes the key file, as the user would, and answers
+  `done`), verifies it, shows the whole mapping entry before writing it, and creates the four
+  project files and nothing else; that a repository with only a `CLAUDE.md` keeps it and gets no
+  `AGENTS.md`; that the key never appears in the conversation; and that no memory is written.
