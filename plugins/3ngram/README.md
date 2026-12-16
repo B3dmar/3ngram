@@ -40,6 +40,29 @@ The plugin declares one MCP server, `3ngram`, at `https://mcp.3ngram.ai/mcp`, th
 
 **One account, stated.** The panel and the hooks read through `3ngram-hook` with your API key, never through an MCP server. [`procedures/account.md`](procedures/account.md) holds the account rule for the plugin's procedures that read or write memory through MCP: ask `scripts/key-account` which account the API key belongs to (the script never prints the key), call `describe_environment` on every 3ngram server you have, and use one signed in as that account; when none is, stop before any memory call and name both account ids.
 
+## `/3ngram:brief`
+
+`/3ngram:brief` reads this repository's 3ngram memory and writes nothing.
+
+- **No topic, or `today`:** the open and waiting commitments due within 7 days, overdue ones included, the memories due for review, the open handoff notes, the open pull requests (when `gh` is signed in; otherwise a line saying so), and one starting move.
+- **A topic** (`/3ngram:brief export`): the decisions, open commitments and open handoff notes that match it.
+
+Every item carries its memory id. A handoff note is a `note` with the topic `Handoff: <project> <branch>`; it is open while it is not superseded and its content does not start with `Closed`.
+
+Before it reads, the brief follows the account rule above, then looks up this repository in the mapping file. It stops, and says why, when the repository has no entry or its entry names another account than the signed-in one.
+
+### The mapping file
+
+`$XDG_CONFIG_HOME/3ngram/projects.json` (by default `~/.config/3ngram/projects.json`) holds one entry per repository, with the account, scope and project the brief uses there. It stays on your machine: an account id belongs to you, not to the repository. The key is the origin remote as `host/owner/repo` (scheme, user, password, port and `.git` dropped, so SSH and HTTPS clones share an entry and no credential is kept); a repository without an origin uses its main checkout's path, and a linked worktree uses its main repository's entry. The file has one entry per line:
+
+```json
+{
+  "github.com/owner/repo": { "accountId": "<account id>", "scope": "work", "project": "repo" }
+}
+```
+
+`scripts/project-entry` reads this repository's entry and prints it. An entry in any other form is reported as unreadable, never guessed. The panel and the hooks do not read this file, so one machine with two accounts is a limit of this version.
+
 ## What it shows, and what it does not
 
 - **The context, at both ends.** The header names the project and the scope ("any scope" without one), beside the time of the last read (on a line of its own where the pane is too narrow). The footer names the backend, the account, where the project name came from, and whether unscoped records are included.
