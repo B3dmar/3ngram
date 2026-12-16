@@ -484,8 +484,9 @@ known caveat where a blocking continuation can fail with an invalid message id.
 The hook's own cap (one injection per attempt, held server-side) is what would
 make it safe, and measuring that is exactly what the validation bar is for.
 
-Do **not** enable the flag on a Codex registration until the bar in
-[`session-continuity.mdx`](../../docs/concepts/session-continuity.mdx) holds.
+Do **not** enable the flag on a Codex registration: the bar in
+[`session-continuity.mdx`](../../docs/concepts/session-continuity.mdx) was not
+met, and the nudge is deprecated.
 
 ## Environment Variables
 
