@@ -1,0 +1,167 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Adds or updates this repository's entry in the 3ngram mapping file, for
+# /3ngram:setup, which shows the entry and asks before `write`:
+#
+#   map-project plan  <account-id> <scope> <project>   what write would do; changes nothing
+#   map-project write <account-id> <scope> <project>   writes the mapping file, and nothing else
+#
+# Both print `mapping_file=` and `repo_key=` as project-entry does, then:
+#
+#   entry=<line>            the entry as it is written, account id included
+#   current_account_id=<uuid>, current_scope=, current_project=
+#                           the entry there now, when there is one
+#   action=<what>           add or update (plan), added or updated (write);
+#                           same: the entry is there as it is, nothing to write;
+#                           failed: write: the file could not be written
+#
+# or `error=<kind>` instead of the entry: no_git, not_a_repository;
+# unreadable, when the file is not in the form setup writes (it is never
+# rewritten then) or this repository makes no key that is safe to store;
+# not_a_file, when the mapping file is a link or a folder; invalid_argument.
+#
+# The file is rewritten whole, in that form, through a temporary file in its
+# folder, so a failed write leaves it as it was.
+
+set -eu
+
+usage() {
+  echo "usage: map-project plan|write <account-id> <scope> <project>" >&2
+  exit 2
+}
+
+[ $# -eq 4 ] || usage
+case $1 in
+  plan | write) ;;
+  *) usage ;;
+esac
+mode=$1 account=$2 scope=$3 project=$4
+
+hex='[0-9a-f]'
+h4="$hex$hex$hex$hex"
+case $account in
+  $h4$h4-$h4-$h4-$h4-$h4$h4$h4) ;;
+  *)
+    echo "error=invalid_argument"
+    exit 0
+    ;;
+esac
+for value in "$scope" "$project"; do
+  case $value in
+    "" | *'"'* | *'\'* | *[[:cntrl:]]*)
+      echo "error=invalid_argument"
+      exit 0
+      ;;
+  esac
+done
+
+entry_out=$("$(dirname "$0")/project-entry")
+value_of() {
+  printf '%s\n' "$entry_out" | sed -n "s/^$1=//p"
+}
+mapping_file=$(value_of mapping_file)
+repo_key=$(value_of repo_key)
+echo "mapping_file=$mapping_file"
+[ -z "$repo_key" ] || echo "repo_key=$repo_key"
+error=$(value_of error)
+if [ -n "$error" ]; then
+  echo "error=$error"
+  exit 0
+fi
+case $repo_key in
+  "" | *[[:cntrl:]]*)
+    echo "error=unreadable"
+    exit 0
+    ;;
+esac
+if [ -L "$mapping_file" ] || { [ -e "$mapping_file" ] && [ ! -f "$mapping_file" ]; }; then
+  echo "error=not_a_file"
+  exit 0
+fi
+
+entry="\"$repo_key\": { \"accountId\": \"$account\", \"scope\": \"$scope\", \"project\": \"$project\" }"
+echo "entry=$entry"
+
+current_account=$(value_of account_id)
+if [ -n "$current_account" ]; then
+  current_scope=$(value_of scope)
+  current_project=$(value_of project)
+  echo "current_account_id=$current_account"
+  echo "current_scope=$current_scope"
+  echo "current_project=$current_project"
+  if [ "$current_account" = "$account" ] && [ "$current_scope" = "$scope" ] &&
+    [ "$current_project" = "$project" ]; then
+    echo "action=same"
+    exit 0
+  fi
+  action=update
+else
+  action=add
+fi
+
+# The file with this entry added or put in place of the old one. Every line of
+# the file must be blank, the opening `{`, the closing `}`, or one entry in
+# setup's form; anything else exits 3 and nothing is written.
+rewrite() {
+  if [ ! -s "$mapping_file" ]; then
+    printf '{\n  %s\n}\n' "$entry"
+    return
+  fi
+  awk -v key="\"$repo_key\"" -v entry="$entry" '
+    function trim(s) {
+      sub(/^[ \t\r]+/, "", s)
+      sub(/[ \t\r]+$/, "", s)
+      return s
+    }
+    { line = trim($0) }
+    line == "" { next }
+    { n++ }
+    line == "{" { if (n != 1) bad = 1; opened++; next }
+    line == "}" { closed++; last = n; next }
+    line ~ /^"[^"\\]*"[ \t]*:[ \t]*\{[ \t]*"accountId"[ \t]*:[ \t]*"[^"\\]*"[ \t]*,[ \t]*"scope"[ \t]*:[ \t]*"[^"\\]*"[ \t]*,[ \t]*"project"[ \t]*:[ \t]*"[^"\\]*"[ \t]*\}[ \t]*,?$/ {
+      if (opened != 1 || closed) bad = 1
+      sub(/,$/, "", line)
+      line = trim(line)
+      match(line, /^"[^"\\]*"/)
+      if (substr(line, 1, RLENGTH) == key) {
+        if (found++) bad = 1
+        line = entry
+      }
+      kept[++m] = line
+      next
+    }
+    { bad = 1 }
+    END {
+      if (n == 0) { print "{"; print "  " entry; print "}"; exit 0 }
+      if (bad || opened != 1 || closed != 1 || last != n) exit 3
+      if (!found) kept[++m] = entry
+      print "{"
+      for (i = 1; i <= m; i++) print "  " kept[i] (i < m ? "," : "")
+      print "}"
+    }
+  ' "$mapping_file"
+}
+
+folder=$(dirname "$mapping_file")
+if [ -s "$mapping_file" ] && ! rewrite >/dev/null 2>&1; then
+  echo "error=unreadable"
+  exit 0
+fi
+if [ "$mode" = plan ]; then
+  echo "action=$action"
+  exit 0
+fi
+
+if mkdir -p "$folder" 2>/dev/null &&
+  temporary=$(mktemp "$folder/.projects.json.XXXXXX" 2>/dev/null); then
+  if rewrite >"$temporary" 2>/dev/null && mv -f "$temporary" "$mapping_file" 2>/dev/null; then
+    case $action in
+      add) echo "action=added" ;;
+      update) echo "action=updated" ;;
+    esac
+    exit 0
+  fi
+  rm -f "$temporary"
+fi
+echo "action=failed"
