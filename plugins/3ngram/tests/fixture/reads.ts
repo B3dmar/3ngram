@@ -120,22 +120,44 @@ function memoryItem(m: Memory): object {
   }
 }
 
+// The hosted section order (packages/db/src/briefing-read.ts), applied before
+// the section limit: commitments by due date (nextSurfacingAt, which comes
+// first on the hosted server, is not modelled), overdue by due date, blockers,
+// decisions and preferences newest first, stale candidates least recently
+// written or reaffirmed first; ties by id.
 function sectionRows(rows: Memory[], name: Section, now: Date): object[] {
   const open = (m: Memory) => m.commitment?.status === 'open' || m.commitment?.status === 'waiting'
   const due = (m: Memory) => Date.parse(m.commitment?.dueAt ?? '9999-12-31T00:00:00Z')
+  const byId = (x: Memory, y: Memory) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)
+  const byDue = (x: Memory, y: Memory) => due(x) - due(y) || byId(x, y)
+  const newest = (x: Memory, y: Memory) =>
+    Date.parse(y.recordedAt) - Date.parse(x.recordedAt) || byId(x, y)
+  const leastReviewed = (x: Memory, y: Memory) =>
+    Date.parse(x.reviewedAt) - Date.parse(y.reviewedAt) || byId(x, y)
+  const ofType = (type: Memory['memoryType']) =>
+    rows
+      .filter((m) => m.memoryType === type)
+      .sort(newest)
+      .map(memoryItem)
   const pick: Record<Section, () => object[]> = {
     commitments: () =>
       rows
         .filter(open)
-        .sort((x, y) => due(x) - due(y))
+        .sort(byDue)
         .map((m) => commitmentItem(m, now)),
     overdue: () =>
-      rows.filter((m) => open(m) && due(m) < now.getTime()).map((m) => commitmentItem(m, now)),
-    blockers: () => rows.filter((m) => m.memoryType === 'blocker').map(memoryItem),
-    staleCandidates: () => rows.filter((m) => isStale(m, now)).map(memoryItem),
-    recentDecisions: () =>
-      rows.filter((m) => m.memoryType === 'decision' && !isStale(m, now)).map(memoryItem),
-    preferences: () => rows.filter((m) => m.memoryType === 'preference').map(memoryItem),
+      rows
+        .filter((m) => open(m) && due(m) < now.getTime())
+        .sort(byDue)
+        .map((m) => commitmentItem(m, now)),
+    blockers: () => ofType('blocker'),
+    staleCandidates: () =>
+      rows
+        .filter((m) => isStale(m, now))
+        .sort(leastReviewed)
+        .map(memoryItem),
+    recentDecisions: () => ofType('decision'),
+    preferences: () => ofType('preference'),
   }
   return pick[name]()
 }

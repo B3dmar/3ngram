@@ -560,3 +560,31 @@ test('a resolved blocker closes its validity, so its content may be written agai
   )
   assert.equal((await writes()).length, 3)
 })
+
+test('briefing sections are ordered as on the hosted server before the limit', async () => {
+  await reset()
+  const added: string[] = []
+  for (const n of [1, 2, 3]) {
+    const written = await tool('a', 'remember', {
+      memoryType: 'blocker',
+      topic: `New blocker ${n}`,
+      content: `A blocker written in the run, number ${n}.`,
+      project: 'widgets',
+      scope: 'work',
+    })
+    added.push(written.memory.id)
+  }
+  const brief = await tool('a', 'briefing', { selector: { kind: 'project', project: 'widgets' } })
+  const shown = brief.blockers.items.map((m: Json) => m.id)
+  assert.equal(shown.length, 3)
+  assert.ok(!shown.includes(fixtureId('a', 18)), 'the oldest blocker is the one cut')
+  assert.deepEqual([...shown].sort(), [...added].sort())
+  const full = await tool('a', 'briefing', { selector: { kind: 'all' }, mode: 'full' })
+  const decisions = full.recentDecisions.items.map((m: Json) => m.id)
+  assert.ok(decisions.includes(fixtureId('a', 8)), 'a stale decision is still a recent decision')
+  const overdue = full.overdue.items.map((m: Json) => Date.parse(m.dueAt))
+  assert.deepEqual(
+    overdue,
+    [...overdue].sort((x, y) => x - y),
+  )
+})
