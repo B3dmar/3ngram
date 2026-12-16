@@ -17,10 +17,10 @@ interface Harness {
 }
 
 // The listener binds 127.0.0.1, the exact address the requests target. A bare
-// listen(0) binds the dual-stack wildcard, which the OS lets share a port with
-// ANOTHER process's 127.0.0.1 listener; under load the fetch then reached that
-// process and got its 404 instead of this app's 400/413/415 (#642, same cause
-// as #297 in abuse-hardening-us4.test.ts).
+// listen(0) binds the dual-stack wildcard, and macOS lets a wildcard listener
+// share a port with ANOTHER process's 127.0.0.1 listener (Linux refuses it).
+// The fetch then reached that process and got its 404 instead of this app's
+// 400/413/415 (#642; same cause as #297 in abuse-hardening-us4.test.ts).
 async function startApp(): Promise<Harness> {
   resetEnvCache()
   const { createApp } = await import('../src/app.js')
