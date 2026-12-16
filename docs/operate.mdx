@@ -58,8 +58,9 @@ are not safe on a transaction-mode pooler such as Neon's. Passes are idempotent.
 the sweep, deduped by (run, epoch). A failed closer is not retried in-process:
 its row backs off and the next sweep tick retries it, and the execution exits
 `1`. With `SESSION_CLOSER_ENABLED=false` it still sweeps: it closes crashed
-sessions and clears the stored excerpt of every closed session, enqueues no
-closer and exits `0`.
+sessions and clears the stored excerpt of every closed session (at most 100 per
+tenant per run, so a backlog clears over several runs), enqueues no closer and
+exits `0`.
 
 `forgetting-pass` walks every tenant once a day. A tenant that has not opted in to judgment is skipped after one read of its opt-in. For the others it stages archive, supersede and conflict proposals for review ([Forgetting pass](/concepts/forgetting-pass)). It never changes a memory itself. One tenant's failure does not stop the others, but the execution exits `1`. Without a judgment gateway (`JEV_API_KEY` and `JEV_MODEL` beside the LLM gateway pair) it is a no-op. With `FORGETTING_PASS_ENABLED=false` it exits `0` without running. On the resident worker it shares the queue, which runs one job at a time, so a long pass delays the next consolidation, sweep or closer job until it finishes.
 
@@ -179,8 +180,9 @@ path before declaring the incident closed.
 - The session closer is deprecated: its commitment-recall validation bar was
   measured and not met, and it will be removed (see
   [Session continuity](/concepts/session-continuity#deprecation)). It ships on
-  the worker with `SESSION_CLOSER_ENABLED=false` by default, and with the flag
-  on the worker logs a deprecation warning at boot. With it off closer jobs
+  the worker with `SESSION_CLOSER_ENABLED=false` by default. With the flag on
+  the resident worker logs a deprecation warning at boot, and so does each
+  one-shot `session-sweep` run. With it off closer jobs
   no-op and the sweep enqueues none, while the sweep itself, consolidation,
   surfacing and OAuth-client GC always run. Turning it on later hands the
   closer every session that closed while it was off and was never triaged,

@@ -47,7 +47,7 @@ its row here even when its name and kind are unchanged.
 | `REDACTED_FIELDS` | const | `cc90498724f8` |
 | `RateLimitStoreKind` | type | `3a817b8f7a7c` |
 | `RequestContext` | interface | `7b9320e0e681` |
-| `SessionCloserConfig` | interface | `f1a1b0fd8f50` |
+| `SessionCloserConfig` | interface | `e99bc1f1e409` |
 | `SessionTriageConfig` | interface | `40fdf97efdb3` |
 | `SmtpConfig` | interface | `c1dc0a71e623` |
 | `Surface` | type | `ec490e7783d6` |
@@ -121,7 +121,7 @@ its row here even when its name and kind are unchanged.
 | `OAuthConfig` | interface | `6f9291be795d` |
 | `OAuthJwk` | type | `6e67b6a3dcb5` |
 | `RateLimitStoreKind` | type | `3a817b8f7a7c` |
-| `SessionCloserConfig` | interface | `f1a1b0fd8f50` |
+| `SessionCloserConfig` | interface | `e99bc1f1e409` |
 | `SessionTriageConfig` | interface | `40fdf97efdb3` |
 | `SmtpConfig` | interface | `c1dc0a71e623` |
 | `SurfacingConfig` | interface | `c27fd84b0133` |

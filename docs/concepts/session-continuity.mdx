@@ -14,11 +14,14 @@ provenance stay. See [Deprecation](#deprecation).
 **Status: shipped, default-off — the mechanism is built; the default-on
 behavior this page argued for was measured against the validation bar and did
 not meet it.**
-Every step of the plan below is implemented, step 7b included. Nothing here
-runs for a user who has not opted in: the Stop nudge ships behind
-`THREENGRAM_STOP_NUDGE=1` (`cmd/3ngram-hook/nudge.go`), registered for one
-harness, and the closer ships behind `SESSION_CLOSER_ENABLED`. Read the
-mechanism as shipped contract; its closer and nudge parts are deprecated.
+Every step of the plan below is implemented, step 7b included. Neither the
+nudge nor the closer runs for a user who has not opted in: the Stop nudge ships
+behind `THREENGRAM_STOP_NUDGE=1` (`cmd/3ngram-hook/nudge.go`), registered for
+one harness, and the closer ships behind `SESSION_CLOSER_ENABLED`. The rest
+needs no opt-in: session rows and the Stop heartbeat run wherever the hook is
+installed, and the worker's lease-expiry sweep closes crashed sessions and
+clears stored excerpts whatever the closer flag says. Read the mechanism as
+shipped contract; its closer and nudge parts are deprecated.
 
 Step 7b is the gated Stop nudge hook: `3ngram-hook stop` heartbeats
 unconditionally and, behind the flag, calls the handshake and emits the
@@ -285,7 +288,7 @@ agent_sessions (
   last_triaged_event_ids jsonb not null default '[]', -- event ids ACCOUNTED FOR by triage: all ids visible at the last complete/expire, and the ids visible when the current attempt began — never a since-attempt-begin slice
   briefing_delivered_at timestamptz null,    -- when a briefing was shown; NOT a change-feed cursor
   briefed_memories     jsonb not null default '[]', -- [{id, topic, status}] bounded, not bare UUIDs
-  last_message_excerpt text null,            -- DEPRECATED, no longer written (step 2); bounded; closer input; cleared only after closer consumes; sweep leftovers
+  last_message_excerpt text null,            -- DEPRECATED, no user text written since step 2; bounded; closer input; cleared only after closer consumes; sweep leftovers
   needs_look           boolean not null default false, -- closer scan discriminator: this run may hold an event outside the watermark; set by an attach onto a completed run, recomputed by every watermark stamp
   unique (user_id, agent, session_id)
 )
@@ -450,14 +453,16 @@ at SessionEnd. That lesson stays. The feed itself is not this epic.
 **Deprecated, and no longer written (step 2).** The Stop hook does not send
 `last_assistant_message`, and the heartbeat route accepts and ignores a
 `lastMessageExcerpt` from a hook installed before step 2, so nothing writes
-`last_message_excerpt` any more. Before step 2, every **main-agent Stop**
+user text to `last_message_excerpt` any more (erasure still redacts it, the closer
+and the sweep still null it). Before step 2, every **main-agent Stop**
 persisted a bounded `last_assistant_message` onto it, whether or not the nudge
 was enabled. SessionEnd has no final-message field, so the closer now sees a null
 excerpt for every session opened after step 2. That is why step 2 ships only
 once `SESSION_CLOSER_ENABLED` is off in production. Rows written before step 2
 still hold an excerpt until the retention below clears it. Retention: clear only after the closer durably consumes the
 excerpt, or in the sweep's TTL leg (after the TTL with the closer on; at the
-first sweep after close with it off). Explicit close must not clear it first.
+first sweep after close with it off, at most 100 rows per tenant per sweep).
+Explicit close must not clear it first.
 
 PreCompact must not open a session and must not restamp briefing fields.
 
@@ -910,9 +915,10 @@ see (listed in the hook README) can make it stand down wrongly. Registering the
 hooks in one place keeps each lifecycle call to one per event.
 
 Default-off: the validation bar in the plan was measured and not met, and the
-nudge is deprecated (see [Deprecation](#deprecation)). **Claude Code is
+nudge is deprecated (see [Deprecation](#deprecation)). **Claude Code was
 the one registered harness** for the validation phase: `cmd/3ngram-hook/README.md`
-documents enabling the flag there, and the Codex section ships the envelope but
+still documents enabling the flag there, marked deprecated, and the Codex
+section ships the envelope but
 defers registration, now for good since the nudge is deprecated — an ungated triage on a
 harness with no continuation cap is an infinite turn loop, not an annoyance.
 
@@ -936,10 +942,12 @@ repeatable job and the `session-closer` on-demand job on the existing
 turning the flag off makes the closer processor no-op, including closer jobs
 already in the queue, and the sweep then enqueues nothing, so a deployment that
 once ran with it on stops billing generation. The sweep itself runs whatever
-the flag says: it closes crashed sessions and clears excerpts, and with the flag
-off it clears every closed row's excerpt at once, since no closer will read it.
-(Until step 2 the Stop heartbeat stored an excerpt either way; since then only
-rows written earlier hold one.)
+the flag says: it
+closes crashed sessions and clears excerpts, and with the flag off it clears
+every closed row's excerpt without waiting out the TTL, since no closer will
+read it. Like the sweep's other legs this is bounded at 100 rows per tenant per
+pass (`MAX_SESSION_SWEEP_BATCH`), so a backlog clears over several passes. (Until step 2 the Stop heartbeat stored an
+excerpt either way; since then only rows written earlier hold one.)
 The validation bar below was measured and not met, so the closer does not go
 default-on and is deprecated. `apps/worker/Dockerfile` plus the `worker` service in BOTH
 `docker-compose.yml` and `compose.selfhost.yml` ship with it.
@@ -1349,12 +1357,13 @@ what only they use. What stays: `agent_sessions` and its lease (layer 1),
 write-time provenance and its typed read (layers 2 and 3), SessionEnd as close
 (layer 6), and the lease-expiry sweep, which runs whatever the closer flag says.
 
-Removal, one step per release:
+Removal, one step per release, tracked in
+[issue #673](https://github.com/B3dmar/3ngram/issues/673):
 
 | Step | Change |
 |---|---|
-| 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). The worker warns at boot while `SESSION_CLOSER_ENABLED` is on. |
-| 2 | The Stop hook stops sending `last_assistant_message`, and the heartbeat route ignores the field. Shipped one release after step 1, and only once `SESSION_CLOSER_ENABLED` is off in production: with the closer on, new sessions reach it with no excerpt. The route still accepts the key, since a hook installed before step 2 keeps sending it. |
+| 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). While `SESSION_CLOSER_ENABLED` is on, the resident worker warns at boot and each one-shot `session-sweep` run warns ([#661](https://github.com/B3dmar/3ngram/pull/661)). |
+| 2 | The Stop hook stops sending `last_assistant_message` ([#679](https://github.com/B3dmar/3ngram/pull/679)), and the heartbeat route ignores the field ([#678](https://github.com/B3dmar/3ngram/pull/678)). Shipped one release after step 1, and only once `SESSION_CLOSER_ENABLED` is off in production: with the closer on, new sessions reach it with no excerpt. The route still accepts the key, since a hook installed before step 2 keeps sending it. |
 | 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. |
 
 From step 1 a deployment can turn `SESSION_CLOSER_ENABLED` off at any time:
