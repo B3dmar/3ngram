@@ -217,6 +217,32 @@ test('a hook elsewhere on PATH is reported and never changed', () => {
   assert.equal(plan.fields.installed_state, 'older')
   assert.equal(plan.fields.first_on_path, join(box.home, 'elsewhere', '3ngram-hook'))
   assert.equal(plan.fields.bin_dir_on_path, 'no')
+  const { release, archive } = testRelease('3ngram-hook-v9.9.9')
+  const pinned = sandbox(release)
+  const install = run(pinned, ['install'], {
+    elsewhere: '3ngram-hook-v1.0.0',
+    curl: `file:${archive}`,
+  })
+  assert.equal(install.code, 6)
+  assertNothingInstalled(pinned, install.stderr)
+  assert.match(install.stderr, /already installed at .*elsewhere\/3ngram-hook/)
+  assert.ok(!existsSync(pinned.log), 'nothing downloaded')
+})
+
+test('a ~/.local/bin that cannot be written stops with one line and leaves no file', () => {
+  const { release, archive } = testRelease('3ngram-hook-v9.9.9')
+  const box = sandbox(release)
+  const binDir = join(box.home, '.local', 'bin')
+  mkdirSync(binDir, { recursive: true })
+  chmodSync(binDir, 0o555)
+  try {
+    const out = run(box, ['install'], { curl: `file:${archive}` })
+    assert.equal(out.code, 1)
+    assertNothingInstalled(box, out.stderr)
+    assert.match(out.stderr, /could not write/)
+  } finally {
+    chmodSync(binDir, 0o755)
+  }
 })
 
 test('plan changes nothing', () => {

@@ -7,6 +7,11 @@
 #   install-hook install           download, verify, install to ~/.local/bin/3ngram-hook
 #   install-hook install --replace the same, over an installed binary older than the pin
 #
+# Setup writes only ~/.local/bin/3ngram-hook. A 3ngram-hook found elsewhere on
+# PATH, with none in ~/.local/bin, is reported by plan (action=keep-elsewhere),
+# and install refuses to add a second copy beside it (exit 6): the user
+# upgrades that one where they installed it.
+#
 # The release is the one hook-release.json (beside this folder) pins: a tag and
 # the sha256 of each of its four archives. Only that tag's archive for this
 # platform is downloaded, and it is compared with the committed digest, never
@@ -15,16 +20,17 @@
 
 set -eu
 
+stop() {
+  printf '3ngram setup stopped: %s. Nothing was installed.\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+[ -n "${HOME:-}" ] || stop "HOME is not set"
 REPO_URL=https://github.com/B3dmar/3ngram
 ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 RELEASE_FILE="$ROOT/hook-release.json"
 BIN_DIR="$HOME/.local/bin"
 TARGET="$BIN_DIR/3ngram-hook"
-
-stop() {
-  printf '3ngram setup stopped: %s. Nothing was installed.\n' "$1" >&2
-  exit "${2:-1}"
-}
 
 pinned_tag() {
   tag=$(sed -n 's/^[[:space:]]*"tag":[[:space:]]*"\([^"]*\)".*/\1/p' "$RELEASE_FILE")
@@ -161,10 +167,14 @@ install_hook() {
   if [ -e "$TARGET" ]; then
     [ "$replace" = --replace ] || stop "$TARGET already exists; setup replaces it only when it is older than $tag"
     [ "$(state_of "$TARGET")" = older ] || stop "$TARGET is not older than $tag, so it is kept"
+  else
+    found=$(command -v 3ngram-hook 2>/dev/null || true)
+    [ -z "$found" ] || stop "3ngram-hook is already installed at $found; setup changes only $TARGET, so it is kept" 6
   fi
   command -v curl >/dev/null 2>&1 || stop "curl not found"
-  work=$(mktemp -d "${TMPDIR:-/tmp}/3ngram-hook.XXXXXX")
-  trap 'rm -rf "$work"' EXIT
+  new="$BIN_DIR/.3ngram-hook.new.$$"
+  work=$(mktemp -d "${TMPDIR:-/tmp}/3ngram-hook.XXXXXX") || stop "could not create a temporary directory"
+  trap 'rm -rf "$work"; rm -f "$new"' EXIT
   trap 'exit 130' INT TERM
   url="$REPO_URL/releases/download/$tag/3ngram-hook-$target.tar.gz"
   download "$url" "$work/archive.tar.gz"
@@ -172,10 +182,8 @@ install_hook() {
   [ "$actual" = "$digest" ] || stop "the download does not match the pinned digest (expected $digest, got $actual)" 5
   tar -xzf "$work/archive.tar.gz" -C "$work" 3ngram-hook 2>/dev/null || stop "the archive holds no 3ngram-hook"
   [ -f "$work/3ngram-hook" ] || stop "the archive holds no 3ngram-hook"
-  mkdir -p "$BIN_DIR"
-  cp "$work/3ngram-hook" "$BIN_DIR/.3ngram-hook.new.$$"
-  chmod 0755 "$BIN_DIR/.3ngram-hook.new.$$"
-  mv -f "$BIN_DIR/.3ngram-hook.new.$$" "$TARGET"
+  { mkdir -p "$BIN_DIR" && cp "$work/3ngram-hook" "$new" && chmod 0755 "$new" && mv -f "$new" "$TARGET"; } 2>/dev/null ||
+    stop "could not write $TARGET"
   echo "installed $TARGET ($tag), digest matches"
 }
 
