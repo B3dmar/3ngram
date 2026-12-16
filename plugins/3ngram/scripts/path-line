@@ -1,0 +1,105 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# The one line /3ngram:setup adds to the shell profile, so that ~/.local/bin,
+# where it installs 3ngram-hook, is on PATH in new terminals:
+#
+#   path-line plan   what add would do; changes nothing
+#   path-line add    appends the line when plan says action=add, and nothing else
+#
+# Both print:
+#
+#   bin_dir=<path>     ~/.local/bin
+#   on_path=yes|no     whether it is on PATH now
+#   shell=<name>       the login shell, from $SHELL
+#   profile=<path>     the file the line goes in; absent for another shell
+#   line=<line>        the line
+#   action=<what>      none: on PATH already, nothing to add
+#                      present: the line is in the profile already
+#                      add: plan: append the line to the profile
+#                      added: add: appended now
+#                      print: another shell: the line is shown, nothing written
+#                      failed: add: the profile could not be written
+#
+# The profile is zsh ~/.zshrc; bash ~/.bashrc on Linux and, on macOS,
+# ~/.bash_profile when it exists, else ~/.profile; fish config.fish, with
+# fish_add_path --path, which changes PATH and no universal variable.
+
+set -eu
+
+usage() {
+  echo "usage: path-line plan | add" >&2
+  exit 2
+}
+
+[ $# -eq 1 ] || usage
+case $1 in
+  plan | add) ;;
+  *) usage ;;
+esac
+[ -n "${HOME:-}" ] || {
+  echo "error=no_home"
+  exit 0
+}
+
+bin_dir="$HOME/.local/bin"
+shell=${SHELL:-}
+shell=${shell##*/}
+profile=""
+line='export PATH="$HOME/.local/bin:$PATH"'
+case $shell in
+  zsh) profile="$HOME/.zshrc" ;;
+  bash)
+    if [ "$(uname -s)" = Darwin ]; then
+      if [ -e "$HOME/.bash_profile" ]; then
+        profile="$HOME/.bash_profile"
+      else
+        profile="$HOME/.profile"
+      fi
+    else
+      profile="$HOME/.bashrc"
+    fi
+    ;;
+  fish)
+    profile="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+    line='fish_add_path --path $HOME/.local/bin'
+    ;;
+  "") shell=unknown ;;
+esac
+
+case ":${PATH:-}:" in
+  *":$bin_dir:"* | *":$bin_dir/:"*) on_path=yes ;;
+  *) on_path=no ;;
+esac
+
+echo "bin_dir=$bin_dir"
+echo "on_path=$on_path"
+echo "shell=$shell"
+[ -z "$profile" ] || echo "profile=$profile"
+echo "line=$line"
+
+if [ "$on_path" = yes ]; then
+  action=none
+elif [ -z "$profile" ]; then
+  action=print
+elif [ -f "$profile" ] && grep -Fqx -- "$line" "$profile"; then
+  action=present
+else
+  action=add
+fi
+
+if [ "$1" = add ] && [ "$action" = add ]; then
+  action=failed
+  if mkdir -p "$(dirname "$profile")" 2>/dev/null; then
+    # A profile that does not end in a newline gets one before the line.
+    if [ -s "$profile" ] && [ -n "$(tail -c 1 "$profile")" ]; then
+      start='\n'
+    else
+      start=''
+    fi
+    if printf "$start%s\n" "$line" >>"$profile" 2>/dev/null; then
+      action=added
+    fi
+  fi
+fi
+echo "action=$action"
