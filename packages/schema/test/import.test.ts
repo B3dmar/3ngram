@@ -61,6 +61,28 @@ describe('importTimestampSchema (required position)', () => {
   })
 })
 
+describe('import timestamp precision errors stay accurate (#150)', () => {
+  it('does not add a false ordering error beside the precision error', () => {
+    const result = importFactInputSchema.safeParse({
+      memoryId: UUID_A,
+      subject: 's',
+      predicate: 'p',
+      value: 'v',
+      validFrom: '2026-01-01T00:00:00.123456Z',
+      validTo: '2026-06-01T00:00:00.000Z',
+    })
+    expect(result.success).toBe(false)
+    expect(result.error?.issues).toHaveLength(1)
+    expect(result.error?.issues[0]?.path).toEqual(['validFrom'])
+  })
+
+  it('keeps the date error for a string that is not a date, whatever its dots', () => {
+    const plain = importTimestampSchema.safeParse('not-a-date')
+    const dotted = importTimestampSchema.safeParse('1.12345')
+    expect(dotted.error?.issues[0]?.message).toBe(plain.error?.issues[0]?.message)
+  })
+})
+
 describe('import timestamps keep the precision cap in every position (#150)', () => {
   const finer = '2026-01-01T00:00:00.123456Z'
   it.each([

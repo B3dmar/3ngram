@@ -75,10 +75,16 @@ export type ImportEventPayload = z.infer<typeof importEventPayloadSchema>
 export const importTimestampSchema = z
   .union([z.date(), z.string()], { error: 'expected a Date or an ISO-8601 timestamp string' })
   .refine(
+    // A string that is not a date at all falls through to the date check below and
+    // keeps its own error; the precision message is only for a real, too-fine instant.
     (value) =>
       typeof value !== 'string' ||
+      Number.isNaN(Date.parse(value)) ||
       !exceedsFractionalSecondPrecision(value, MAX_FACT_WRITE_FRACTION_DIGITS),
     {
+      // Stop here: the object-level validFrom/validTo ordering refines would
+      // otherwise compare the raw string and add a second, false error.
+      abort: true,
       error: `use at most ${MAX_FACT_WRITE_FRACTION_DIGITS} fractional-second digits (millisecond precision) — a finer instant would be silently truncated`,
     },
   )
