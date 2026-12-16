@@ -29,7 +29,7 @@ const B = '0193f000-0000-7000-8000-b00000000000'
 function space() {
   const base = realpathSync(mkdtempSync(join(tmpdir(), 'map-project-')))
   const config = join(base, 'config')
-  const env = { ...process.env, HOME: base, XDG_CONFIG_HOME: config }
+  const env: NodeJS.ProcessEnv = { ...process.env, HOME: base, XDG_CONFIG_HOME: config }
   const file = join(config, '3ngram', 'projects.json')
   const repository = (name: string, origin?: string) => {
     const root = join(base, name)
@@ -37,8 +37,9 @@ function space() {
     if (origin) execFileSync('git', ['-C', root, 'remote', 'add', 'origin', origin])
     return root
   }
-  const run = (script: string, cwd: string, ...args: string[]) => {
-    const out = spawnSync('sh', [script, ...args], { cwd, env, encoding: 'utf8' })
+  const run = (script: string, cwd: string, ...args: string[]) => runWith(env, script, cwd, ...args)
+  const runWith = (with_: NodeJS.ProcessEnv, script: string, cwd: string, ...args: string[]) => {
+    const out = spawnSync('sh', [script, ...args], { cwd, env: with_, encoding: 'utf8' })
     assert.equal(out.status, 0, out.stderr)
     return new Map(
       out.stdout
@@ -47,7 +48,7 @@ function space() {
         .map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)] as [string, string]),
     )
   }
-  return { base, config, file, repository, run }
+  return { base, config, env, file, repository, run, runWith }
 }
 
 const line = (key: string, account: string, scope: string, project: string) =>
@@ -156,18 +157,20 @@ test('a link or a folder as the mapping file is refused', () => {
   assert.equal(readFileSync(join(s.base, 'elsewhere.json'), 'utf8'), '{\n}\n')
 })
 
-test('a folder it cannot write leaves the file as it was', () => {
+test('a write that fails leaves the file as it was and no temporary file', () => {
   const s = space()
   const widgets = s.repository('widgets', 'https://github.com/example/widgets')
   s.run(SCRIPT, widgets, 'write', A, 'work', 'widgets')
   const before = readFileSync(s.file, 'utf8')
-  chmodSync(join(s.config, '3ngram'), 0o555)
-  try {
-    assert.equal(s.run(SCRIPT, widgets, 'write', B, 'home', 'widgets').get('action'), 'failed')
-  } finally {
-    chmodSync(join(s.config, '3ngram'), 0o755)
-  }
+  // A move that fails whoever runs it, root included.
+  const tools = mkdtempSync(join(tmpdir(), 'map-project-bin-'))
+  writeFileSync(join(tools, 'mv'), '#!/bin/sh\nexit 1\n')
+  chmodSync(join(tools, 'mv'), 0o755)
+  const failing = { ...s.env, PATH: `${tools}:${s.env.PATH}` }
+  const out = s.runWith(failing, SCRIPT, widgets, 'write', B, 'home', 'widgets')
+  assert.equal(out.get('action'), 'failed')
   assert.equal(readFileSync(s.file, 'utf8'), before)
+  assert.deepEqual(readdirSync(join(s.config, '3ngram')), ['projects.json'])
 })
 
 test('arguments that are not an account id or that would break the file are refused', () => {
