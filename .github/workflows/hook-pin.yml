@@ -1,0 +1,47 @@
+# SPDX-License-Identifier: Apache-2.0
+# The Claude Code plugin's pin check: plugins/3ngram/hook-release.json must name
+# the newest published 3ngram-hook-v* release, with the sha256 of each of its
+# four archives. Runs on changes to the pin or its installer, and daily, so a
+# new hook release turns it red until someone runs
+# `scripts/check-hook-pin.sh --update` and commits the result.
+# RULE: actions pinned by full SHA, never tags (scripts/check-action-pins.sh).
+name: hook-pin
+
+on:
+  pull_request:
+    paths:
+      - 'plugins/3ngram/hook-release.json'
+      - 'plugins/3ngram/scripts/install-hook'
+      - 'scripts/check-hook-pin.sh'
+      - '.github/workflows/hook-pin.yml'
+  push:
+    branches: [staging, main]
+    paths:
+      - 'plugins/3ngram/hook-release.json'
+      - 'plugins/3ngram/scripts/install-hook'
+      - 'scripts/check-hook-pin.sh'
+      - '.github/workflows/hook-pin.yml'
+  schedule:
+    - cron: "41 5 * * *" # daily, off-peak
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hook-pin-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pin:
+    name: hook pin
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Pinned hook release is the newest, and its digests match
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/check-hook-pin.sh
