@@ -44,7 +44,7 @@ its row here even when its name and kind are unchanged.
 | `OAuthConfig` | interface | `6f9291be795d` |
 | `OAuthJwk` | type | `6e67b6a3dcb5` |
 | `REDACTED` | const | `4a6e93923c89` |
-| `REDACTED_FIELDS` | const | `cc90498724f8` |
+| `REDACTED_FIELDS` | const | `2c196f514153` |
 | `RateLimitStoreKind` | type | `3a817b8f7a7c` |
 | `RequestContext` | interface | `7b9320e0e681` |
 | `SessionCloserConfig` | interface | `f1a1b0fd8f50` |
@@ -188,7 +188,7 @@ its row here even when its name and kind are unchanged.
 | Export | Kind | Signature |
 |---|---|---|
 | `REDACTED` | const | `4a6e93923c89` |
-| `REDACTED_FIELDS` | const | `cc90498724f8` |
+| `REDACTED_FIELDS` | const | `2c196f514153` |
 | `contentDigest` | function | `b3354c4bd5b1` |
 | `debugContentEnabled` | function | `d92eb3b188b3` |
 | `hashUserId` | function | `0a49beeaacde` |
@@ -276,7 +276,7 @@ its row here even when its name and kind are unchanged.
 | `ExportAccountRow` | interface | `371759da5226` |
 | `ExportAgentSessionRow` | interface | `e6f3dea31e77` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
-| `ExportCommitmentRow` | interface | `268fcee3c080` |
+| `ExportCommitmentRow` | interface | `90ccc8adda81` |
 | `ExportEdgeRow` | interface | `52c103710277` |
 | `ExportEnricher` | type | `de9dc866a08d` |
 | `ExportFactProposalRow` | interface | `05ef6c3d7a54` |
@@ -702,7 +702,7 @@ its row here even when its name and kind are unchanged.
 | `ExportAccountRow` | interface | `371759da5226` |
 | `ExportAgentSessionRow` | interface | `e6f3dea31e77` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
-| `ExportCommitmentRow` | interface | `268fcee3c080` |
+| `ExportCommitmentRow` | interface | `90ccc8adda81` |
 | `ExportEdgeRow` | interface | `52c103710277` |
 | `ExportEnricher` | type | `de9dc866a08d` |
 | `ExportFactProposalRow` | interface | `05ef6c3d7a54` |
@@ -787,11 +787,11 @@ its row here even when its name and kind are unchanged.
 | `ProposalWrite` | interface | `303e63b2723b` |
 | `ProposalsQuery` | interface | `60bf10951af6` |
 | `RATE_LIMIT_TABLE` | const | `e2baee33b68d` |
-| `RESOLUTION_PROPOSAL_COLUMNS` | const | `8436389f787c` |
+| `RESOLUTION_PROPOSAL_COLUMNS` | const | `39de7598cf54` |
 | `RETENTION_PROPOSAL_COLUMNS` | const | `dd2e6cb40d46` |
 | `ReaffirmOutcome` | type | `3f19d3b45ae0` |
 | `ReaffirmWrite` | type | `932c546d55f0` |
-| `ResolutionProposalRow` | interface | `80b6b1ed0256` |
+| `ResolutionProposalRow` | interface | `1290792f8467` |
 | `ResolutionProposalWrite` | interface | `4770cf8725bb` |
 | `ResolvedApiKey` | interface | `8af9600d6f10` |
 | `ResolvedOauthToken` | interface | `476671b8cf0e` |
@@ -855,7 +855,7 @@ its row here even when its name and kind are unchanged.
 | `closeDb` | function | `07b382de379c` |
 | `closeSession` | function | `0f12d1991868` |
 | `closerBackoffDelayMs` | function | `a90ec2357606` |
-| `commitments` | const | `eb38994078d2` |
+| `commitments` | const | `e1f53c9e5f26` |
 | `completeSessionTriage` | function | `3a3467b20029` |
 | `conflictPairs` | function | `4b3462ffbe92` |
 | `consolidationProposals` | const | `c87ade1c93dc` |
@@ -994,7 +994,7 @@ its row here even when its name and kind are unchanged.
 | `replaceWriteScopePolicyDefault` | function | `c8b6f656773c` |
 | `reserveBudget` | function | `c74c7491a05c` |
 | `resetPasswordAtomic` | function | `49bed7f16d4b` |
-| `resolutionProposals` | const | `8e925088fc64` |
+| `resolutionProposals` | const | `3b2892d9d0df` |
 | `resolveApiKey` | function | `d219083527a2` |
 | `resolveOauthToken` | function | `a806d3b97eb9` |
 | `resolveSession` | function | `9c6c2aec9b4c` |
@@ -1202,6 +1202,7 @@ its row here even when its name and kind are unchanged.
 | `DEFAULT_SCOPES` | const | `bdddfc854069` |
 | `DEFAULT_SEARCH_LIMIT` | const | `0a1ec6ec0ca4` |
 | `DEFAULT_SESSION_EVENTS_LIMIT` | const | `931ec8f2d29e` |
+| `DONE_STATE_BY_REFERENCE_KIND` | const | `481fe3cdc78a` |
 | `DashboardSearchHit` | type | `f158c8e75ebb` |
 | `DashboardSearchQuery` | type | `92b1deb29f63` |
 | `DashboardSearchResponse` | type | `dc267af1c201` |
@@ -1215,6 +1216,8 @@ its row here even when its name and kind are unchanged.
 | `DescribeEnvironmentOutputV4` | type | `2eed1098b77e` |
 | `DescribeEnvironmentOutputV5` | type | `9c31ff029673` |
 | `DescribeEnvironmentOutputWithWritePolicy` | type | `71c3fdf7a369` |
+| `DoneWhen` | type | `278dec6a2fcb` |
+| `DoneWhenReference` | type | `e7710bf4ec71` |
 | `EDGE_TYPES` | const | `2123ce5046a8` |
 | `EXCERPT_MARKER` | const | `c94c597ad8df` |
 | `EdgeInput` | type | `148a30e60bcc` |
@@ -1222,6 +1225,7 @@ its row here even when its name and kind are unchanged.
 | `EmbedStatus` | type | `31d18b329a14` |
 | `EnvironmentFacets` | type | `f2453b92dd43` |
 | `EventKind` | type | `a4929c3215e8` |
+| `EvidenceDoneState` | type | `046720a79b7e` |
 | `FactOutput` | type | `ad7be0e14e4f` |
 | `FactProposalRecordOutput` | type | `f160a87a7f23` |
 | `FactWriteInput` | type | `a0b3d3ca0ffe` |
@@ -1232,6 +1236,7 @@ its row here even when its name and kind are unchanged.
 | `FactsRangeInput` | type | `1ec30027aaca` |
 | `FactsToolOutput` | type | `5bec29a9fa22` |
 | `ForgotPasswordInput` | type | `7c382f068bc3` |
+| `GITHUB_DONE_WHEN_PATTERN` | const | `0d2797fbdd66` |
 | `GetMemoriesArgs` | type | `0eaacea11834` |
 | `GetMemoriesInput` | type | `79cc642119c3` |
 | `GetMemoriesItemOutput` | type | `a5fa4a390e7c` |
@@ -1269,6 +1274,7 @@ its row here even when its name and kind are unchanged.
 | `MAX_BRIEFING_SECTION_CEILING` | const | `9cc0a36f612c` |
 | `MAX_CONTENT_LENGTH` | const | `acc5daa385ab` |
 | `MAX_DASHBOARD_SEARCH_LIMIT` | const | `627835e2debc` |
+| `MAX_DONE_WHEN_LENGTH` | const | `fe9d2996edd1` |
 | `MAX_EXCERPT_LENGTH` | const | `1b9f95d12bf5` |
 | `MAX_FACTS_PER_WRITE` | const | `8624f5b35d3a` |
 | `MAX_FACT_WRITE_FRACTION_DIGITS` | const | `8e5c8ff3d619` |
@@ -1349,6 +1355,7 @@ its row here even when its name and kind are unchanged.
 | `ProposalsCursorPayload` | type | `46ce4ee6353d` |
 | `ProposalsListQueryInput` | type | `7665b8f7ad17` |
 | `ProposalsListResponse` | type | `280d03d07ed7` |
+| `RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE` | const | `4fe9490d4bd9` |
 | `RETENTION_ACTIONS_WITH_RELATED` | const | `b5176ad84636` |
 | `ReaffirmEventPayload` | type | `78e435d55dca` |
 | `RecordedRangeIssue` | interface | `1f880cb5f300` |
@@ -1363,6 +1370,7 @@ its row here even when its name and kind are unchanged.
 | `ResendVerificationInput` | type | `3cb71b81740c` |
 | `ResetPasswordInput` | type | `a7be98dd7ae9` |
 | `ResolutionProposalRecordOutput` | type | `431358b3e11a` |
+| `ResolutionProposalSource` | type | `05eb8105c1a2` |
 | `ResolveOutcomeStatus` | type | `e8fc806e3a78` |
 | `ResolveToolInput` | type | `6da007a0eead` |
 | `ResolveToolOutput` | type | `cdcef8d259e3` |
@@ -1524,11 +1532,13 @@ its row here even when its name and kind are unchanged.
 | `describeEnvironmentOutputV5Schema` | const | `1d189293d4da` |
 | `describeEnvironmentOutputWithWritePolicySchema` | const | `71c839521984` |
 | `describeEnvironmentWritePolicyFields` | const | `3b8caf59ecce` |
+| `doneWhenSchema` | const | `a80d05b40088` |
 | `edgeInputSchema` | const | `56912f6f68d8` |
 | `edgeTypeSchema` | const | `86414d0a3335` |
 | `embedStatusSchema` | const | `ac5117a08996` |
 | `environmentFacetsSchema` | const | `90117e9b57d1` |
 | `eventKindSchema` | const | `fe5265ef1711` |
+| `evidenceDoneStateSchema` | const | `ec88d7d61c81` |
 | `exceedsRecordedBoundPrecision` | function | `b6ca070a8ac1` |
 | `factProposalRecordSchema` | const | `78ec1dbc2134` |
 | `factSchema` | const | `8222b4b77888` |
@@ -1595,6 +1605,7 @@ its row here even when its name and kind are unchanged.
 | `nativeReviseRequestSchema` | const | `83cbc9f63505` |
 | `oauthClientIdParamSchema` | const | `13dbe689b959` |
 | `oauthClientRegistrationMethodSchema` | const | `9fbe195ac6eb` |
+| `parseDoneWhen` | function | `5d31de9fdaff` |
 | `planTierSchema` | const | `6eb47fe4ea0c` |
 | `profileAiToolSchema` | const | `af28ef9d259d` |
 | `profileReferralSourceSchema` | const | `c961963c840c` |
@@ -1625,6 +1636,7 @@ its row here even when its name and kind are unchanged.
 | `resendVerificationInputSchema` | const | `258740cf44b0` |
 | `resetPasswordInputSchema` | const | `33f21153f1c1` |
 | `resolutionProposalRecordSchema` | const | `4b0cc3664f2d` |
+| `resolutionProposalSourceSchema` | const | `c7a54ad7a3a1` |
 | `resolutionReasonSchema` | const | `88e35aabe373` |
 | `resolveOutcomeStatusSchema` | const | `ea02c06327dd` |
 | `resolveToolInputSchema` | const | `e5500051e7eb` |

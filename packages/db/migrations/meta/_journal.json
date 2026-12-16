@@ -414,6 +414,13 @@
       "when": 1797346182350,
       "tag": "0058_account_grants",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797448139958,
+      "tag": "0059_done_when_evidence_proposals",
+      "breakpoints": true
     }
   ]
 }

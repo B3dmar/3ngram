@@ -130,6 +130,8 @@ export interface ExportCommitmentRow {
   resolvedAt: Date | null
   /** Reason given with the latest transition (issue #234); user content. */
   lastResolutionReason: string | null
+  /** The explicit done-condition (issue #662); user content. */
+  doneWhen: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -426,6 +428,7 @@ export async function readUserDataExport(
       nextSurfacingAt: commitments.nextSurfacingAt,
       resolvedAt: commitments.resolvedAt,
       lastResolutionReason: commitments.lastResolutionReason,
+      doneWhen: commitments.doneWhen,
       createdAt: commitments.createdAt,
       updatedAt: commitments.updatedAt,
     })

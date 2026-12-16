@@ -42,6 +42,7 @@ import {
   dashboardSearchResponseV2Schema,
   debriefPromptQuerySchema,
   debriefPromptResponseSchema,
+  evidenceDoneStateSchema,
   factsQueryInputV2Schema,
   factsRangeSchema,
   factsToolOutputSchema,
@@ -65,6 +66,7 @@ import {
   proposalsListResponseSchema,
   rememberToolInputV2Schema,
   rememberToolOutputV2Schema,
+  resolutionProposalSourceSchema,
   resolveToolInputSchema,
   resolveToolOutputSchema,
   retentionActionSchema,
@@ -214,6 +216,7 @@ const exportCommitment = z
     nextSurfacingAt: isoDateTime().nullable(),
     resolvedAt: isoDateTime().nullable(),
     lastResolutionReason: z.string().nullable(),
+    doneWhen: z.string().nullable(),
     createdAt: isoDateTime(),
     updatedAt: isoDateTime(),
   })
@@ -275,13 +278,18 @@ const exportFactProposal = z
     createdAt: isoDateTime(),
   })
   .strict()
-// Resolution proposals in the archive (issue #229): ids, probability, lifecycle.
+// Resolution proposals in the archive: the source, then the closer's run and
+// probability (issue #229) or the evidence checked (issue #662), and lifecycle.
 const exportResolutionProposal = z
   .object({
     id: z.uuid(),
     memoryId: z.uuid(),
-    sessionRunId: z.uuid(),
-    probability: z.number(),
+    source: resolutionProposalSourceSchema,
+    sessionRunId: z.uuid().nullable(),
+    probability: z.number().nullable(),
+    evidenceReference: z.string().nullable(),
+    evidenceState: evidenceDoneStateSchema.nullable(),
+    evidenceObservedAt: isoDateTime().nullable(),
     status: z.string(),
     decidedAt: isoDateTime().nullable(),
     createdAt: isoDateTime(),
