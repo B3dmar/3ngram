@@ -1,0 +1,55 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import assert from 'node:assert/strict'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
+
+// The plugin's skills: who may start them, and that everything they name in
+// the plugin is there.
+
+const ROOT = fileURLToPath(new URL('..', import.meta.url))
+const SKILLS = readdirSync(join(ROOT, 'skills'))
+
+function frontMatter(skill: string): { fields: Map<string, string>; body: string } {
+  const text = readFileSync(join(ROOT, 'skills', skill, 'SKILL.md'), 'utf8')
+  const m = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text)
+  assert.ok(m?.[1] && m[2], `${skill}: front matter`)
+  const fields = new Map<string, string>()
+  for (const line of m[1].split('\n')) {
+    const at = line.indexOf(':')
+    if (at > 0) fields.set(line.slice(0, at).trim(), line.slice(at + 1).trim())
+  }
+  return { fields, body: m[2] }
+}
+
+test('each skill is named after its folder', () => {
+  assert.deepEqual(SKILLS.sort(), ['brief', 'debrief'])
+  for (const skill of SKILLS) assert.equal(frontMatter(skill).fields.get('name'), skill)
+})
+
+test('debrief writes memory, so only the user starts it; brief may be offered by Claude', () => {
+  assert.equal(frontMatter('debrief').fields.get('disable-model-invocation'), 'true')
+  assert.equal(frontMatter('brief').fields.has('disable-model-invocation'), false)
+})
+
+test('every plugin path a skill names exists in the plugin', () => {
+  for (const skill of SKILLS) {
+    const text = readFileSync(join(ROOT, 'skills', skill, 'SKILL.md'), 'utf8')
+    const paths = [
+      ...text.matchAll(/\$\{CLAUDE_PLUGIN_ROOT\}\/([\w./-]+?)(?:\/\*\*)?(?=[)`\s,]|$)/g),
+    ]
+    assert.ok(paths.length > 0, skill)
+    for (const [, path] of paths)
+      assert.ok(path && existsSync(join(ROOT, path)), `${skill}: ${path}`)
+  }
+})
+
+test('brief allows no tool that writes', () => {
+  const tools = frontMatter('brief').fields.get('allowed-tools') ?? ''
+  assert.doesNotMatch(
+    tools,
+    /remember|revise|resolve|git (commit|stash|checkout|switch|worktree add)/,
+  )
+})
