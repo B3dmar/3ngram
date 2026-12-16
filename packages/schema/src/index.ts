@@ -164,6 +164,20 @@ export {
   MAX_HANDOFF_SECTION_CEILING,
   scopeProjectSelectorSchema,
 } from './briefing-bounds.js'
+// --- pending proposals and evidence-aware aging in briefing (issue #662) ---
+export type {
+  BriefingOverdueCommitmentOutput,
+  BriefingToolOutputV6,
+  PendingProposalCounts,
+  PendingResolution,
+} from './briefing-pending.js'
+export {
+  briefingOverdueCommitmentSchema,
+  briefingToolOutputV6Schema,
+  MAX_PENDING_PROPOSAL_COUNT,
+  pendingProposalCountsSchema,
+  pendingResolutionSchema,
+} from './briefing-pending.js'
 export type { BudgetStatusResponse, PlanTier } from './budget.js'
 export { budgetStatusResponseSchema, PLAN_TIERS, planTierSchema } from './budget.js'
 export type {

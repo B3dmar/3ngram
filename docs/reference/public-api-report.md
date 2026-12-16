@@ -217,8 +217,8 @@ its row here even when its name and kind are unchanged.
 | `BeginTriageOptions` | interface | `f4eb50fd0af3` |
 | `BeginTriageResult` | interface | `27b7ce303f4d` |
 | `BlockerNotFoundError` | class | `c9e230dee923` |
-| `Briefing` | interface | `a199b1441e0b` |
-| `BriefingCommitment` | interface | `0f481be3d465` |
+| `Briefing` | interface | `41932d78b7e2` |
+| `BriefingCommitment` | interface | `f789ba9894bc` |
 | `BriefingMemoryItem` | interface | `287e29a418b1` |
 | `BriefingMode` | type | `d8c0518eb536` |
 | `BriefingQuery` | interface | `6a1f4ee194a6` |
@@ -780,6 +780,9 @@ its row here even when its name and kind are unchanged.
 | `OAUTH_CODE_PURGE_BATCH` | const | `493f7e76990d` |
 | `OAuthClientRow` | interface | `1a2affe71574` |
 | `OpenSessionResult` | interface | `8bc9849332ff` |
+| `OverdueCommitmentRow` | interface | `592ba8d8726d` |
+| `PendingProposalCountsRow` | interface | `65f564730f15` |
+| `PendingResolutionRow` | interface | `09528fcb43ff` |
 | `PostgresRateLimiterOptions` | interface | `47b744d8a434` |
 | `PredecessorAlreadySupersededError` | class | `90531b48591a` |
 | `PredecessorNotFoundError` | class | `2db71afcf812` |
@@ -867,6 +870,7 @@ its row here even when its name and kind are unchanged.
 | `consumePasswordResetToken` | function | `577e6ea7d054` |
 | `countFactProposals` | function | `c7bbe5bd4f0e` |
 | `countMemories` | function | `c61756cb455f` |
+| `countPendingProposals` | function | `342948ca27fa` |
 | `countProposals` | function | `7c68fb735bcd` |
 | `countProposalsByStatus` | function | `0f90826616be` |
 | `countResolutionProposals` | function | `732fbcf08ef4` |
@@ -969,7 +973,7 @@ its row here even when its name and kind are unchanged.
 | `oauthTokens` | const | `46581e12bcf4` |
 | `openCommitments` | function | `975f07cab2e4` |
 | `openSession` | function | `c072d7f13ab4` |
-| `overdueCommitments` | function | `5f5a8fb770ca` |
+| `overdueCommitments` | function | `22993fefb8d6` |
 | `passwordResetTokens` | const | `101cda488038` |
 | `peekEmailVerificationToken` | function | `12dd669b9f76` |
 | `peekResetToken` | function | `2536f5228240` |
@@ -1162,6 +1166,7 @@ its row here even when its name and kind are unchanged.
 | `BriefingCommitmentV2Output` | type | `85ac492d217f` |
 | `BriefingMemoryItemOutput` | type | `be9d107f2260` |
 | `BriefingModeInput` | type | `d6489784d10d` |
+| `BriefingOverdueCommitmentOutput` | type | `3c4f314469c1` |
 | `BriefingSectionName` | type | `fa3371fd4626` |
 | `BriefingSelectorInput` | type | `a2ed5721c36c` |
 | `BriefingSelectorV2Input` | type | `734452432ac0` |
@@ -1175,6 +1180,7 @@ its row here even when its name and kind are unchanged.
 | `BriefingToolOutputV3` | type | `08bdf195cede` |
 | `BriefingToolOutputV4` | type | `ea1ff510eac1` |
 | `BriefingToolOutputV5` | type | `a147f049a4ed` |
+| `BriefingToolOutputV6` | type | `39b404211af5` |
 | `BudgetStatusResponse` | type | `5b053b218552` |
 | `CLOSER_BACKOFF_BASE_MS` | const | `b4a789a552bc` |
 | `CLOSER_BACKOFF_MAX_MS` | const | `33bfc84631be` |
@@ -1296,6 +1302,7 @@ its row here even when its name and kind are unchanged.
 | `MAX_INLINE_FACET_LABELS` | const | `bb30e1eba74d` |
 | `MAX_MEMORIES_LIMIT` | const | `fda0ccbd7f7b` |
 | `MAX_MEMORY_TYPES_FILTER` | const | `4c921eb7acd5` |
+| `MAX_PENDING_PROPOSAL_COUNT` | const | `9c08d5ecf3a1` |
 | `MAX_PROPOSALS_LIMIT` | const | `d40baef12d46` |
 | `MAX_PROVENANCE_EDGES` | const | `85f5163f57bf` |
 | `MAX_PROVENANCE_EVENTS` | const | `10f958ec070b` |
@@ -1347,6 +1354,8 @@ its row here even when its name and kind are unchanged.
 | `OAuthClientRegistrationMethod` | type | `27dcbcff235b` |
 | `PLAN_TIERS` | const | `6daec5a496ed` |
 | `PROBABILITY_BOUNDS` | const | `2bd397b4f7c4` |
+| `PendingProposalCounts` | type | `d48f81a8005a` |
+| `PendingResolution` | type | `5fa6a0ebf915` |
 | `PlanTier` | type | `bf3d518d14cd` |
 | `ProfileAiTool` | type | `78fd58fe03f6` |
 | `ProfileReferralSource` | type | `01fa2ba61c26` |
@@ -1496,6 +1505,7 @@ its row here even when its name and kind are unchanged.
 | `briefingCommitmentV2Schema` | const | `fdd5d8436ad8` |
 | `briefingMemoryItemSchema` | const | `72cd0b44c81f` |
 | `briefingModeSchema` | const | `4124f29d7a33` |
+| `briefingOverdueCommitmentSchema` | const | `4eda35194eb5` |
 | `briefingSectionNameSchema` | const | `077c3845a881` |
 | `briefingSelectorSchema` | const | `881c60ab84bd` |
 | `briefingSelectorV2Schema` | const | `44df5afbfc50` |
@@ -1507,6 +1517,7 @@ its row here even when its name and kind are unchanged.
 | `briefingToolOutputV3Schema` | const | `f83c4f934b86` |
 | `briefingToolOutputV4Schema` | const | `3792ea4457d5` |
 | `briefingToolOutputV5Schema` | const | `a59a63b8bc54` |
+| `briefingToolOutputV6Schema` | const | `2956aadfc6d6` |
 | `budgetStatusResponseSchema` | const | `350c20868744` |
 | `canTransition` | function | `753f70cf8b76` |
 | `capabilityDescriptorSchema` | const | `64ebc3cf1323` |
@@ -1625,6 +1636,8 @@ its row here even when its name and kind are unchanged.
 | `oauthClientIdParamSchema` | const | `13dbe689b959` |
 | `oauthClientRegistrationMethodSchema` | const | `9fbe195ac6eb` |
 | `parseDoneWhen` | function | `5d31de9fdaff` |
+| `pendingProposalCountsSchema` | const | `941276576fc9` |
+| `pendingResolutionSchema` | const | `a8df2cbea526` |
 | `planTierSchema` | const | `6eb47fe4ea0c` |
 | `profileAiToolSchema` | const | `af28ef9d259d` |
 | `profileReferralSourceSchema` | const | `c961963c840c` |

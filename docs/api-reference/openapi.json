@@ -1836,6 +1836,42 @@
                                   "null"
                                 ]
                               },
+                              "pendingResolution": {
+                                "additionalProperties": true,
+                                "properties": {
+                                  "observedAt": {
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                    "type": "string"
+                                  },
+                                  "observedState": {
+                                    "enum": [
+                                      "merged",
+                                      "completed",
+                                      "resolved"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reference": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 300,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "reference",
+                                  "observedState",
+                                  "observedAt"
+                                ],
+                                "type": "object"
+                              },
                               "project": {
                                 "anyOf": [
                                   {
@@ -1889,6 +1925,38 @@
                         "count",
                         "items",
                         "hasMore"
+                      ],
+                      "type": "object"
+                    },
+                    "pendingProposals": {
+                      "additionalProperties": true,
+                      "properties": {
+                        "edge": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "fact": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "resolution": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "retention": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "edge",
+                        "fact",
+                        "resolution",
+                        "retention"
                       ],
                       "type": "object"
                     },
@@ -2245,7 +2313,8 @@
                   "required": [
                     "selector",
                     "mode",
-                    "generatedAt"
+                    "generatedAt",
+                    "pendingProposals"
                   ],
                   "type": "object"
                 }
