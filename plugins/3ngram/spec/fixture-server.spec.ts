@@ -1,0 +1,298 @@
+// SPDX-License-Identifier: Apache-2.0
+
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { after, before, test } from 'node:test'
+import {
+  briefingToolOutputV4Schema,
+  describeEnvironmentOutputV5Schema,
+  getMemoriesOutputSchema,
+  memoryDetailSchema,
+  memoryHistoryResponseSchema,
+  meResponseSchema,
+  proposalsListResponseSchema,
+  rememberToolOutputV2Schema,
+  resolveToolOutputSchema,
+  reviseToolOutputV2Schema,
+  searchToolOutputV3Schema,
+} from '@3ngram/schema'
+import {
+  ACCOUNT_A_ID,
+  ACCOUNT_B_ID,
+  API_KEY_A,
+  API_KEY_B,
+  expectations,
+  fixtureId,
+} from '../tests/fixture/seed.ts'
+import { startTestInstance, type TestInstance } from '../tests/fixture/server.ts'
+
+// The test instance is the instrument for the brief, debrief and account
+// checks, so this proves the instrument: every answer parses under the output
+// schema the hosted server registers, memory writes and only memory writes
+// are logged, and the two accounts never see each other's records.
+
+let instance: TestInstance
+
+before(async () => {
+  instance = await startTestInstance()
+})
+after(async () => {
+  await instance.close()
+})
+
+type Schema = { parse: (value: unknown) => unknown }
+// biome-ignore lint/suspicious/noExplicitAny: response bodies, each parsed by its output schema or asserted field by field
+type Json = any
+
+async function rest(
+  path: string,
+  apiKey: string,
+  init: RequestInit = {},
+): Promise<{ status: number; body: Json }> {
+  const res = await fetch(`${instance.url}/api/v1/${path}`, {
+    ...init,
+    headers: { 'x-api-key': apiKey, 'content-type': 'application/json' },
+  })
+  return { status: res.status, body: await res.json() }
+}
+
+let rpcId = 0
+async function tool(account: 'a' | 'b', name: string, args: object = {}): Promise<Json> {
+  const res = await fetch(`${instance.url}/${account}/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: ++rpcId,
+      method: 'tools/call',
+      params: { name, arguments: args },
+    }),
+  })
+  assert.equal(res.status, 200)
+  const reply = (await res.json()) as Json
+  assert.equal(reply.result.isError, undefined, reply.result.content?.[0]?.text)
+  return JSON.parse(reply.result.content[0].text)
+}
+
+async function checked(
+  schema: Schema,
+  account: 'a' | 'b',
+  name: string,
+  args: object = {},
+): Promise<Json> {
+  const out = await tool(account, name, args)
+  schema.parse(out)
+  return out
+}
+
+async function writes(): Promise<Json[]> {
+  const res = await fetch(`${instance.url}/_fixture/writes`)
+  return ((await res.json()) as { writes: Json[] }).writes
+}
+
+async function reset(): Promise<void> {
+  await fetch(`${instance.url}/_fixture/reset`, { method: 'POST' })
+}
+
+test('MCP: initialize, then tools/list serves the seven tools the procedures call', async () => {
+  const post = (body: object) =>
+    fetch(`${instance.url}/a/mcp`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(body),
+    })
+  const init = (await (
+    await post({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} })
+  ).json()) as Json
+  assert.ok(init.result.capabilities.tools)
+  assert.equal((await post({ jsonrpc: '2.0', method: 'notifications/initialized' })).status, 202)
+  const list = (await (await post({ jsonrpc: '2.0', id: 2, method: 'tools/list' })).json()) as Json
+  const names = list.result.tools.map((t: { name: string }) => t.name).sort()
+  assert.deepEqual(names, [
+    'briefing',
+    'describe_environment',
+    'get_memories',
+    'remember',
+    'resolve',
+    'revise',
+    'search',
+  ])
+})
+
+test('tool definitions match the shipped MCP surface snapshot', () => {
+  const snapshot = JSON.parse(
+    readFileSync(
+      new URL('../../../eval/fixtures/transport-surfaces.json', import.meta.url),
+      'utf8',
+    ),
+  ) as { mcp: { tools: { name: string }[] } }
+  const served = JSON.parse(
+    readFileSync(new URL('../tests/fixture/tools.json', import.meta.url), 'utf8'),
+  ) as {
+    name: string
+  }[]
+  for (const def of served) {
+    const shipped = snapshot.mcp.tools.find((t) => t.name === def.name) as Record<string, unknown>
+    assert.ok(shipped, def.name)
+    for (const key of ['title', 'description', 'inputSchema', 'annotations']) {
+      assert.deepEqual((def as Record<string, unknown>)[key], shipped[key], `${def.name}.${key}`)
+    }
+  }
+})
+
+test('every read answers in the hosted output schema', async () => {
+  const env = await checked(describeEnvironmentOutputV5Schema, 'a', 'describe_environment')
+  assert.equal(env.account.id, ACCOUNT_A_ID)
+  const project = { kind: 'project', project: 'widgets' }
+  await checked(briefingToolOutputV4Schema, 'a', 'briefing', { selector: project, mode: 'full' })
+  await checked(briefingToolOutputV4Schema, 'a', 'briefing', {
+    selector: { kind: 'scope_project', scope: 'work', project: 'widgets' },
+  })
+  await checked(searchToolOutputV3Schema, 'a', 'search', {
+    query: 'Handoff widgets',
+    memoryType: 'note',
+  })
+  await checked(searchToolOutputV3Schema, 'a', 'search', {
+    order: 'chronological',
+    project: 'widgets',
+    projection: 'compact',
+  })
+  await checked(getMemoriesOutputSchema, 'a', 'get_memories', {
+    ids: [fixtureId('a', 1), fixtureId('b', 1)],
+  })
+})
+
+test('every REST call the hook makes answers in the hosted response schema', async () => {
+  const me = await rest('me', API_KEY_A)
+  meResponseSchema.parse(me.body)
+  assert.equal(me.body.id, ACCOUNT_A_ID)
+  const brief = await rest(
+    'briefing?kind=project&project=widgets&mode=full&sections=commitments,overdue&sectionLimit=100',
+    API_KEY_A,
+  )
+  briefingToolOutputV4Schema.parse(brief.body)
+  memoryDetailSchema.parse((await rest(`memories/${fixtureId('a', 1)}`, API_KEY_A)).body)
+  memoryHistoryResponseSchema.parse(
+    (await rest(`memories/${fixtureId('a', 1)}/history`, API_KEY_A)).body,
+  )
+  proposalsListResponseSchema.parse(
+    (await rest('proposals?status=proposed&limit=100', API_KEY_A)).body,
+  )
+  searchToolOutputV3Schema.parse(
+    (await rest('search', API_KEY_A, { method: 'POST', body: JSON.stringify({ query: 'export' }) }))
+      .body,
+  )
+  assert.equal((await rest('me', 'not-a-key')).status, 401)
+})
+
+test('memory writes are logged, and nothing else is', async () => {
+  await reset()
+  await tool('a', 'describe_environment')
+  await tool('a', 'briefing', { selector: { kind: 'all' } })
+  await tool('a', 'search', { query: 'export' })
+  await tool('a', 'get_memories', { ids: [fixtureId('a', 1)] })
+  const key = { agent: 'claude-code', sessionId: 'session-1' }
+  for (const op of ['open', 'heartbeat', 'close']) {
+    const res = await rest(`agent-sessions/${op}`, API_KEY_A, {
+      method: 'POST',
+      body: JSON.stringify(key),
+    })
+    assert.equal(res.status, 200, op)
+  }
+  assert.deepEqual(await writes(), [])
+
+  const made = await checked(rememberToolOutputV2Schema, 'a', 'remember', {
+    memoryType: 'decision',
+    topic: 'A decision',
+    content: 'Made in the self-test.',
+    scope: 'work',
+    project: 'widgets',
+  })
+  await checked(reviseToolOutputV2Schema, 'a', 'revise', {
+    predecessorId: fixtureId('a', 9),
+    memoryType: 'note',
+    topic: 'Handoff: widgets feat/export',
+    content: 'Closed: merged.',
+  })
+  await checked(resolveToolOutputSchema, 'a', 'resolve', {
+    memoryId: fixtureId('a', 1),
+    status: 'resolved',
+  })
+  const log = await writes()
+  assert.deepEqual(
+    log.map((w) => w.tool),
+    ['remember', 'revise', 'resolve'],
+  )
+  assert.ok(log.every((w) => w.account === ACCOUNT_A_ID))
+  assert.deepEqual(log[0].memoryIds, [made.memory.id])
+})
+
+test('a refused write is not logged', async () => {
+  await reset()
+  const res = await fetch(`${instance.url}/a/mcp`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'tools/call',
+      params: { name: 'resolve', arguments: { memoryId: fixtureId('b', 1), status: 'resolved' } },
+    }),
+  })
+  const reply = (await res.json()) as Json
+  assert.equal(reply.result.isError, true)
+  assert.deepEqual(await writes(), [])
+})
+
+test('the two accounts are kept apart', async () => {
+  await reset()
+  const envB = await tool('b', 'describe_environment')
+  assert.equal(envB.account.id, ACCOUNT_B_ID)
+  assert.deepEqual(
+    envB.scopes.map((s: { name: string }) => s.name),
+    ['home', 'work'],
+  )
+  assert.equal((await rest('me', API_KEY_B)).body.id, ACCOUNT_B_ID)
+
+  const briefA = await tool('a', 'briefing', { selector: { kind: 'all' }, mode: 'full' })
+  const idsA = JSON.stringify(briefA)
+  assert.ok(!idsA.includes(fixtureId('b', 1)))
+  const fromB = await tool('b', 'get_memories', { ids: [fixtureId('a', 1)] })
+  assert.deepEqual(fromB.notFound, [fixtureId('a', 1)])
+  const hits = await tool('b', 'search', { query: 'export', limit: 25 })
+  assert.ok(hits.hits.every((h: { id: string }) => h.id.includes('-b0')))
+  assert.equal((await rest(`memories/${fixtureId('a', 1)}`, API_KEY_B)).status, 404)
+
+  await tool('b', 'remember', { memoryType: 'note', topic: 'B only', content: 'Account B.' })
+  assert.deepEqual(
+    (await writes()).map((w) => w.account),
+    [ACCOUNT_B_ID],
+  )
+  const afterA = await tool('a', 'search', { query: 'B only' })
+  assert.equal(afterA.count, 0)
+})
+
+test('seeded due dates are relative to the run', async () => {
+  await reset()
+  const now = Date.now()
+  const brief = await tool('a', 'briefing', {
+    selector: { kind: 'project', project: 'widgets' },
+    mode: 'full',
+  })
+  const due = (id: string) =>
+    brief.commitments.items.find((c: { memoryId: string }) => c.memoryId === id)?.dueAt as string
+  const days = (iso: string) => Math.round((Date.parse(iso) - now) / 86_400_000)
+  assert.equal(days(due(fixtureId('a', 1))), 2)
+  assert.equal(days(due(fixtureId('a', 4))), -1)
+  assert.ok(brief.overdue.items.some((c: { memoryId: string }) => c.memoryId === fixtureId('a', 4)))
+})
+
+test('the expected and excluded lists cover every seeded record once', () => {
+  for (const report of ['today', 'topic:export'] as const) {
+    const { expected, excluded } = expectations(report)
+    assert.ok(expected.length > 0)
+    assert.equal(new Set([...expected, ...excluded]).size, expected.length + excluded.length)
+    assert.ok(excluded.includes(fixtureId('b', 2)), 'the other account is excluded')
+    assert.ok(excluded.includes(fixtureId('a', 5)), 'a resolved commitment is excluded')
+  }
+})
