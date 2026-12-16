@@ -120,6 +120,46 @@ test('a profile that cannot be written is reported, not hidden', () => {
   assert.equal(pathLine(m, '/bin/zsh', 'add').get('action'), 'failed')
 })
 
+test('PATH with a trailing slash, HOME with one, and an empty PATH', () => {
+  const m = machine('Linux')
+  const bin = join(m.home, '.local', 'bin')
+  const trailing = { ...m, path: `${m.path}:${bin}/` }
+  assert.equal(pathLine(trailing, '/bin/zsh', 'plan').get('on_path'), 'yes')
+  const slashHome = { home: `${m.home}/`, path: `${m.path}:${bin}` }
+  const out = pathLine(slashHome, '/bin/zsh', 'plan')
+  assert.equal(out.get('on_path'), 'yes')
+  assert.equal(out.get('bin_dir'), bin)
+  const env = { HOME: m.home, PATH: '', SHELL: '/bin/zsh' }
+  const empty = spawnSync('/bin/sh', [SCRIPT, 'plan'], { env, encoding: 'utf8' })
+  assert.match(empty.stdout, /^on_path=no$/m)
+})
+
+test('a line already there is present: for fish, and for bash on macOS in ~/.profile', () => {
+  const m = machine('Darwin')
+  const config = join(m.home, 'config')
+  mkdirSync(join(config, 'fish'), { recursive: true })
+  const fish = 'set -g x 1\nfish_add_path --path $HOME/.local/bin\n'
+  writeFileSync(join(config, 'fish', 'config.fish'), fish)
+  assert.equal(
+    pathLine(m, '/usr/bin/fish', 'add', { XDG_CONFIG_HOME: config }).get('action'),
+    'present',
+  )
+  assert.equal(readFileSync(join(config, 'fish', 'config.fish'), 'utf8'), fish)
+
+  assert.equal(pathLine(m, '/bin/bash', 'add').get('action'), 'added')
+  assert.equal(readFileSync(join(m.home, '.profile'), 'utf8'), `${LINE}\n`)
+  assert.equal(pathLine(m, '/bin/bash', 'add').get('action'), 'present')
+})
+
+test('with no HOME it plans and writes nothing', () => {
+  const out = spawnSync('/bin/sh', [SCRIPT, 'add'], {
+    env: { PATH: '/usr/bin:/bin', SHELL: '/bin/zsh' },
+    encoding: 'utf8',
+  })
+  assert.equal(out.status, 0)
+  assert.equal(out.stdout, 'error=no_home\n')
+})
+
 test('it takes exactly plan or add', () => {
   for (const args of [[], ['write'], ['plan', 'add']]) {
     assert.equal(spawnSync('/bin/sh', [SCRIPT, ...args]).status, 2)

@@ -21,6 +21,8 @@
 #                      print: another shell: the line is shown, nothing written
 #                      failed: add: the profile could not be written
 #
+# or, alone, `error=no_home` when HOME is not set: nothing is planned or written.
+#
 # The profile is zsh ~/.zshrc; bash ~/.bashrc on Linux and, on macOS,
 # ~/.bash_profile when it exists, else ~/.profile; fish config.fish, with
 # fish_add_path --path, which changes PATH and no universal variable.
@@ -42,26 +44,30 @@ esac
   exit 0
 }
 
-bin_dir="$HOME/.local/bin"
+home=$HOME
+while [ "$home" != / ] && [ "${home%/}" != "$home" ]; do
+  home=${home%/}
+done
+bin_dir="$home/.local/bin"
 shell=${SHELL:-}
 shell=${shell##*/}
 profile=""
 line='export PATH="$HOME/.local/bin:$PATH"'
 case $shell in
-  zsh) profile="$HOME/.zshrc" ;;
+  zsh) profile="$home/.zshrc" ;;
   bash)
     if [ "$(uname -s)" = Darwin ]; then
-      if [ -e "$HOME/.bash_profile" ]; then
-        profile="$HOME/.bash_profile"
+      if [ -e "$home/.bash_profile" ]; then
+        profile="$home/.bash_profile"
       else
-        profile="$HOME/.profile"
+        profile="$home/.profile"
       fi
     else
-      profile="$HOME/.bashrc"
+      profile="$home/.bashrc"
     fi
     ;;
   fish)
-    profile="${XDG_CONFIG_HOME:-$HOME/.config}/fish/config.fish"
+    profile="${XDG_CONFIG_HOME:-$home/.config}/fish/config.fish"
     line='fish_add_path --path $HOME/.local/bin'
     ;;
   "") shell=unknown ;;
@@ -97,7 +103,7 @@ if [ "$1" = add ] && [ "$action" = add ]; then
     else
       start=''
     fi
-    if printf "$start%s\n" "$line" >>"$profile" 2>/dev/null; then
+    if printf "$start%s\n" "$line" 2>/dev/null >>"$profile"; then
       action=added
     fi
   fi
