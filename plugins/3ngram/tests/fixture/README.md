@@ -48,9 +48,12 @@ too, before anything is read or written. The instance follows the hosted rules t
 depend on: a brief-mode briefing cuts each section at 3 items (25 in full mode); a stale candidate
 is a live decision, preference, blocker or fact not written or reaffirmed for 30 days, so a
 reaffirm takes it out; an archive refuses an open commitment, a blocker and a superseded memory;
-`resolve` archives a blocker and moves a commitment only along the hosted state machine. Search
-matches words in the topic and content and keeps superseded memories, ranked below live ones. It
-does not model embeddings, ranking scores or provenance.
+`resolve` archives a blocker (refusing a reason for it) and moves a commitment only along the
+hosted state machine; superseding a commitment carries its row (id, status, deadline) to the
+successor, and a successor of another type resolves a live one. A resolve to the status a
+commitment already has, and a move to the filing a memory already has, succeed and write nothing,
+as on the hosted server. Search matches words in the topic and content and keeps superseded
+memories, ranked below live ones. It does not model embeddings, ranking scores or provenance.
 
 [`seed.ts`](seed.ts) lists every record and, for each brief check, which ids must appear
 (`expectations('today')`, `expectations('topic:export')`) and which must not: every other record

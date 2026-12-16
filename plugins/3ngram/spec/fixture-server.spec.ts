@@ -25,6 +25,7 @@ import {
   fixtureId,
 } from '../tests/fixture/seed.ts'
 import { startTestInstance, type TestInstance } from '../tests/fixture/server.ts'
+import { accountByKey } from '../tests/fixture/store.ts'
 
 // The test instance is the instrument for the brief, debrief and account
 // checks, so this proves the instrument: every answer parses under the output
@@ -322,9 +323,16 @@ test('refusals the hosted server makes are refused, and not logged', async () =>
     ['open_commitment', 'blocker', 'superseded', 'not_found'],
   )
   assert.equal(
-    (await call('a', 'resolve', { memoryId: fixtureId('a', 5), status: 'resolved' })).isError,
+    (await call('a', 'resolve', { memoryId: fixtureId('a', 5), status: 'waiting' })).isError,
     true,
+    'resolved -> waiting is not a transition',
   )
+  const reason = await call('a', 'resolve', {
+    memoryId: fixtureId('a', 18),
+    status: 'resolved',
+    reason: 'Quota granted.',
+  })
+  assert.equal(reason.isError, true, 'a blocker takes no reason')
   assert.equal(
     (await call('a', 'remember', { memoryType: 'idea', topic: 't', content: 'c' })).isError,
     true,
@@ -405,4 +413,39 @@ test('tool arguments are parsed with the hosted input schemas before anything is
   assert.equal(scope.isError, true)
   assert.equal((await call('a', 'revise', { kind: 'archive', memoryIds: [] })).isError, true)
   assert.deepEqual(await writes(), [])
+})
+
+test('a write the hosted server treats as a no-op succeeds and is not logged', async () => {
+  await reset()
+  const same = await checked(resolveToolOutputSchema, 'a', 'resolve', {
+    memoryId: fixtureId('a', 5),
+    status: 'resolved',
+  })
+  assert.equal(same.status, 'resolved')
+  await tool('a', 'revise', { kind: 'move', predecessorId: fixtureId('a', 3), scope: 'work' })
+  assert.deepEqual(await writes(), [])
+})
+
+test('superseding a commitment carries its row, as the hosted revise does', async () => {
+  await reset()
+  const memories = () => accountByKey(instance.store(), 'a')?.memories as Map<string, Json>
+  const before = memories().get(fixtureId('a', 2)).commitment
+  const carried = await tool('a', 'revise', {
+    predecessorId: fixtureId('a', 2),
+    memoryType: 'commitment',
+    topic: 'Review the pricing page copy',
+    content: 'Review the pricing page copy, now with the new tiers.',
+  })
+  const successor = memories().get(carried.memory.id)
+  assert.deepEqual(successor.commitment, before, 'same id, status waiting and deadline')
+  assert.equal(memories().get(fixtureId('a', 2)).commitment, undefined)
+  const demoted = await tool('a', 'revise', {
+    predecessorId: fixtureId('a', 1),
+    memoryType: 'note',
+    topic: 'Widget export',
+    content: 'The export shipped; this is the note about it.',
+  })
+  assert.equal(memories().get(fixtureId('a', 1)).commitment.status, 'resolved')
+  assert.equal(memories().get(demoted.memory.id).commitment, undefined)
+  assert.equal((await writes()).length, 2)
 })

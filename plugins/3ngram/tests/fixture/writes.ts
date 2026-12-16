@@ -27,10 +27,11 @@ export type ReviseInput = Filing & {
   memoryType?: MemoryType
   topic?: string
   content?: string
+  dueAt?: string | null
   edgeIntent?: 'supersedes' | 'updates'
 }
 
-export type ResolveInput = { memoryId: string; status: CommitmentStatus }
+export type ResolveInput = { memoryId: string; status: CommitmentStatus; reason?: string }
 
 function header(m: Memory): object {
   return { id: m.id, memoryType: m.memoryType, topic: m.topic, scope: m.scope, project: m.project }
@@ -54,6 +55,25 @@ export function remember(store: Store, account: Account, input: RememberInput): 
   }
 }
 
+/**
+ * The hosted carry (carryCommitment in packages/db): a commitment successor
+ * takes over the predecessor's commitment row, with its id, status and owner,
+ * and its deadline unless the revise sets one; a successor of another type
+ * closes a live (open or waiting) commitment as resolved, and leaves a
+ * resolved or expired one as history. With no row to carry, a commitment
+ * successor gets a fresh open one.
+ */
+function carryCommitment(old: Memory, next: Memory, input: ReviseInput): void {
+  const row = old.commitment
+  if (!row) return
+  if (next.memoryType !== 'commitment') {
+    if (row.status === 'open' || row.status === 'waiting') row.status = 'resolved'
+    return
+  }
+  next.commitment = { ...row, ...(input.dueAt !== undefined && { dueAt: input.dueAt }) }
+  delete old.commitment
+}
+
 function supersede(store: Store, account: Account, input: ReviseInput, old: Memory): object {
   if (!isLive(old)) throw new InputError('predecessor is not live')
   const next = addMemory(account, {
@@ -63,7 +83,9 @@ function supersede(store: Store, account: Account, input: ReviseInput, old: Memo
     scope: input.scope ?? old.scope,
     project: input.project ?? old.project,
     tags: input.tags ?? old.tags,
+    ...(input.dueAt !== undefined && { dueAt: input.dueAt }),
   })
+  carryCommitment(old, next, input)
   old.supersededBy = { id: next.id, edgeType: input.edgeIntent ?? 'supersedes' }
   old.validTo = next.recordedAt
   logWrite(store, account, 'revise', [next.id, old.id])
@@ -112,10 +134,16 @@ export function revise(store: Store, account: Account, input: ReviseInput): obje
   const old = account.memories.get(input.predecessorId ?? '')
   if (!old) throw new InputError('predecessor not found')
   if (input.kind === 'move') {
-    old.scope = input.scope ?? old.scope
-    old.project = input.project ?? old.project
-    old.tags = input.tags ?? old.tags
-    logWrite(store, account, 'revise', [old.id])
+    const scope = input.scope ?? old.scope
+    const project = input.project ?? old.project
+    const tags = input.tags ?? old.tags
+    // The hosted moveMemory writes nothing when the filing is unchanged.
+    const same =
+      scope === old.scope && project === old.project && tags.join('\n') === old.tags.join('\n')
+    if (!same) {
+      Object.assign(old, { scope, project, tags })
+      logWrite(store, account, 'revise', [old.id])
+    }
     return { memory: header(old), embedded: 'off' }
   }
   return supersede(store, account, input, old)
@@ -128,12 +156,18 @@ export function revise(store: Store, account: Account, input: ReviseInput): obje
 export function resolve(store: Store, account: Account, input: ResolveInput): object {
   const m = account.memories.get(input.memoryId)
   if (m?.memoryType === 'blocker') {
+    // The hosted resolve refuses a reason for a blocker before writing.
+    if (input.reason !== undefined) throw new InputError('a reason is not supported for a blocker')
     if (m.status === 'archived' || m.supersededBy) throw new InputError('blocker is not active')
     m.status = 'archived'
     logWrite(store, account, 'resolve', [m.id])
     return { commitmentId: m.id, status: 'archived' }
   }
   if (!m?.commitment) throw new InputError('not a commitment or blocker of this account')
+  // The hosted applyTransition: the status it already has is a success that writes nothing.
+  if (m.commitment.status === input.status) {
+    return { commitmentId: m.commitment.id, status: input.status }
+  }
   // The hosted state machine: an illegal transition is refused, never applied.
   const allowed: readonly CommitmentStatus[] = COMMITMENT_TRANSITIONS[m.commitment.status]
   if (!allowed.includes(input.status)) {
