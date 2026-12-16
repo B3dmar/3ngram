@@ -16,7 +16,7 @@ import { CHECK_NAME, claude, environment, repository, workspace } from './claude
 import { ACCOUNT_A_ID, ACCOUNT_B_ID, API_KEY_A, expectations } from './seed.ts'
 import { startTestInstance } from './server.ts'
 
-const MODEL = process.argv[2] ?? 'haiku'
+const MODEL = process.argv[2] ?? 'sonnet'
 const instance = await startTestInstance(0)
 const space = workspace({
   'github.com/example/widgets': { accountId: ACCOUNT_A_ID, scope: 'work', project: 'widgets' },

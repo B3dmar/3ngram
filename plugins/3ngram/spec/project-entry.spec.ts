@@ -68,6 +68,34 @@ test('the key is the origin as host/owner/repo, and never carries a credential',
     assert.equal(out.fields.repo_key, key, origin)
     assert.ok(!out.stdout.includes('s3cret') && !out.stdout.includes('user:'), 'no credential')
   }
+  const dropped = setup('https://github.com/example/widgets.git?token=s3cret#x', null)
+  assert.equal(
+    entry(dropped.repo, dropped.home, dropped.xdg).fields.repo_key,
+    'github.com/example/widgets',
+  )
+  assert.equal(entry(dropped.repo, dropped.home, dropped.xdg).stdout.includes('s3cret'), false)
+  // Remotes git cannot use, where part of a password would survive: refused, never shown.
+  for (const origin of [
+    'https://user:pa/s3cret@github.com/o/r.git',
+    'user:s3cret@github.com/o/r',
+  ]) {
+    const s = setup(origin, null)
+    const out = entry(s.repo, s.home, s.xdg)
+    assert.equal(out.fields.error, 'unreadable', origin)
+    assert.equal(out.fields.repo_key, undefined, origin)
+    assert.equal(out.stdout.includes('s3cret'), false, origin)
+  }
+})
+
+test('a path origin keeps its absolute path; a relative one is made absolute', () => {
+  const file = setup('file:///srv/git/widgets.git', null)
+  assert.equal(entry(file.repo, file.home, file.xdg).fields.repo_key, '/srv/git/widgets')
+  const rel = setup('../upstream/widgets.git', null)
+  mkdirSync(join(rel.base, 'upstream', 'widgets.git'), { recursive: true })
+  assert.equal(
+    entry(rel.repo, rel.home, rel.xdg).fields.repo_key,
+    join(rel.base, 'upstream', 'widgets'),
+  )
 })
 
 test("without an origin the key is the main checkout's path, from a linked worktree too", () => {
@@ -133,7 +161,13 @@ test('an entry in another form, or held twice, is unreadable, never a guess', ()
   }
 })
 
-test('outside a repository it says so', () => {
+test('outside a repository, or without git, it says so', () => {
   const base = mkdtempSync(join(tmpdir(), 'project-entry-'))
   assert.equal(entry(base, base).fields.error, 'not_a_repository')
+  const out = spawnSync('/bin/sh', [SCRIPT], {
+    cwd: base,
+    env: { PATH: join(base, 'empty'), HOME: base },
+    encoding: 'utf8',
+  })
+  assert.match(out.stdout, /^error=no_git$/m)
 })

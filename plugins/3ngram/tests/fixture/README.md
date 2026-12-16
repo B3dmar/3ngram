@@ -85,7 +85,8 @@ commitment counts as due within 7 days, so the `today` list includes it.
   both ids), and two servers, one per account (it picks A's). It checks that the key never
   appears and no memory write is made. It needs `claude` and `3ngram-hook`, so it runs locally.
 - `node plugins/3ngram/tests/fixture/check-brief.ts [model]` runs `/3ngram:brief` through
-  `claude -p` (default model `haiku`) with account A's key and a sign-in as account A, in three
+  `claude -p` (default model `sonnet`; a small model can miscopy the instance's zero-heavy ids)
+  with account A's key and a sign-in as account A, in three
   throwaway repositories: `widgets`, mapped to A (today, then the topic `export`: the ids reported
   include every id on the seed's expected list and none on its excluded list, and today says `gh`
   is signed out); `gadgets`, mapped to B (it refuses, naming both accounts); and one with no entry

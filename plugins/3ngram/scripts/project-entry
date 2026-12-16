@@ -11,8 +11,9 @@
 #   scope=<scope>
 #   project=<name>
 #   entry=none            instead, when the file or the entry does not exist
-#   error=<kind>          instead, when it cannot say: not_a_repository, or unreadable when the
-#                         file is not in the form setup writes
+#   error=<kind>          instead, when it cannot say: no_git, not_a_repository, or unreadable
+#                         when the file is not in the form setup writes, or the origin does not
+#                         make a key that is safe to show (it would keep an `@`)
 #
 # The form setup writes, one entry per line (a linked worktree shares its main
 # repository's entry):
@@ -28,14 +29,20 @@ set -eu
 mapping_file="${XDG_CONFIG_HOME:-${HOME:-}/.config}/3ngram/projects.json"
 echo "mapping_file=$mapping_file"
 
+if ! command -v git >/dev/null 2>&1; then
+  echo "error=no_git"
+  exit 0
+fi
 if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   echo "error=not_a_repository"
   exit 0
 fi
+main=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
 
-# host/owner/repo from a remote URL; never echoes userinfo.
+# host/owner/repo from a remote URL, with userinfo, port, query and fragment
+# dropped. A key that still holds an `@` is refused below, never shown.
 normalize() {
-  url=$1
+  url=${1%%[?#]*}
   case $url in
     *://*)
       rest=${url#*://}
@@ -43,9 +50,16 @@ normalize() {
         */*) authority=${rest%%/*} path=${rest#*/} ;;
         *) authority=$rest path="" ;;
       esac
+      # file:///srv/x has no authority: keep the absolute path.
+      [ -n "$authority" ] || path="/$path"
       ;;
-    /* | ./* | ../*)
+    /*)
       authority="" path=$url
+      ;;
+    ./* | ../*)
+      # A relative origin is relative to the repository: make it absolute.
+      authority=""
+      path=$(cd "$main" 2>/dev/null && cd "$url" 2>/dev/null && pwd -P) || path=$url
       ;;
     *:*)
       authority=${url%%:*} path=${url#*:}
@@ -72,8 +86,14 @@ normalize() {
 
 if url=$(git config --get remote.origin.url 2>/dev/null) && [ -n "$url" ]; then
   repo_key=$(normalize "$url")
+  case $repo_key in
+    *@*)
+      echo "error=unreadable"
+      exit 0
+      ;;
+  esac
 else
-  repo_key=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+  repo_key=$main
 fi
 echo "repo_key=$repo_key"
 

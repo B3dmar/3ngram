@@ -33,14 +33,17 @@ a topic: do sections 1, 3 and 4, and skip section 2 entirely.
    `sections: ["commitments", "overdue", "staleCandidates"]`,
    `selector: { "kind": "scope_project", "scope": <scope>, "project": <project> }`.
 2. **Due within 7 days**: each item of `commitments` and `overdue` whose `status` is `open` or
-   `waiting` and whose `dueAt` is at most 7 days from now, overdue ones included, each once. Leave
-   out one with no `dueAt`. A commitment's memory id is its `memoryId`, not its `id`.
-3. **To review**: each item of `staleCandidates`; its memory id is its `id`.
+   `waiting` and whose `dueAt` is at most 7 days after the briefing's `generatedAt`, overdue ones
+   included, each once. Leave out one with no `dueAt`. A commitment's memory id is its
+   `memoryId`, not its `id`.
+3. **To review**: each item of `staleCandidates`; its memory id is its `id`. When a section of the
+   briefing reports `hasMore: true`, end the section that uses it with `(more not shown)`.
 4. **Open handoff notes**: call `search` with `order: "chronological"`, `memoryType: "note"`,
    `scope`, `project`, `limit: 25` and no query; while `hasMore` is true, call it again with
    `cursor: <nextCursor>`, at most four calls in all. Keep a hit whose `topic` starts with
    `Handoff: <project> `, whose `superseded` is false and whose `content` does not start with
-   `Closed`.
+   `Closed`. When `hasMore` is still true after the fourth call, end the section with
+   `(older notes not read)`.
 5. **Open pull requests**: run `gh auth status`. When it succeeds, run
    `gh pr list --state open --limit 20 --json number,title,headRefName,isDraft`. When it fails,
    say `gh is not signed in: open pull requests are not shown.`
@@ -49,8 +52,10 @@ a topic: do sections 1, 3 and 4, and skip section 2 entirely.
 
 ## 3. Topic
 
-1. Call `search` once: `query: <the request>`, `memoryTypes: ["decision", "commitment", "note"]`,
-   `scope`, `project`, `limit: 25`.
+1. Call `search`: `query: <the request>`, `memoryTypes: ["decision", "commitment", "note"]`,
+   `scope`, `project`, `limit: 25`. When `hasMore` is true, call it once more with the same
+   arguments and `cursor: <nextCursor>`; when the second page has `hasMore` true too, end the
+   report with `(more matches not shown)`.
 2. Keep a decision whose `superseded` is false; a commitment whose `superseded` is false and
    whose `commitmentStatus` is `open` or `waiting`; and a note that is an open handoff note as in
    step 2.4. Leave out every other hit, however well it matches.
@@ -63,4 +68,5 @@ exactly as the call returned it, all 36 characters; for a
 commitment also its status, and its due date when the call returned one; for a handoff note its
 branch. A section with nothing says `none`. Report only the items kept above: never add one from
 memory or from the conversation, and say nothing about a hit you left out, not even its id.
-The report ends with its last section: add no summary, note or comment after it.
+The report ends with its last section (and a `(more ...)` line when one applies): add no summary,
+note or comment after it.
