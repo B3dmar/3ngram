@@ -109,10 +109,11 @@ if [ ! -f "$mapping_file" ]; then
   exit 0
 fi
 
-# The one line whose key is exactly repo_key, compared as text, not as a pattern.
+# The one line whose key is exactly repo_key, compared as text, not as a
+# pattern; it prints what follows the key.
 line=$(awk -v key="\"$repo_key\":" '
   { s = $0; sub(/^[ \t]+/, "", s) }
-  index(s, key) == 1 { print; n++ }
+  index(s, key) == 1 { print substr(s, length(key) + 1); n++ }
   END { exit n > 1 }
 ' "$mapping_file") || {
   echo "error=unreadable"
@@ -128,12 +129,18 @@ if [ -z "$line" ]; then
   exit 0
 fi
 
-value() {
-  printf '%s\n' "$line" | sed -n "s/.*\"$1\"[[:space:]]*:[[:space:]]*\"\\([^\"\\\\]*\\)\".*/\\1/p"
+# What follows the key must be exactly one entry, in setup's field order, and
+# at most a comma: anything else on the line (a second entry, another field)
+# is unreadable, never a guess.
+s='[[:space:]]*'
+v='"\([^"\\]*\)"'
+form="^$s{$s\"accountId\"$s:$s$v$s,$s\"scope\"$s:$s$v$s,$s\"project\"$s:$s$v$s}$s,\\{0,1\\}$s\$"
+field() {
+  printf '%s\n' "$line" | sed -n "s/$form/\\$1/p"
 }
-account_id=$(value accountId)
-scope=$(value scope)
-project=$(value project)
+account_id=$(field 1)
+scope=$(field 2)
+project=$(field 3)
 
 if [ -z "$account_id" ] || [ -z "$scope" ] || [ -z "$project" ]; then
   echo "error=unreadable"

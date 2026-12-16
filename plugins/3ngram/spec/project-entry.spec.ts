@@ -153,7 +153,12 @@ test('an entry in another form, or held twice, is unreadable, never a guess', ()
     line('github.com/example/widgets', A),
     line('github.com/example/widgets', B),
   )
-  for (const file of [spread, twice]) {
+  // Two entries on one line: never the second entry's fields.
+  const shared = mapping(
+    `${line('github.com/example/widgets', A)}, ${line('github.com/example/gadgets', A, 'gadgets').trim()}`,
+  )
+  const extra = mapping(line('github.com/example/widgets', A).replace(' }', ', "note": "x" }'))
+  for (const file of [spread, twice, shared, extra]) {
     const s = setup('https://github.com/example/widgets.git', file)
     const out = entry(s.repo, s.home, s.xdg)
     assert.equal(out.fields.error, 'unreadable')
