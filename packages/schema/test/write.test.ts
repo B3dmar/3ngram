@@ -16,6 +16,7 @@ import {
   rememberWithFactsInputSchema,
   reviseInputSchema,
   reviseRequestSchema,
+  reviseToolRequestSchema,
 } from '../src/index.js'
 
 const UUID_A = '01890b6e-0000-7000-8000-000000000001'
@@ -496,11 +497,79 @@ describe('nativeRememberInputSchema', () => {
       const dated = { ...commitment, dueAt: '2026-11-30T17:00:00Z' }
       expect(rememberInputSchema.safeParse(dated).success).toBe(false)
       expect(rememberWithFactsInputSchema.safeParse(dated).success).toBe(false)
+      // A native revise takes dueAt and doneWhen (issue #662), never owner.
       const revision = { ...dated, predecessorId: UUID_A }
-      expect(nativeReviseInputSchema.safeParse(revision).success).toBe(false)
+      expect(nativeReviseInputSchema.safeParse(revision).success).toBe(true)
       expect(
         nativeReviseInputSchema.safeParse({ ...revision, dueAt: undefined, owner: 'x' }).success,
       ).toBe(false)
+    })
+  })
+
+  describe('doneWhen (issue #662)', () => {
+    const commitment = { ...validRemember, memoryType: 'commitment' as const }
+    const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+
+    it('remember accepts each kind on a commitment', () => {
+      for (const doneWhen of [PR, 'https://github.com/B3dmar/3ngram/issues/166', UUID_A]) {
+        expect(nativeRememberInputSchema.parse({ ...commitment, doneWhen }).doneWhen).toBe(doneWhen)
+      }
+    })
+
+    it('remember treats null as none on any type, and rejects a value on a non-commitment', () => {
+      expect(nativeRememberInputSchema.parse({ ...commitment, doneWhen: null }).doneWhen).toBe(
+        undefined,
+      )
+      expect(nativeRememberInputSchema.parse({ ...validRemember, doneWhen: null }).doneWhen).toBe(
+        undefined,
+      )
+      const rejected = nativeRememberInputSchema.safeParse({ ...validRemember, doneWhen: PR })
+      expect(rejected.error?.issues.map((issue) => issue.path)).toEqual([['doneWhen']])
+    })
+
+    it('remember rejects a non-GitHub URL and a GitHub URL of another shape', () => {
+      for (const doneWhen of [
+        'https://gitlab.com/o/r/issues/1',
+        'https://github.com/o/r/commit/a',
+      ]) {
+        const rejected = nativeRememberInputSchema.safeParse({ ...commitment, doneWhen })
+        expect(rejected.error?.issues.map((issue) => issue.path)).toEqual([['doneWhen']])
+      }
+    })
+
+    describe.each([
+      ['nativeReviseRequestSchema', nativeReviseRequestSchema],
+      ['reviseToolRequestSchema', reviseToolRequestSchema],
+    ])('%s', (_name, schema) => {
+      const successor = { ...commitment, predecessorId: UUID_A }
+
+      it('keeps omitted, null and a value apart', () => {
+        expect(schema.parse(successor)).not.toHaveProperty('doneWhen')
+        expect(schema.parse(successor)).not.toHaveProperty('dueAt')
+        expect(schema.parse({ ...successor, doneWhen: null, dueAt: null })).toMatchObject({
+          doneWhen: null,
+          dueAt: null,
+        })
+        expect(
+          schema.parse({ ...successor, doneWhen: PR, dueAt: '2026-12-30T00:00:00Z' }),
+        ).toMatchObject({ doneWhen: PR, dueAt: '2026-12-30T00:00:00Z' })
+      })
+
+      it('rejects a value on a non-commitment successor, and accepts null there', () => {
+        const note = { ...validRemember, predecessorId: UUID_A }
+        for (const key of ['doneWhen', 'dueAt'] as const) {
+          const value = key === 'doneWhen' ? PR : '2026-12-30T00:00:00Z'
+          const rejected = schema.safeParse({ ...note, [key]: value })
+          expect(rejected.error?.issues.map((issue) => issue.path)).toEqual([[key]])
+          expect(schema.safeParse({ ...note, [key]: null }).success).toBe(true)
+        }
+      })
+
+      it('still parses a move', () => {
+        expect(
+          schema.safeParse({ predecessorId: UUID_A, kind: 'move', scope: 'work' }).success,
+        ).toBe(true)
+      })
     })
   })
 

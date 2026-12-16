@@ -135,6 +135,11 @@ export async function revise(
     predecessorId: parsed.predecessorId,
     edgeType: parsed.edgeIntent,
     sessionRunId: parsed.sessionRunId,
+    // Omitted keeps the carried value, null clears it (issue #662).
+    commitment: {
+      dueAt: parsed.dueAt == null ? parsed.dueAt : new Date(parsed.dueAt),
+      doneWhen: parsed.doneWhen,
+    },
   })
   // THEN embed the SUCCESSOR (best-effort, non-throwing, awaitable).
   const embed = kickEmbed(userId, written.id, parsed.content, actorKind, embedOptions)

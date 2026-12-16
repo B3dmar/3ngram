@@ -259,9 +259,14 @@ test('the deterministic per-task totals match the committed fixtures (both cost 
       // Explicitly unattributed native writes: nullable sessionRunId plus its
       // description adds 120 surface tokens to MCP and REST; CLI is unchanged.
       // +6755/+54040/+13172: bounded provenance output schema and include (#431).
-      mcp: [42045, 338176, 83804],
+      // MCP +743/+5944/+1449, REST +743/+743/+743 (issue #662): `doneWhen` on
+      // remember, and `dueAt` plus `doneWhen` on revise, each with its
+      // description and its UUID / date-time / URL patterns. Tool descriptions
+      // unchanged (no embeddings regen); CLI unchanged. MEASURED on staging
+      // 4c25173 plus #672 and this change, not summed.
+      mcp: [42788, 344120, 85253],
       cli: [333, 1236, 1236],
-      rest: [4823, 5840, 5840],
+      rest: [5566, 6583, 6583],
     },
   )
 })
