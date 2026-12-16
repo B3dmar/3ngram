@@ -1,0 +1,52 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Prints the account the 3ngram API key belongs to, and this repository's
+# project name, as 3ngram-hook reports them:
+#
+#   key_source=env|file|none   which key the hook uses: THREENGRAM_API_KEY wins over the file
+#   key_file=<path>            where the key file is looked for
+#   project=<name>             what `3ngram-hook commitments context` reports
+#   account_id=<uuid>          context.account.id from `3ngram-hook commitments list`
+#   error=<kind>               instead of account_id, when the hook could not say
+#
+# It never reads the key file or prints the key: it checks only whether the
+# variable is set and whether the file exists, and leaves the key to the hook.
+
+set -eu
+
+hook=$(command -v 3ngram-hook 2>/dev/null) || hook="${HOME:-}/.local/bin/3ngram-hook"
+config="${XDG_CONFIG_HOME:-${HOME:-}/.config}/3ngram"
+key_file="$config/api-key"
+
+if [ -n "${THREENGRAM_API_KEY:-}" ]; then
+  echo "key_source=env"
+elif [ -f "$key_file" ]; then
+  echo "key_source=file"
+else
+  echo "key_source=none"
+fi
+echo "key_file=$key_file"
+
+if [ ! -x "$hook" ]; then
+  echo "error=no_hook"
+  exit 0
+fi
+
+field() {
+  # $1: the JSON envelope (one line); $2: a sed pattern capturing one value.
+  printf '%s\n' "$1" | sed -n "s/$2/\\1/p" | head -n 1
+}
+
+context=$("$hook" commitments context </dev/null 2>/dev/null || true)
+project=$(field "$context" '.*"project":{"name":"\([^"]*\)".*')
+[ -z "$project" ] || echo "project=$project"
+
+list=$("$hook" commitments list </dev/null 2>/dev/null || true)
+account=$(field "$list" '.*"account":{"id":"\([0-9a-f-]*\)".*')
+if [ -n "$account" ]; then
+  echo "account_id=$account"
+else
+  kind=$(field "$list" '.*"error":{"kind":"\([a-z_]*\)".*')
+  echo "error=${kind:-unreadable}"
+fi

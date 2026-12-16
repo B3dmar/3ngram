@@ -28,6 +28,12 @@ const ACCEPTED: [string, string, string][] = [
   ['mcp__3ngram__search', '3ngram', 'search'],
   ['mcp__3ngram-personal__remember', '3ngram-personal', 'remember'],
   ['mcp__claude_ai_3ngram__briefing', 'claude_ai_3ngram', 'briefing'],
+  // The plugin's own server (.mcp.json), as Claude Code names its tools.
+  [
+    'mcp__plugin_3ngram_3ngram__describe_environment',
+    'plugin_3ngram_3ngram',
+    'describe_environment',
+  ],
   ['mcp__3ngram_staging__get_memories', '3ngram_staging', 'get_memories'],
   ['mcp__3NGRAM__search', '3NGRAM', 'search'],
   ['mcp__3ngram__forget', '3ngram', 'forget'],
