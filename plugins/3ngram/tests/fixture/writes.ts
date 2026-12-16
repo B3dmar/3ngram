@@ -222,7 +222,10 @@ export function resolve(store: Store, account: Account, input: ResolveInput): ob
     // The hosted resolve refuses a reason for a blocker before writing.
     if (input.reason !== undefined) throw new InputError('a reason is not supported for a blocker')
     if (m.status === 'archived' || m.supersededBy) throw new InputError('blocker is not active')
+    // archiveBlockerMemory closes the validity window too, unlike a plain
+    // archive, so the blocker's content no longer counts as live.
     m.status = 'archived'
+    m.validTo = new Date().toISOString()
     logWrite(store, account, 'resolve', [m.id])
     return { commitmentId: m.id, status: 'archived' }
   }

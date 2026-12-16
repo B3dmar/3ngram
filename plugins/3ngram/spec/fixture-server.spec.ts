@@ -540,3 +540,23 @@ test('a null sessionRunId writes with no session, and an all-rejected batch neve
   )
   assert.equal((await writes()).length, 1)
 })
+
+test('a resolved blocker closes its validity, so its content may be written again', async () => {
+  await reset()
+  const blocker = accountByKey(instance.store(), 'a')?.memories.get(fixtureId('a', 18)) as Json
+  await tool('a', 'resolve', { memoryId: fixtureId('a', 18), status: 'resolved' })
+  assert.notEqual(blocker.validTo, null)
+  await tool('a', 'remember', {
+    memoryType: 'blocker',
+    topic: blocker.topic,
+    content: blocker.content,
+  })
+  const archived = accountByKey(instance.store(), 'a')?.memories.get(fixtureId('a', 5)) as Json
+  await tool('a', 'revise', { kind: 'archive', memoryIds: [fixtureId('a', 5)] })
+  assert.equal(
+    archived.validTo,
+    null,
+    'a plain archive leaves validTo open, as on the hosted server',
+  )
+  assert.equal((await writes()).length, 3)
+})
