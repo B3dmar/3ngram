@@ -33,8 +33,8 @@
 // all three; export is read-only, so the append-only grant is irrelevant here.
 // Also includes the user-owned COST/USAGE rows — `user_budgets` and `llm_usage` —
 // both RLS-scoped (tenantPolicy) so they share the same caller-only guarantee. An
-// optional {@link ExportEnricher} (injected by a platform extension) can merge
-// additional user-owned rows into the archive; self-host adds none.
+// optional {@link ExportEnricher} (injected by a platform extension) can add
+// user-owned rows to the archive under `extensions`; self-host adds none.
 //
 // Content discipline (hard rule 6): this layer returns content/topic/subject/
 // value to assemble the OWNER's own export (its JTBD, like getMemoryById) but
@@ -342,10 +342,12 @@ export interface UserDataExport {
 }
 
 /**
- * Injected hook that returns ADDITIONAL user-owned rows to merge into the export
- * (e.g. platform-specific records), keyed by field name; the archive carries them under `extensions`. Runs inside the SAME
- * withTenant snapshot transaction. Self-host injects none, so the base archive is
- * returned unchanged.
+ * Injected hook that returns ADDITIONAL user-owned rows for the export (e.g.
+ * platform-specific records), keyed by name. The archive carries them under
+ * `extensions`, and the route serializes them with `JSON.stringify`, so every
+ * value must be JSON-serializable (a bigint makes the export fail). Runs inside
+ * the SAME withTenant snapshot transaction. Self-host injects none, so the base
+ * archive is returned unchanged.
  */
 export type ExportEnricher = (tx: TenantTx, userId: string) => Promise<Record<string, unknown>>
 
@@ -357,8 +359,8 @@ export type ExportEnricher = (tx: TenantTx, userId: string) => Promise<Record<st
  * row is an INVARIANT (the caller just authenticated as this id) — its absence is
  * thrown by the core wrapper, not handled here.
  *
- * When `enrich` is supplied, its extra fields are merged over the base archive in
- * the same transaction (self-host passes none, so the base is returned unchanged).
+ * When `enrich` is supplied, its result is returned as `extensions` on the archive,
+ * read in the same transaction (self-host passes none, so the base is returned unchanged).
  *
  * @param tx      The withTenant transaction (RLS context already established).
  * @param userId  The authenticated tenant whose `users` row is keyed by id.

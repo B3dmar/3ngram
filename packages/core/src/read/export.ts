@@ -59,7 +59,8 @@ export type {
  * caller's own data.
  *
  * When `enrich` is supplied (a platform extension), its extra user-owned rows are
- * merged into the archive in the same snapshot; self-host passes none.
+ * returned as `extensions` on the archive, read in the same snapshot; self-host
+ * passes none.
  *
  * @param userId  The authenticated tenant (req.userId).
  * @param enrich  Optional platform hook adding extra user-owned rows.
