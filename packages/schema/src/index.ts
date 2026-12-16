@@ -215,6 +215,22 @@ export {
   environmentFacetsSchema,
   MAX_INLINE_FACET_LABELS,
 } from './describe-environment.js'
+export type {
+  DoneWhen,
+  DoneWhenReference,
+  EvidenceDoneState,
+  ResolutionProposalSource,
+} from './done-when.js'
+export {
+  DONE_STATE_BY_REFERENCE_KIND,
+  doneWhenSchema,
+  evidenceDoneStateSchema,
+  GITHUB_DONE_WHEN_PATTERN,
+  MAX_DONE_WHEN_LENGTH,
+  parseDoneWhen,
+  RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE,
+  resolutionProposalSourceSchema,
+} from './done-when.js'
 // --- get_facts range read: time-series reads over bi-temporal facts ---
 export type { FactsQueryArgsV2, FactsQueryInputV2, FactsRangeInput } from './facts-range.js'
 export { factsQueryInputV2Schema, factsRangeSchema } from './facts-range.js'

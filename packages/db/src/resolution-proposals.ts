@@ -11,19 +11,30 @@
 // INSERT, SELECT and UPDATE on resolution_proposals and NO DELETE, so the row
 // survives as its own audit trail.
 //
-// Observability (hard rule 6): ids, probabilities and enum states only — this
-// table has no text columns, and this module logs nothing.
+// Observability (hard rule 6): this module logs nothing. The evidence reference
+// (a copy of the commitment's user-declared `doneWhen`, issue #662) is the
+// table's one text column; it is returned to the tenant's reviewer and never
+// logged.
 import { and, count, eq, inArray, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
 import { ProposalNotFoundError } from './proposals-read.js'
 import { commitments, resolutionProposals } from './schema/memory.js'
 
-/** A resolution proposal as returned to a reviewer. */
+/**
+ * A resolution proposal as returned to a reviewer. Which of the nullable
+ * columns are set depends on `source` (RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE): a
+ * closer row has the session run and probability, an evidence row (issue #662)
+ * the reference, observed state and observed time.
+ */
 export interface ResolutionProposalRow {
   id: string
   memoryId: string
-  sessionRunId: string
-  probability: number
+  source: string
+  sessionRunId: string | null
+  probability: number | null
+  evidenceReference: string | null
+  evidenceState: string | null
+  evidenceObservedAt: Date | null
   status: string
   decidedAt: Date | null
   createdAt: Date
@@ -33,8 +44,12 @@ export interface ResolutionProposalRow {
 export const RESOLUTION_PROPOSAL_COLUMNS = {
   id: resolutionProposals.id,
   memoryId: resolutionProposals.memoryId,
+  source: resolutionProposals.source,
   sessionRunId: resolutionProposals.sessionRunId,
   probability: resolutionProposals.probability,
+  evidenceReference: resolutionProposals.evidenceReference,
+  evidenceState: resolutionProposals.evidenceState,
+  evidenceObservedAt: resolutionProposals.evidenceObservedAt,
   status: resolutionProposals.status,
   decidedAt: resolutionProposals.decidedAt,
   createdAt: resolutionProposals.createdAt,
@@ -91,6 +106,7 @@ export async function insertResolutionProposals(
       staged.map((c) => ({
         userId,
         memoryId: c.memoryId,
+        source: 'closer' as const,
         sessionRunId,
         probability: c.probability,
         status: 'proposed' as const,
