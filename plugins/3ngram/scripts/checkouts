@@ -1,0 +1,61 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Lists every checkout of this repository and its uncommitted changes, and
+# changes nothing (no index refresh either: --no-optional-locks):
+#
+#   current=<path>        the checkout this runs in
+#   checkout=<path>       one per entry of `git worktree list`, each followed by
+#   branch=<name>         its branch, or `branch=(detached)`
+#   change=<line>         one `git status --short` line per changed path
+#   clean                 instead, when it has no change
+#   missing               instead, when its folder is gone
+#   error=<kind>          instead of everything, when it cannot say: no_git, not_a_repository
+
+set -eu
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "error=no_git"
+  exit 0
+fi
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "error=not_a_repository"
+  exit 0
+fi
+echo "current=$(git rev-parse --show-toplevel)"
+
+report() {
+  # $1: a checkout's path
+  if [ ! -d "$1" ]; then
+    echo "missing"
+    return
+  fi
+  changes=$(git --no-optional-locks -C "$1" status --short 2>/dev/null) || {
+    echo "missing"
+    return
+  }
+  if [ -z "$changes" ]; then
+    echo "clean"
+  else
+    printf '%s\n' "$changes" | sed 's/^/change=/'
+  fi
+}
+
+path=""
+git --no-optional-locks worktree list --porcelain | {
+  while IFS= read -r entry; do
+    case $entry in
+      "worktree "*)
+        path=${entry#worktree }
+        echo "checkout=$path"
+        ;;
+      "branch "*) echo "branch=${entry#branch refs/heads/}" ;;
+      detached) echo "branch=(detached)" ;;
+      "")
+        [ -z "$path" ] || report "$path"
+        path=""
+        ;;
+    esac
+  done
+  [ -z "$path" ] || report "$path"
+}

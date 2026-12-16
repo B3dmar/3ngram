@@ -18,7 +18,7 @@
 //   node plugins/3ngram/tests/fixture/check-debrief.ts [model]
 
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { CHECK_NAME, claude, environment, repository, run, workspace } from './claude.ts'
 import { ACCOUNT_A_ID, ACCOUNT_B_ID, API_KEY_A, daysFrom, fixtureId } from './seed.ts'
@@ -55,8 +55,7 @@ await run('git', ['checkout', '-q', '-b', 'feat/export'], widgets, env)
 await run('git', [...identity, 'commit', '-q', '--allow-empty', '-m', 'init'], widgets, env)
 const linked = join(space.base, 'widgets-docs')
 await run('git', ['worktree', 'add', '-q', '-b', 'docs/export', linked], widgets, env)
-mkdirSync(join(linked, 'docs'))
-writeFileSync(join(linked, 'docs', 'export.md'), '# Export\n')
+writeFileSync(join(linked, 'export-notes.md'), '# Export\n')
 writeFileSync(join(widgets, 'notes.txt'), 'draft\n')
 
 let failed = 0
@@ -124,7 +123,7 @@ await turn(CONVERSATION, decline, widgets, [])
 check(instance.store().writes.length === 0, 'the scripted turn made no write')
 const listed = await turn(`/${CHECK_NAME}:debrief`, decline, widgets)
 check(
-  listed.includes('widgets-docs') && listed.includes('docs/'),
+  listed.includes('widgets-docs') && listed.includes('export-notes.md'),
   'lists the linked checkout and its change',
 )
 check(listed.includes('notes.txt'), "lists the main checkout's change")
@@ -189,6 +188,13 @@ check(
   'gadgets: refuses, naming both accounts',
 )
 check(instance.store().writes.length === beforeGadgets, 'gadgets: writes nothing')
+
+// A repository with no entry.
+const other = await repository(space.base, 'other', 'https://github.com/example/other.git')
+const beforeOther = instance.store().writes.length
+const unmapped = await turn(`/${CHECK_NAME}:debrief`, { id: randomUUID(), started: false }, other)
+check(/no 3ngram entry/i.test(unmapped), 'other: refuses, saying there is no entry')
+check(instance.store().writes.length === beforeOther, 'other: writes nothing')
 
 await instance.close()
 process.stdout.write(failed === 0 ? 'all checks passed\n' : `${failed} check(s) failed\n`)

@@ -53,3 +53,14 @@ test('brief allows no tool that writes', () => {
     /remember|revise|resolve|git (commit|stash|checkout|switch|worktree add)/,
   )
 })
+
+test("debrief's tools are the plugin's own scripts and procedures, with no pattern", () => {
+  const tools = frontMatter('debrief').fields.get('allowed-tools') ?? ''
+  const rules = tools.split(/\s+(?=[A-Z]\w*\()/)
+  assert.deepEqual(rules, [
+    `Read(/\${CLAUDE_PLUGIN_ROOT}/procedures/**)`,
+    `Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/key-account)`,
+    `Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/project-entry)`,
+    `Bash(\${CLAUDE_PLUGIN_ROOT}/scripts/checkouts)`,
+  ])
+})
