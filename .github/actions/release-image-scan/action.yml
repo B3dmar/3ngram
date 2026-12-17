@@ -43,6 +43,13 @@ runs:
       with:
         platforms: arm64
     - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      with:
+        # Docker Hub pulls go through mirror.gcr.io first and fall back to
+        # Docker Hub: anonymous Docker Hub pulls failed CI on 2026-12-16. The
+        # Dockerfiles pin digests, so the scanned bytes are the published ones.
+        buildkitd-config-inline: |
+          [registry."docker.io"]
+            mirrors = ["mirror.gcr.io"]
     - name: Build linux/amd64 image for pre-publish scan
       uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
       with:
