@@ -1,22 +1,19 @@
 # 3ngram for Claude Code
 
-A read-only commitment panel inside Claude Code, plus the 3ngram session hooks and the hosted 3ngram MCP server. It lists the current project's open, waiting and overdue commitments from your 3ngram memory, says where each came from, and shows related evidence that one may be done. The panel never changes a memory and never adds a backlog; only `/3ngram:debrief` writes memory, and only what you confirm. Its Session tab shows the memories the agent was observed reading and changing through 3ngram's MCP tools during the session.
+The one thing to install to work with 3ngram in Claude Code. `/3ngram:setup` installs the 3ngram session hooks and a project structure agents can work in, and records which account and project this repository uses; `/3ngram:brief` and `/3ngram:debrief` read and save memory at the start and end of a session; and a commitment panel lists the current project's open, waiting and overdue commitments, says where each came from, and shows related evidence that one may be done. Its Session tab shows the memories the agent was observed reading and changing through 3ngram's MCP tools during the session. The plugin also declares the hosted 3ngram MCP server.
+
+Who writes what: the panel module is read-only and never changes a memory or adds a backlog; `/3ngram:setup` writes files, only after you type `yes`; `/3ngram:debrief` writes memory, only what you confirm; `/3ngram:brief` only reads.
 
 Needs Claude Code 2.1.287 or later in the terminal (2.1.286 or later in the Desktop app's Code tab), where mods are on by default; no feature flag is needed, and the early-access `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` is ignored from 2.1.287. Tested with 2.1.291 and 2.1.292. The plugin API (mods) is early access and can change between releases.
 
 ## Install
 
-The panel reads through the `3ngram-hook` binary, so build it first (see [`cmd/3ngram-hook`](../../cmd/3ngram-hook/README.md)); it uses the same API key and the same project as the session hooks.
-
 ```text
 /plugin install 3ngram --marketplace B3dmar/3ngram
+/3ngram:setup
 ```
 
-Answer `y` to add the marketplace, then pick a scope. For one session from a checkout instead:
-
-```bash
-claude --plugin-dir plugins/3ngram
-```
+Answer `y` to add the marketplace and pick a scope. Setup then shows everything it will download and write, and waits for your `yes`: see [`/3ngram:setup`](#3ngramsetup). The panel and the hooks read through the `3ngram-hook` binary setup installs, with the same API key and the same project.
 
 Run `/commitments` to open the panel. It starts on **Commitments**; select **Session** (`s`) to see observed memory activity, or **Commitments** (`t`) to return. The active tab survives a plugin reload; a new conversation starts on Commitments. Change the options with `/plugin configure 3ngram` or in `/config`:
 
@@ -112,7 +109,7 @@ The handoff note supersedes the branch's current note, or is the first one. It n
 - **Bounded.** The last 200 calls, last 200 write events and at most 500 memories and 16 servers. Past that the memory read longest ago goes first, before any memory the agent changed. Drops are counted per server so consumers can label incomplete history and counts as lower bounds.
 - **For the session only.** It lives in the plugin's session state, never in the store: a plugin reload and a compaction keep it, and `/clear`, `/resume` and `/branch` start it over. Session boundaries cancel queued recordings, drain pending state writes and discard results from tools started in the previous conversation.
 
-## Read-only, by construction
+## The panel is read-only, by construction
 
 - The module runs only `3ngram-hook commitments context|list|show`, through an allowlist checked before every spawn. It never calls the network, an MCP server, the file system or the store, and it reads no environment variable: `claude plugin validate plugins/3ngram` lists every call it makes.
 - It watches the agent's calls to 3ngram's MCP tools (a `tool.call` hook) and their results, only to record what the agent used. It never makes a call of its own and never changes or refuses one: the call runs as the agent made it, its result goes back as the very object it came as, and the recording runs after that, from a timer. A failure while recording loses that one entry, never the call.
@@ -120,6 +117,8 @@ The handoff note supersedes the branch's current note, or is the first one. It n
 - The `/commitments` reply and the status line carry no record content: the model and the status bar see counts and a fixed line, never a topic. Commitment counts show only while the rows do; while their context is checked the status says "3ngram: checking". One observed MCP server adds distinct read/wrote/resolved counts; multiple servers add only a server count. Session topics appear only in the pane, never in a model reply or status line.
 
 ## Development
+
+For one session from a checkout: `claude --plugin-dir plugins/3ngram`.
 
 ```bash
 pnpm --filter @3ngram/claude-code-plugin test    # pure logic, node --test (runs in CI)
