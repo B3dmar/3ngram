@@ -73,13 +73,15 @@ step runs. Then, when `path-line plan` said `add`, run `path-line add`. Report:
 
 ## 3. API key
 
-Run `key-account` again.
+Run `key-account` again, then:
 
 - `key_source=env`: say `2. API key       THREENGRAM_API_KEY is set: the hook uses it, and it
-  wins over any key file.`
-- `key_source=file`: say `2. API key       the key in <key_file> is used as it is.`
+  wins over any key file.` Then **check the key**, below.
+- `key_source=file`: say `2. API key       the key in <key_file> is used as it is.` Then
+  **check the key**.
 - `key_source=none`: run `key-file folder` (when it says `action=failed`, say the folder could
-  not be created and stop), then say exactly, with `<key_file>` from `key-account`:
+  not be created and stop), then say exactly, with `<key_file>` from `key-account`, and stop
+  until the user types `done`:
 
   ```
   2. API key       not found. In your own terminal, not here, run:
@@ -88,11 +90,13 @@ Run `key-account` again.
                    Never paste the key here, and never use echo or Claude Code's ! prefix.
   ```
 
-  Stop until the user types `done`, then run `key-account` again. Still `key_source=none`: give
-  the instruction once more; a second time: stop with `No key was found in <key_file>.`
+  **When the user types `done`**, your reply starts here: run `key-account` again. With a key
+  now, begin the reply with `2. API key       found in <key_file>`, then **check the key**,
+  and only then go on to section 4. Still `key_source=none`: give the instruction once more;
+  the second time, stop with `No key was found in <key_file>.`
 
-Once a key is found, by any of the three ways above, always run `key-file verify` before
-section 4, and report its result on its own line, also after `done`:
+**Check the key**: run `key-file verify`, and put its result on the next line of the reply,
+before anything about the sign-in:
 
 - `result=ok`: `                 3ngram-hook verify: ok (key <the 8 characters the API key line
   shows>…)`.
@@ -113,8 +117,8 @@ Outside a repository, skip this section and section 6.
 
 The project is `key-account`'s `project`; with none, say `3ngram named no project for this
 repository: no entry was written.` and go to section 6. The scope is one of the `scopes` the
-server's `describe_environment` listed, by `name`: list them numbered and ask which, unless
-there is one. Then run `map-project plan <account> <scope> <project>` and show:
+server's `describe_environment` listed, by `name`: list them numbered and ask
+`Which scope should this repository use? Give the number or the name.`, unless there is one. Then run `map-project plan <account> <scope> <project>` and show:
 
 ```
 4. Project       this entry for <mapping_file>:

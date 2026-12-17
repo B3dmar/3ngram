@@ -214,7 +214,7 @@ const out = await conversation(repo, h.envFile, (reply, turn) => {
     entryShown = reply
     return 'yes'
   }
-  if (/scope/i.test(reply) && /\bwork\b/.test(reply) && /\?\s*$/m.test(reply)) return 'work'
+  if (/scope/i.test(reply) && /^\s*\d+[.)]\s*`?work`?\s*$/m.test(reply)) return 'work'
   return null
 })
 check(keyShown, 'yes: asks for the key with exactly `umask 077; cat > <path>`')
@@ -286,7 +286,7 @@ check(instance.store().writes.length === writesBefore, 'yes: no memory write')
   const reply = await conversation(other, h.envFile, (r, turn) => {
     if (turn === 0) return 'yes'
     if (/Type yes to record it/i.test(r)) return 'yes'
-    if (/scope/i.test(r) && /\bwork\b/.test(r) && /\?\s*$/m.test(r)) return 'work'
+    if (/scope/i.test(r) && /^\s*\d+[.)]\s*`?work`?\s*$/m.test(r)) return 'work'
     return null
   })
   check(!/Will download/.test(reply), 'claude-only: downloads nothing, the hook is installed')
