@@ -80,7 +80,18 @@ describe('over-cap refusal over MCP (#454)', () => {
       content: 'c',
       facts: [{ subject: 's', predicate: 'p', value: 'v'.repeat(2137) }],
     })
-    expect(text).toContain('fact value is 2,137 characters, 137 over the 2,000 cap')
+    expect(text).toContain(
+      'fact value is 2,137 characters, 137 over the 2,000 cap; shorten it, or move the detail into content',
+    )
+  })
+
+  it('remember: length is in characters, not UTF-16 units', async () => {
+    const text = await refusal('remember', {
+      memoryType: 'note',
+      topic: 't',
+      content: '😀'.repeat(2001),
+    })
+    expect(text).toContain('content is 2,001 characters, 1 over the 2,000 cap')
   })
 
   it('revise: 2,167-character content', async () => {

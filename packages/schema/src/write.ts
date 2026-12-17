@@ -39,23 +39,33 @@ export const MAX_CONTENT_LENGTH = 2000
  * (hard rule 6). The cap and the generated JSON Schema (`maxLength`) are unchanged.
  */
 const overCapMessage =
-  (field: string) =>
+  (field: string, advice: string) =>
   (issue: { input?: unknown }): string => {
-    const length = typeof issue.input === 'string' ? issue.input.trim().length : undefined
-    if (length === undefined)
-      return `${field} is over the ${MAX_CONTENT_LENGTH.toLocaleString('en-US')} character cap`
-    return `${field} is ${length.toLocaleString('en-US')} characters, ${(length - MAX_CONTENT_LENGTH).toLocaleString('en-US')} over the ${MAX_CONTENT_LENGTH.toLocaleString('en-US')} cap; trim it or split it into separate remember calls`
+    const cap = MAX_CONTENT_LENGTH.toLocaleString('en-US')
+    if (typeof issue.input !== 'string') return `${field} is over the ${cap} character cap`
+    // Zod's .max counts code points, so count the same unit (an emoji is 1, not 2).
+    const length = [...issue.input.trim()].length
+    const over = (length - MAX_CONTENT_LENGTH).toLocaleString('en-US')
+    return `${field} is ${length.toLocaleString('en-US')} characters, ${over} over the ${cap} cap; ${advice}`
   }
+
+const CONTENT_ADVICE = 'trim it or split it into separate remember calls'
+const FACT_VALUE_ADVICE = 'shorten it, or move the detail into content'
 
 /**
  * The over-cap refusal text carried by a ZodError, or undefined when no issue is
- * an over-cap one. Lets REST put the same message in `detail` without
- * re-validating; the text holds lengths only, so it is safe to surface.
+ * an over-cap `content` / fact `value` one. Lets REST put the same message in
+ * `detail` without re-validating; the text holds lengths only, so it is safe to
+ * surface. Other 2,000-capped fields (e.g. a proposal rejection rationale) keep
+ * their bare 400.
  */
 export function overCapDetail(error: { issues: readonly z.core.$ZodIssue[] }): string | undefined {
   const hit = error.issues.find(
     (i) =>
-      i.code === 'too_big' && i.origin === 'string' && Number(i.maximum) === MAX_CONTENT_LENGTH,
+      i.code === 'too_big' &&
+      i.origin === 'string' &&
+      Number(i.maximum) === MAX_CONTENT_LENGTH &&
+      (i.path.at(-1) === 'content' || i.path.at(-1) === 'value'),
   )
   return hit?.message
 }
@@ -102,7 +112,7 @@ export const rememberInputSchema = z
       .string()
       .trim()
       .min(1)
-      .max(MAX_CONTENT_LENGTH, { error: overCapMessage('content') }),
+      .max(MAX_CONTENT_LENGTH, { error: overCapMessage('content', CONTENT_ADVICE) }),
     /** Defaults to 'personal', matching the `memories.scope` column default. */
     scope: scopeSchema.default('personal'),
     project: projectSchema.optional(),
@@ -192,7 +202,7 @@ export const factWriteSchema = z
       .string()
       .trim()
       .min(1)
-      .max(MAX_CONTENT_LENGTH, { error: overCapMessage('fact value') }),
+      .max(MAX_CONTENT_LENGTH, { error: overCapMessage('fact value', FACT_VALUE_ADVICE) }),
     confidence: z.number().min(0).max(1).optional(),
     validFrom: factTimestampSchema.describe(factBoundDescription('start')),
     validTo: factTimestampSchema.describe(factBoundDescription('end')),

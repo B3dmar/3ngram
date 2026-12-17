@@ -69,6 +69,17 @@ describe('rememberInput', () => {
     expect(overCapDetail(r.error)).toBe(r.error.issues[0]?.message)
   })
 
+  it('counts code points like the cap does, and ignores other 2,000-capped fields (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: '😀'.repeat(2001) })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(overCapDetail(r.error)).toContain('2,001 characters, 1 over')
+    const other = z.object({ rationale: z.string().max(MAX_CONTENT_LENGTH) }).safeParse({
+      rationale: 'a'.repeat(2001),
+    })
+    expect(other.success).toBe(false)
+    if (!other.success) expect(overCapDetail(other.error)).toBeUndefined()
+  })
+
   it('has no over-cap detail for an unrelated rejection (#454)', () => {
     const r = rememberInputSchema.safeParse({ ...validRemember, content: '' })
     expect(r.success).toBe(false)

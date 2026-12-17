@@ -71,8 +71,9 @@ export interface RestError {
   reason: string
   /**
    * Optional bounded, human-readable recovery detail — surfaced in the body
-   * alongside the reason_code. Only ever carries bounded enum states or user
-   * labels (e.g. registered scope names), NEVER memory content (hard rule 6).
+   * alongside the reason_code. Only ever carries bounded enum states, user labels
+   * (e.g. registered scope names) or lengths (the over-cap write message),
+   * NEVER memory content (hard rule 6).
    */
   detail?: string
 }
