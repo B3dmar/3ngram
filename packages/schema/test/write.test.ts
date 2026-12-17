@@ -12,6 +12,7 @@ import {
   nativeRememberInputSchema,
   nativeReviseInputSchema,
   nativeReviseRequestSchema,
+  overCapDetail,
   rememberInputSchema,
   rememberWithFactsInputSchema,
   reviseInputSchema,
@@ -56,6 +57,22 @@ describe('rememberInput', () => {
     expect(rememberInputSchema.safeParse(tooLong).success).toBe(false)
     const atLimit = { ...validRemember, content: 'a'.repeat(MAX_CONTENT_LENGTH) }
     expect(rememberInputSchema.safeParse(atLimit).success).toBe(true)
+  })
+
+  it('names the length and overshoot of an over-cap content (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: 'a'.repeat(2167) })
+    expect(r.success).toBe(false)
+    if (r.success) return
+    expect(r.error.issues[0]?.message).toBe(
+      'content is 2,167 characters, 167 over the 2,000 cap; trim it or split it into separate remember calls',
+    )
+    expect(overCapDetail(r.error)).toBe(r.error.issues[0]?.message)
+  })
+
+  it('has no over-cap detail for an unrelated rejection (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: '' })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(overCapDetail(r.error)).toBeUndefined()
   })
 
   it('rejects a legacy-system memory type', () => {

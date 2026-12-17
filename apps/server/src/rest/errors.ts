@@ -59,6 +59,7 @@ import {
   UnscopedRetrievalError,
   UnscopedWriteError,
 } from '@3ngram/core'
+import { overCapDetail } from '@3ngram/schema'
 import { ZodError } from 'zod'
 import { CursorQueryMismatchError } from '../cursor.js'
 import { OutputValidationError } from '../output-validation.js'
@@ -154,7 +155,12 @@ export function mapRestError(route: string, err: unknown): RestError | undefined
     err instanceof CursorQueryMismatchError
   ) {
     log().warn({ route, err: err instanceof Error ? err.name : 'unknown' }, 'rest: input rejected')
-    return { status: 400, reason: 'invalid_input' }
+    // An over-cap write says how far over (#454): the text is built in
+    // packages/schema and holds lengths only, never content (hard rule 6).
+    const detail = err instanceof ZodError ? overCapDetail(err) : undefined
+    return detail === undefined
+      ? { status: 400, reason: 'invalid_input' }
+      : { status: 400, reason: 'invalid_input', detail }
   }
   // Over the per-user budget cap. 402 Payment Required is the
   // honest status for a spend-cap denial. The reason_code is stable and carries
