@@ -379,6 +379,48 @@ describe('facts command', () => {
     expect(out.join('\n')).toContain('seb prefers rg over grep')
   })
 
+  it('maps --from/--to into the range shape (#145)', async () => {
+    const { client, calls } = stubClient({ facts: FACTS_OUT })
+    const { io } = captureIo(client)
+
+    const code = await run(
+      ['facts', '--from', '2026-01-01T00:00:00.000Z', '--to', '2026-07-01T00:00:00.000Z'],
+      io,
+    )
+
+    expect(code).toBe(0)
+    expect(calls).toEqual([
+      {
+        method: 'getFacts',
+        payload: { range: { from: '2026-01-01T00:00:00.000Z', to: '2026-07-01T00:00:00.000Z' } },
+      },
+    ])
+  })
+
+  it('maps a one-sided --to (#145)', async () => {
+    const { client, calls } = stubClient({ facts: FACTS_OUT })
+    const { io } = captureIo(client)
+
+    expect(await run(['facts', '--to', '2026-07-01T00:00:00.000Z'], io)).toBe(0)
+    expect(calls).toEqual([
+      { method: 'getFacts', payload: { range: { to: '2026-07-01T00:00:00.000Z' } } },
+    ])
+  })
+
+  it('refuses --from with --valid-at as a usage error, without a request (#145)', async () => {
+    const { client, calls } = stubClient({ facts: FACTS_OUT })
+    const { io, err } = captureIo(client)
+
+    const code = await run(
+      ['facts', '--from', '2026-01-01T00:00:00.000Z', '--valid-at', '2026-01-01T00:00:00.000Z'],
+      io,
+    )
+
+    expect(code).not.toBe(0)
+    expect(calls).toEqual([])
+    expect(err.join('\n')).toContain('cannot be combined')
+  })
+
   it('with no filters calls getFacts with an empty filter object', async () => {
     const { client, calls } = stubClient({ facts: { facts: [], count: 0 } })
     const { io, out } = captureIo(client)

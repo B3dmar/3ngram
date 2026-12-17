@@ -519,9 +519,9 @@ await client.search('oauth refresh token', {
 
 ### getFacts
 
-Read currently-valid facts, with optional bi-temporal filters.
+Read currently-valid facts, with optional bi-temporal filters, or a valid-time window with range: &#123; from, to }.
 
-**Signature:** `getFacts(filters?: FactsQueryArgs): Promise<FactsToolOutput>`  
+**Signature:** `getFacts(filters?: FactsQueryArgsV2): Promise<FactsToolOutput>`  
 **REST route:** `GET /api/v1/facts`
 
 ### Example

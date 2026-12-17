@@ -50,9 +50,10 @@ export const SDK_METHODS: readonly SdkMethodReference[] = [
   },
   {
     name: 'getFacts',
-    signature: 'getFacts(filters?: FactsQueryArgs): Promise<FactsToolOutput>',
+    signature: 'getFacts(filters?: FactsQueryArgsV2): Promise<FactsToolOutput>',
     route: 'GET /api/v1/facts',
-    summary: 'Read currently-valid facts, with optional bi-temporal filters.',
+    summary:
+      'Read currently-valid facts, with optional bi-temporal filters, or a valid-time window with range: { from, to }.',
     requestSchema: 'facts',
     responseSchema: 'facts',
     example: [

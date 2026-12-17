@@ -119,6 +119,51 @@ describe('ThreengramClient request shape', () => {
     expect(call.body).toBeUndefined()
   })
 
+  it('getFacts sends the range window as flat from/to (#145)', async () => {
+    const { fetch, calls } = stubFetch(200, { facts: [], count: 0 })
+    const client = new ThreengramClient(CONFIG, fetch)
+
+    await client.getFacts({
+      subject: 'seb',
+      range: { from: '2026-01-01T00:00:00.000Z', to: '2026-07-01T00:00:00.000Z' },
+    })
+    const both = new URL(only(calls).url)
+    expect(both.searchParams.get('from')).toBe('2026-01-01T00:00:00.000Z')
+    expect(both.searchParams.get('to')).toBe('2026-07-01T00:00:00.000Z')
+    expect(both.searchParams.has('validAt')).toBe(false)
+  })
+
+  it('getFacts sends a one-sided range (#145)', async () => {
+    const { fetch, calls } = stubFetch(200, { facts: [], count: 0 })
+    const client = new ThreengramClient(CONFIG, fetch)
+
+    await client.getFacts({ range: { from: '2026-01-01T00:00:00.000Z' } })
+    const url = new URL(only(calls).url)
+    expect(url.searchParams.get('from')).toBe('2026-01-01T00:00:00.000Z')
+    expect(url.searchParams.has('to')).toBe(false)
+  })
+
+  it('getFacts rejects a malformed range before any request (#145)', async () => {
+    const { fetch, calls } = stubFetch(200, { facts: [], count: 0 })
+    const client = new ThreengramClient(CONFIG, fetch)
+
+    // An empty range, an inverted one and range+asOf would otherwise reach the
+    // wire as live-only (empty) or as a 400; each must fail here, loudly.
+    await expect(client.getFacts({ range: {} })).rejects.toThrow()
+    await expect(
+      client.getFacts({
+        range: { from: '2026-07-01T00:00:00.000Z', to: '2026-01-01T00:00:00.000Z' },
+      }),
+    ).rejects.toThrow()
+    await expect(
+      client.getFacts({
+        range: { from: '2026-01-01T00:00:00.000Z' },
+        asOf: { validAt: '2026-01-01T00:00:00.000Z' },
+      }),
+    ).rejects.toThrow()
+    expect(calls).toHaveLength(0)
+  })
+
   it('getFacts with no filters GETs the bare /api/v1/facts path', async () => {
     const { fetch, calls } = stubFetch(200, { facts: [], count: 0 })
     const client = new ThreengramClient(CONFIG, fetch)

@@ -385,9 +385,9 @@ Search memories with optional filters before result fusion.
 
 ### facts
 
-Read currently-valid facts, optionally with bi-temporal filters.
+Read currently-valid facts, optionally with bi-temporal filters or a valid-time window (--from/--to).
 
-**Usage:** `3ngram facts     [--subject --predicate --valid-at --as-known-at --limit]`  
+**Usage:** `3ngram facts     [--subject --predicate --valid-at --as-known-at --from --to --limit]`  
 **SDK call:** `client.getFacts(filters)`
 
 ### Options
@@ -398,12 +398,18 @@ Read currently-valid facts, optionally with bi-temporal filters.
 | `--predicate &lt;predicate>` | no | no | Restrict facts to one predicate. |
 | `--valid-at &lt;iso-date>` | no | no | World-time coordinate for bi-temporal lookup. |
 | `--as-known-at &lt;iso-date>` | no | no | Knowledge-time coordinate for bi-temporal lookup. |
+| `--from &lt;iso-date>` | no | no | Valid-time window start (inclusive). Shows superseded generations inside the window; not with --valid-at/--as-known-at. |
+| `--to &lt;iso-date>` | no | no | Valid-time window end (exclusive). Not with --valid-at/--as-known-at. |
 | `--limit &lt;n>` | no | no | Maximum fact count. |
 
 ### Examples
 
 ```bash
 3ngram facts --subject 3ngram --predicate status
+```
+
+```bash
+3ngram facts --subject "search backend" --from 2026-01-01T00:00:00.000Z --to 2026-07-01T00:00:00.000Z
 ```
 
 ```bash

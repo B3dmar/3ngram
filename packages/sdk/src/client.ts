@@ -15,7 +15,7 @@
 // body); a fetch rejection becomes a ThreengramNetworkError.
 import type {
   CommitmentStatus,
-  FactsQueryArgs,
+  FactsQueryArgsV2,
   FactsToolOutput,
   RememberToolArgsV2,
   RememberToolOutputV2,
@@ -29,7 +29,7 @@ import type {
   SearchQueryArgs,
   SearchRestResponseV2,
 } from '@3ngram/schema'
-import { restErrorResponseSchema } from '@3ngram/schema'
+import { factsQueryInputV2Schema, restErrorResponseSchema } from '@3ngram/schema'
 import { ThreengramApiError, ThreengramNetworkError } from './errors.js'
 
 /** Explicit client configuration. No env/flag fallback — the caller supplies both. */
@@ -94,10 +94,21 @@ export class ThreengramClient {
     return this.#send<SearchRestResponseV2>('POST', '/api/v1/search', body)
   }
 
-  /** GET /api/v1/facts — currently-valid facts; filters ride as the querystring. */
-  getFacts(filters?: FactsQueryArgs): Promise<FactsToolOutput> {
-    const path = `/api/v1/facts${factsQuery(filters)}`
-    return this.#send<FactsToolOutput>('GET', path)
+  /**
+   * GET /api/v1/facts — currently-valid facts; filters ride as the querystring.
+   * `range: { from, to }` reads a valid-time window instead (superseded
+   * generations inside it included); it is exclusive with `asOf`. A malformed
+   * `range` (empty, inverted, sub-millisecond, or with `asOf`) rejects here,
+   * before any request, because a dropped bound would answer live-only with a 200.
+   */
+  getFacts(filters?: FactsQueryArgsV2): Promise<FactsToolOutput> {
+    try {
+      // The same boundary the server parses with (hard rule 2); output discarded.
+      if (filters?.range !== undefined) factsQueryInputV2Schema.parse(filters)
+      return this.#send<FactsToolOutput>('GET', `/api/v1/facts${factsQuery(filters)}`)
+    } catch (err) {
+      return Promise.reject(err)
+    }
   }
 
   /**
@@ -173,8 +184,8 @@ async function errorOf(response: Response): Promise<RestErrorResponse> {
   }
 }
 
-/** Build the `/api/v1/facts` querystring — subject/predicate/limit + FLAT asOf coords. */
-function factsQuery(filters: FactsQueryArgs | undefined): string {
+/** Build the `/api/v1/facts` querystring — subject/predicate/limit + FLAT asOf and range coords. */
+function factsQuery(filters: FactsQueryArgsV2 | undefined): string {
   if (filters === undefined) return ''
   const params = new URLSearchParams()
   if (filters.subject !== undefined) params.set('subject', filters.subject)
@@ -182,6 +193,8 @@ function factsQuery(filters: FactsQueryArgs | undefined): string {
   if (filters.limit !== undefined) params.set('limit', String(filters.limit))
   if (filters.asOf?.validAt !== undefined) params.set('validAt', filters.asOf.validAt)
   if (filters.asOf?.asKnownAt !== undefined) params.set('asKnownAt', filters.asOf.asKnownAt)
+  if (filters.range?.from !== undefined) params.set('from', filters.range.from)
+  if (filters.range?.to !== undefined) params.set('to', filters.range.to)
   const query = params.toString()
   return query === '' ? '' : `?${query}`
 }
