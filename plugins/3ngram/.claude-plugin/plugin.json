@@ -1,8 +1,8 @@
 {
   "name": "3ngram",
   "displayName": "3ngram",
-  "version": "0.3.0",
-  "description": "3ngram for Claude Code: a read-only commitment panel over your 3ngram memory.",
+  "version": "0.4.0",
+  "description": "3ngram for Claude Code: /3ngram:setup installs the session hooks and a project structure, /3ngram:brief and /3ngram:debrief read and save memory at the start and end of a session, and a read-only panel lists your open commitments.",
   "author": { "name": "B3dmar", "url": "https://github.com/B3dmar" },
   "homepage": "https://github.com/B3dmar/3ngram/tree/main/plugins/3ngram",
   "repository": "https://github.com/B3dmar/3ngram",

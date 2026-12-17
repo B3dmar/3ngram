@@ -1,24 +1,23 @@
 # 3ngram for Claude Code
 
-A read-only commitment panel inside Claude Code, plus the 3ngram session hooks and the hosted 3ngram MCP server. It lists the current project's open, waiting and overdue commitments from your 3ngram memory, says where each came from, and shows related evidence that one may be done. The panel never changes a memory and never adds a backlog; only `/3ngram:debrief` writes memory, and only what you confirm. Its Session tab shows the memories the agent was observed reading and changing through 3ngram's MCP tools during the session.
+The one thing to install to work with 3ngram in Claude Code. `/3ngram:setup` installs the 3ngram session hooks and a project structure agents can work in, and records which account and project this repository uses; `/3ngram:brief` and `/3ngram:debrief` read and save memory at the start and end of a session; and a commitment panel lists the current project's open, waiting and overdue commitments, says where each came from, and shows related evidence that one may be done. Its Session tab shows the memories the agent was observed reading and changing through 3ngram's MCP tools during the session. The plugin also declares the hosted 3ngram MCP server.
+
+Who writes what: the panel module is read-only and never changes a memory or adds a backlog; `/3ngram:setup` writes files, only after you type `yes`; `/3ngram:debrief` writes memory, only what you confirm; `/3ngram:brief` only reads.
 
 Needs Claude Code 2.1.287 or later in the terminal (2.1.286 or later in the Desktop app's Code tab), where mods are on by default; no feature flag is needed, and the early-access `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` is ignored from 2.1.287. Tested with 2.1.291 and 2.1.292. The plugin API (mods) is early access and can change between releases.
 
 ## Install
 
-The panel reads through the `3ngram-hook` binary, so build it first (see [`cmd/3ngram-hook`](../../cmd/3ngram-hook/README.md)); it uses the same API key and the same project as the session hooks.
-
 ```text
 /plugin install 3ngram --marketplace B3dmar/3ngram
+/3ngram:setup
 ```
 
-Answer `y` to add the marketplace, then pick a scope. For one session from a checkout instead:
+Answer `y` to add the marketplace and pick a scope. Setup then shows everything it will download and write, and waits for your `yes`: see [`/3ngram:setup`](#3ngramsetup).
 
-```bash
-claude --plugin-dir plugins/3ngram
-```
+## The commitment panel
 
-Run `/commitments` to open the panel. It starts on **Commitments**; select **Session** (`s`) to see observed memory activity, or **Commitments** (`t`) to return. The active tab survives a plugin reload; a new conversation starts on Commitments. Change the options with `/plugin configure 3ngram` or in `/config`:
+The panel and the hooks read through the `3ngram-hook` binary that setup installs, or finds already on PATH, with the same API key and the same project. Run `/commitments` to open the panel. It starts on **Commitments**; select **Session** (`s`) to see observed memory activity, or **Commitments** (`t`) to return. The active tab survives a plugin reload; a new conversation starts on Commitments. Change the options with `/plugin configure 3ngram` or in `/config`:
 
 | Option | Default | What it does |
 |---|---|---|
@@ -44,9 +43,9 @@ The plugin declares one MCP server, `3ngram`, at `https://mcp.3ngram.ai/mcp`, th
 
 `/3ngram:setup` sets up 3ngram for one repository, and for the machine the first time. You run it; Claude never starts it on its own. Before it downloads or writes anything, it shows every download and every file it will create or change, and waits for you to type `yes`:
 
-1. **The hook.** It downloads the `3ngram-hook` release pinned in `hook-release.json`, only the archive for this platform, checks it against the digest committed there, and installs it as `~/.local/bin/3ngram-hook`. A digest mismatch, an unsupported platform (Windows, or no archive) or no network stops setup with one line saying which, before anything is installed. A `3ngram-hook` found elsewhere on PATH is used where it is.
-2. **PATH.** When `~/.local/bin` is not on PATH, it adds one line to your shell profile: zsh `~/.zshrc`; bash `~/.bashrc` on Linux and, on macOS, `~/.bash_profile` when it exists, else `~/.profile`; fish `config.fish`, with `fish_add_path --path`. Any other shell gets the line printed and nothing written. A line already there is not added again.
-3. **The API key never enters the conversation.** When none is found, setup asks you to write it in your own terminal with `umask 077; cat > ~/.config/3ngram/api-key` (under `$XDG_CONFIG_HOME` when that is set), a paste and Ctrl-D, never `echo` or Claude Code's `!` prefix. It then checks it with `3ngram-hook verify`, which shows at most the key's first 8 characters. A key already in that file or in `THREENGRAM_API_KEY` is used as it is, and setup says which one wins.
+1. **The hook.** It downloads the `3ngram-hook` release pinned in `hook-release.json`, only the archive for this platform, checks it against the digest committed there, and installs it as `~/.local/bin/3ngram-hook`. A digest mismatch, an unsupported platform (Windows, or no archive) or no network stops setup with one line saying which, before anything is installed. With none in `~/.local/bin`, a `3ngram-hook` found elsewhere on PATH is used where it is. When another copy comes before `~/.local/bin` on PATH, that copy is the one that runs: setup says so, and leaves it and the PATH order as they are.
+2. **PATH.** When the hook is in `~/.local/bin` and that folder is not on PATH, it adds one line to your shell profile: zsh `~/.zshrc`; bash `~/.bashrc` on Linux and, on macOS, `~/.bash_profile` when it exists, else `~/.profile`; fish `config.fish`, with `fish_add_path --path`. Any other shell gets the line printed and nothing written. A line already there is not added again.
+3. **The API key never enters the conversation.** When none is found, setup asks you to write it in your own terminal with `umask 077; cat > ~/.config/3ngram/api-key` (under `$XDG_CONFIG_HOME` when that is set), a paste and Ctrl-D, never `echo` or Claude Code's `!` prefix. It then checks it with `3ngram-hook verify`, which shows at most the key's first 8 characters, and says whether 3ngram rejected the key or could not be reached. A key already in that file or in `THREENGRAM_API_KEY` is used as it is, and setup says which one wins.
 4. **The sign-in.** It uses the 3ngram server signed in as the key's account, by the account rule above, and asks you to sign in with `/mcp` when none is.
 5. **This repository's entry** in the [mapping file](#the-mapping-file): the project 3ngram names for the repository and a scope you pick. Setup shows the whole entry, account id included, and writes it only on a second `yes`.
 6. **Project files**, only the missing ones: `AGENTS.md` from a template whose placeholders you fill in, `CLAUDE.md` holding `@AGENTS.md`, `docs/README.md` and `docs/decisions/README.md`. Setup never changes a file that exists, and shows what it would have added. A repository with a `CLAUDE.md` and no `AGENTS.md` gets no `AGENTS.md`, and the template is shown instead.
@@ -112,7 +111,7 @@ The handoff note supersedes the branch's current note, or is the first one. It n
 - **Bounded.** The last 200 calls, last 200 write events and at most 500 memories and 16 servers. Past that the memory read longest ago goes first, before any memory the agent changed. Drops are counted per server so consumers can label incomplete history and counts as lower bounds.
 - **For the session only.** It lives in the plugin's session state, never in the store: a plugin reload and a compaction keep it, and `/clear`, `/resume` and `/branch` start it over. Session boundaries cancel queued recordings, drain pending state writes and discard results from tools started in the previous conversation.
 
-## Read-only, by construction
+## The panel is read-only, by construction
 
 - The module runs only `3ngram-hook commitments context|list|show`, through an allowlist checked before every spawn. It never calls the network, an MCP server, the file system or the store, and it reads no environment variable: `claude plugin validate plugins/3ngram` lists every call it makes.
 - It watches the agent's calls to 3ngram's MCP tools (a `tool.call` hook) and their results, only to record what the agent used. It never makes a call of its own and never changes or refuses one: the call runs as the agent made it, its result goes back as the very object it came as, and the recording runs after that, from a timer. A failure while recording loses that one entry, never the call.
@@ -120,6 +119,8 @@ The handoff note supersedes the branch's current note, or is the first one. It n
 - The `/commitments` reply and the status line carry no record content: the model and the status bar see counts and a fixed line, never a topic. Commitment counts show only while the rows do; while their context is checked the status says "3ngram: checking". One observed MCP server adds distinct read/wrote/resolved counts; multiple servers add only a server count. Session topics appear only in the pane, never in a model reply or status line.
 
 ## Development
+
+For one session from a checkout: `claude --plugin-dir plugins/3ngram`.
 
 ```bash
 pnpm --filter @3ngram/claude-code-plugin test    # pure logic, node --test (runs in CI)

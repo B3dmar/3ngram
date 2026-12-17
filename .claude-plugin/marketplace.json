@@ -5,7 +5,7 @@
     {
       "name": "3ngram",
       "source": "./plugins/3ngram",
-      "description": "A read-only commitment panel over your 3ngram memory."
+      "description": "3ngram memory in Claude Code: setup, brief and debrief, the session hooks, and a read-only commitment panel."
     }
   ]
 }
