@@ -80,6 +80,11 @@ describe('rememberInput', () => {
     if (!other.success) expect(overCapDetail(other.error)).toBeUndefined()
   })
 
+  it('accepts exactly the cap in code points, pinning the counting unit (#454)', () => {
+    const atLimit = { ...validRemember, content: '😀'.repeat(MAX_CONTENT_LENGTH) }
+    expect(rememberInputSchema.safeParse(atLimit).success).toBe(true)
+  })
+
   it('has no over-cap detail for an unrelated rejection (#454)', () => {
     const r = rememberInputSchema.safeParse({ ...validRemember, content: '' })
     expect(r.success).toBe(false)
