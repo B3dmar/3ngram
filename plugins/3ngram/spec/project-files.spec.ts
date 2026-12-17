@@ -4,7 +4,6 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawnSync } from 'node:child_process'
 import {
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -70,14 +69,15 @@ function repository(): string {
 /** Every path under the folder, with its bytes or link target, .git left out. */
 function snapshot(root: string, folder = root): Map<string, string> {
   const seen = new Map<string, string>()
-  for (const name of readdirSync(folder)) {
-    if (folder === root && name === '.git') continue
-    const path = join(folder, name)
-    const stat = lstatSync(path)
-    if (stat.isDirectory()) {
+  // The entry types come from the listing (no link is followed), so no path is
+  // stat'ed and then read: there is no check-then-use window.
+  for (const entry of readdirSync(folder, { withFileTypes: true })) {
+    if (folder === root && entry.name === '.git') continue
+    const path = join(folder, entry.name)
+    if (entry.isDirectory()) {
       seen.set(path, 'folder')
       for (const [p, v] of snapshot(root, path)) seen.set(p, v)
-    } else if (stat.isSymbolicLink()) seen.set(path, 'link')
+    } else if (entry.isSymbolicLink()) seen.set(path, 'link')
     else seen.set(path, readFileSync(path, 'utf8'))
   }
   return seen
