@@ -129,7 +129,7 @@ jobs:
     # disposable service DB so no maintainer DB secrets are required.
     services:
       postgres:
-        image: pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
+        image: mirror.gcr.io/pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -694,7 +694,7 @@ jobs:
     services:
       postgres:
         # pgvector/pgvector:pg19 (PostgreSQL 19.0, pgvector 0.8.7)
-        image: pgvector/pgvector:pg19@sha256:89879f41d564f67b0c1462a491d16fcbc6de39ac10db17e7a4bba2138a5e0ba5
+        image: mirror.gcr.io/pgvector/pgvector:pg19@sha256:89879f41d564f67b0c1462a491d16fcbc6de39ac10db17e7a4bba2138a5e0ba5
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
