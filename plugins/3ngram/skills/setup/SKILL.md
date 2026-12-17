@@ -38,7 +38,7 @@ Will install   <install_path>
 Will add       <line>  to <profile>   (not on PATH today)
 Will create    <folder of key_file>/   (for the API key file, which you write yourself)
 Will create    <each create= file of project-files, comma-separated>
-Will update    <mapping_file>   (+ this repository; you see the whole entry before it is written)
+Will write     <mapping_file>   (+ this repository; you see the whole entry before it is written)
 
 Type yes to continue.
 ```
@@ -52,8 +52,8 @@ Type yes to continue.
   `Add yourself  <line>  to your shell's profile (setup writes none for <shell>)`. `none`: no line.
 - **The key's folder**: the `Will create` folder line only when `key-account` says
   `key_source=none` and that folder does not exist.
-- **This repository**: `Will update` when `mapping_file` exists, else `Will create` with the same
-  text. When `project-entry` says `error=unreadable`, instead `Leaves as is  <mapping_file>
+- **This repository**: the `Will write` line, whether or not the file exists yet. When
+  `project-entry` says `error=unreadable`, instead `Leaves as is  <mapping_file>
   (not in the form setup writes; you get the entry to add by hand)`. When `project-entry` says `error=not_a_repository`, leave out the project files and the
   mapping file and add `Not in a repository: no project files and no mapping entry.`
 - **Files left as they are**: one `Leaves as is  <files>` line for `exists=`, `suggest=` and
@@ -91,10 +91,13 @@ Run `key-account` again.
   Stop until the user types `done`, then run `key-account` again. Still `key_source=none`: give
   the instruction once more; a second time: stop with `No key was found in <key_file>.`
 
-Then run `key-file verify`. `result=ok`: report `3ngram-hook verify: ok (key <the 8 characters
-the API key line shows>…)`. `result=no_key` or `result=failed`: quote its `briefing:` line, say
-`The key was not accepted. Check it in 3ngram, write it again as above, and run /3ngram:setup
-again.`, and stop.
+Once a key is found, by any of the three ways above, always run `key-file verify` before
+section 4, and report its result on its own line, also after `done`:
+
+- `result=ok`: `                 3ngram-hook verify: ok (key <the 8 characters the API key line
+  shows>…)`.
+- `result=no_key` or `result=failed`: quote its `briefing:` line, say `The key was not accepted.
+  Check it in 3ngram, write it again as above, and run /3ngram:setup again.`, and stop.
 
 ## 4. Sign-in
 
