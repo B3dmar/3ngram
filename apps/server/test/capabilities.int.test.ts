@@ -31,7 +31,7 @@ const mockExtension: Extension = {
 let server: Server | undefined
 
 async function listen(app: Express): Promise<string> {
-  const started = app.listen(0)
+  const started = app.listen(0, '127.0.0.1')
   server = started
   await new Promise<void>((resolve) => started.once('listening', resolve))
   const address = started.address()

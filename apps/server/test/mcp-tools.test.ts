@@ -13,8 +13,8 @@ import { runWithContext } from '@3ngram/config'
 import { MEMORY_READ_SCOPE } from '@3ngram/core/auth'
 import { fakeEmbedding } from '@3ngram/llm'
 import {
-  briefingToolOutputV2Schema,
-  briefingToolOutputV3Schema,
+  briefingToolOutputV5Schema,
+  briefingToolOutputV6Schema,
   configureScopeOutputV3Schema,
   describeEnvironmentOutputV5Schema,
   factsToolOutputSchema,
@@ -1893,6 +1893,7 @@ describe('briefing tool (D2 orientation)', () => {
     selector: { kind: 'all' },
     mode: 'brief',
     generatedAt: '2026-06-06T00:00:00.000Z',
+    pendingProposals: { edge: 0, fact: 0, resolution: 0, retention: 0 },
     commitments: briefSection(),
     overdue: briefSection(),
     blockers: briefSection(),
@@ -1900,6 +1901,40 @@ describe('briefing tool (D2 orientation)', () => {
     recentDecisions: briefSection(),
     preferences: briefSection(),
     ...overrides,
+  })
+
+  it('returns pendingProposals and an overdue item pendingResolution as V6 (issue #662)', async () => {
+    const memoryId = crypto.randomUUID()
+    const overdueItem = {
+      id: crypto.randomUUID(),
+      memoryId,
+      topic: 'ship the evidence check',
+      status: 'open',
+      dueAt: '2026-06-01T00:00:00.000Z',
+      overdue: true,
+      owner: null,
+      doneWhen: 'https://github.com/B3dmar/3ngram/pull/660',
+      scope: 'work',
+      project: null,
+      pendingResolution: {
+        reference: 'https://github.com/B3dmar/3ngram/pull/660',
+        observedState: 'merged',
+        observedAt: '2026-06-05T18:22:15.000Z',
+      },
+    }
+    briefing.mockResolvedValue(
+      fakeBriefing({
+        pendingProposals: { edge: 2, fact: 0, resolution: 1, retention: 0 },
+        overdue: { count: 1, items: [overdueItem], hasMore: false },
+      }),
+    )
+    const result = await call('briefing', { selector: { kind: 'all' } }, ctx())
+    expect(result.isError).toBeFalsy()
+    const parsed = briefingToolOutputV6Schema.parse(result.structuredContent)
+    expect(parsed.pendingProposals).toEqual({ edge: 2, fact: 0, resolution: 1, retention: 0 })
+    expect(parsed.overdue?.items[0]).toEqual(overdueItem)
+    // The shipped V5 stays byte-identical, so it rejects the new keys.
+    expect(briefingToolOutputV5Schema.safeParse(result.structuredContent).success).toBe(false)
   })
 
   it('requires a selector: a missing selector is a schema rejection, never core', async () => {
@@ -1916,7 +1951,7 @@ describe('briefing tool (D2 orientation)', () => {
       ctx(),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = briefingToolOutputV2Schema.parse(result.structuredContent)
+    const parsed = briefingToolOutputV6Schema.parse(result.structuredContent)
     expect(parsed.mode).toBe('brief')
     // The tool forwards the selector to core (no-firehose discipline).
     expect(briefing.mock.calls[0]?.[1]).toMatchObject({
@@ -1945,6 +1980,7 @@ describe('briefing tool (D2 orientation)', () => {
       selector: { kind: 'all' },
       mode: 'full',
       generatedAt: '2026-06-06T00:00:00.000Z',
+      pendingProposals: { edge: 0, fact: 0, resolution: 0, retention: 0 },
       overdue: { count: 9, items: [], hasMore: true },
     })
     const result = await call(
@@ -1953,7 +1989,7 @@ describe('briefing tool (D2 orientation)', () => {
       ctx(),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = briefingToolOutputV2Schema.parse(result.structuredContent)
+    const parsed = briefingToolOutputV6Schema.parse(result.structuredContent)
     expect(parsed.overdue?.hasMore).toBe(true)
     expect(parsed.commitments).toBeUndefined()
   })
@@ -2018,7 +2054,7 @@ describe('briefing tool (D2 orientation)', () => {
     // The schema default rides into core: past the boundary includeUnscoped is
     // ALWAYS explicit, and the echoed selector round-trips the V3 output parse.
     expect(briefing.mock.calls[0]?.[1]).toMatchObject({ selector })
-    const parsed = briefingToolOutputV3Schema.parse(result.structuredContent)
+    const parsed = briefingToolOutputV6Schema.parse(result.structuredContent)
     expect(parsed.selector).toEqual(selector)
   })
 
@@ -2223,6 +2259,7 @@ describe('per-tool OAuth scope enforcement (fail-closed)', () => {
       selector: { kind: 'all' },
       mode: 'brief',
       generatedAt: '2026-06-06T00:00:00.000Z',
+      pendingProposals: { edge: 0, fact: 0, resolution: 0, retention: 0 },
       commitments: { count: 0, items: [], hasMore: false },
       overdue: { count: 0, items: [], hasMore: false },
       blockers: { count: 0, items: [], hasMore: false },
@@ -3414,6 +3451,7 @@ describe('retrieval-scope policy wiring', () => {
       selector: { kind: 'scope', scope: 'work' },
       mode: 'brief',
       generatedAt: '2026-08-04T00:00:00.000Z',
+      pendingProposals: { edge: 0, fact: 0, resolution: 0, retention: 0 },
       appliedScope: 'work',
       commitments: emptySection,
       overdue: emptySection,

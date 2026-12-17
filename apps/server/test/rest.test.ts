@@ -37,6 +37,7 @@ const getFacts = vi.fn()
 const revise = vi.fn()
 const reviseDisposition = vi.fn()
 const resolveByMemoryId = vi.fn()
+const stageEvidenceProposal = vi.fn()
 const archiveMemory = vi.fn()
 const briefing = vi.fn()
 // --- dashboard reads/admin ---
@@ -257,6 +258,7 @@ vi.mock('@3ngram/core', async () => ({
   revise,
   reviseDisposition,
   resolveByMemoryId,
+  stageEvidenceProposal,
   archiveMemory,
   briefing,
   exportUserData,
@@ -370,7 +372,10 @@ const fakeGateway = {
 beforeAll(async () => {
   // A gateway is configured for the contract suite (search needs one); individual
   // tests that assert the no-gateway 503 spin up their own app.
-  server = buildApp(fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway']).listen(0)
+  server = buildApp(fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway']).listen(
+    0,
+    '127.0.0.1',
+  )
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -428,6 +433,7 @@ describe('REST /api/v1 auth (X-API-Key OR session Bearer, issue #194)', () => {
     ['POST', `/api/v1/memories/${NEW_ID}/revise`],
     ['POST', `/api/v1/memories/${NEW_ID}/resolve`],
     ['POST', `/api/v1/memories/${NEW_ID}/archive`],
+    ['POST', '/api/v1/resolution-proposals/evidence'],
     ['GET', '/api/v1/proposals'],
     ['POST', `/api/v1/proposals/${NEW_ID}/apply`],
     ['POST', `/api/v1/proposals/${NEW_ID}/reject`],
@@ -761,7 +767,7 @@ describe('POST /api/v1/search', () => {
   })
 
   it('503s when no embedding gateway is configured', async () => {
-    const noGwApp = buildApp(undefined).listen(0)
+    const noGwApp = buildApp(undefined).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => noGwApp.once('listening', resolve))
     const addr = noGwApp.address()
     if (addr === null || typeof addr === 'string') throw new Error('expected a TCP address')
@@ -1511,6 +1517,115 @@ describe('POST /api/v1/memories/:id/revise', () => {
       key: VALID_KEY,
       body: { memoryType: 'note', topic: 't', content: 'x', edgeIntent: 'supersedes' },
     })
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'not_found' })
+  })
+})
+
+describe('POST /api/v1/resolution-proposals/evidence (issue #662)', () => {
+  const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+  const stage = (body: unknown) =>
+    call('/api/v1/resolution-proposals/evidence', { method: 'POST', key: VALID_KEY, body })
+  const valid = {
+    memoryId: NEW_ID,
+    reference: PR,
+    observedState: 'merged',
+    observedAt: '2026-12-16T18:22:15Z',
+  }
+  const evidence = {
+    id: COMMIT_ID,
+    memoryId: NEW_ID,
+    source: 'evidence' as const,
+    sessionRunId: null,
+    probability: null,
+    evidenceReference: PR,
+    evidenceState: 'merged' as const,
+    evidenceObservedAt: new Date('2026-12-16T18:22:15Z'),
+    status: 'proposed',
+    decidedAt: null,
+    createdAt: new Date('2026-12-16T18:23:00Z'),
+  }
+
+  it('stages through core and returns the evidence record without closer fields', async () => {
+    stageEvidenceProposal.mockResolvedValue({ outcome: 'staged', proposal: evidence })
+    const res = await stage(valid)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      outcome: 'staged',
+      proposal: {
+        id: COMMIT_ID,
+        memoryId: NEW_ID,
+        source: 'evidence',
+        evidenceReference: PR,
+        evidenceState: 'merged',
+        evidenceObservedAt: '2026-12-16T18:22:15.000Z',
+        status: 'proposed',
+        decidedAt: null,
+        createdAt: '2026-12-16T18:23:00.000Z',
+      },
+    })
+    expect(stageEvidenceProposal).toHaveBeenCalledWith(TENANT, valid)
+  })
+
+  it('returns a pending closer proposal as it stands', async () => {
+    const runId = crypto.randomUUID()
+    stageEvidenceProposal.mockResolvedValue({
+      outcome: 'pending',
+      proposal: {
+        ...evidence,
+        source: 'closer',
+        sessionRunId: runId,
+        probability: 0.7,
+        evidenceReference: null,
+        evidenceState: null,
+        evidenceObservedAt: null,
+      },
+    })
+    const res = await stage(valid)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      outcome: 'pending',
+      proposal: { source: 'closer', sessionRunId: runId, probability: 0.7 },
+    })
+  })
+
+  it("400s an unknown key or a state that is not the reference kind's, before core", async () => {
+    for (const body of [
+      { ...valid, probability: 0.9 },
+      { ...valid, observedState: 'completed' },
+      { ...valid, reference: 'https://gitlab.com/o/r/issues/1' },
+    ]) {
+      const res = await stage(body)
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_input')
+    }
+    expect(stageEvidenceProposal).not.toHaveBeenCalled()
+  })
+
+  it('maps each refusal: the clock to 400, the commitment state to 409, never the reference', async () => {
+    const { EvidenceStageRefusedError } =
+      await vi.importActual<typeof import('@3ngram/core')>('@3ngram/core')
+    const successor = crypto.randomUUID()
+    const cases = [
+      [new EvidenceStageRefusedError('observed_in_future'), 400, 'invalid_input'],
+      [new EvidenceStageRefusedError('commitment_not_open'), 409, 'evidence_refused'],
+      [new EvidenceStageRefusedError('reference_mismatch'), 409, 'evidence_refused'],
+      [new EvidenceStageRefusedError('target_not_done'), 409, 'evidence_refused'],
+      [new EvidenceStageRefusedError('target_superseded', successor), 409, 'evidence_refused'],
+    ] as const
+    for (const [error, status, reason] of cases) {
+      stageEvidenceProposal.mockRejectedValueOnce(error)
+      const res = await stage(valid)
+      expect(res.status).toBe(status)
+      const json = (await res.json()) as { error: string; detail: string }
+      expect(json).toEqual({ error: reason, detail: error.message })
+      expect(json.detail).not.toContain(PR)
+    }
+  })
+
+  it('404s a memory id with no commitment in this account', async () => {
+    stageEvidenceProposal.mockRejectedValue(new CommitmentNotFoundError(NEW_ID))
+    const res = await stage(valid)
     expect(res.status).toBe(404)
     expect(await res.json()).toEqual({ error: 'not_found' })
   })
@@ -3935,7 +4050,7 @@ describe('GET /api/v1/budget', () => {
     const budgetServer = buildApp(
       fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway'],
       wiredBudget,
-    ).listen(0)
+    ).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => budgetServer.once('listening', resolve))
     const address = budgetServer.address()
     if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -4032,7 +4147,7 @@ describe('access gate enforcement (#429)', () => {
       fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway'],
       gatedBudget,
       denyingAccess,
-    ).listen(0)
+    ).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => gatedServer.once('listening', resolve))
     const address = gatedServer.address()
     if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -4100,6 +4215,18 @@ describe('access gate enforcement (#429)', () => {
       resolveByMemoryId,
     ],
     ['archive (write)', 'POST', `/api/v1/memories/${NEW_ID}/archive`, {}, archiveMemory],
+    [
+      'resolution-proposals.evidence (write)',
+      'POST',
+      '/api/v1/resolution-proposals/evidence',
+      {
+        memoryId: NEW_ID,
+        reference: 'https://github.com/B3dmar/3ngram/pull/660',
+        observedState: 'merged',
+        observedAt: '2026-12-16T18:22:15Z',
+      },
+      stageEvidenceProposal,
+    ],
     ['apply (write)', 'POST', `/api/v1/proposals/${NEW_ID}/apply`, {}, applyProposal],
     ['reject (write)', 'POST', `/api/v1/proposals/${NEW_ID}/reject`, {}, rejectProposal],
   ]

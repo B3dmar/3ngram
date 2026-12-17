@@ -164,6 +164,20 @@ export {
   MAX_HANDOFF_SECTION_CEILING,
   scopeProjectSelectorSchema,
 } from './briefing-bounds.js'
+// --- pending proposals and evidence-aware aging in briefing (issue #662) ---
+export type {
+  BriefingOverdueCommitmentOutput,
+  BriefingToolOutputV6,
+  PendingProposalCounts,
+  PendingResolution,
+} from './briefing-pending.js'
+export {
+  briefingOverdueCommitmentSchema,
+  briefingToolOutputV6Schema,
+  MAX_PENDING_PROPOSAL_COUNT,
+  pendingProposalCountsSchema,
+  pendingResolutionSchema,
+} from './briefing-pending.js'
 export type { BudgetStatusResponse, PlanTier } from './budget.js'
 export { budgetStatusResponseSchema, PLAN_TIERS, planTierSchema } from './budget.js'
 export type {
@@ -258,6 +272,19 @@ export {
   getMemoriesOutputV2Schema,
   memoryDetailV2Schema,
 } from './done-when-read.js'
+// --- the evidence staging route (issue #662) ---
+export type {
+  EvidenceRefusal,
+  StageEvidenceProposalBody,
+  StageEvidenceProposalResponse,
+} from './evidence-stage.js'
+export {
+  EVIDENCE_OBSERVED_AT_MAX_SKEW_MS,
+  evidenceRefusalSchema,
+  evidenceRefusalText,
+  stageEvidenceProposalBodySchema,
+  stageEvidenceProposalResponseSchema,
+} from './evidence-stage.js'
 // --- get_facts range read: time-series reads over bi-temporal facts ---
 export type { FactsQueryArgsV2, FactsQueryInputV2, FactsRangeInput } from './facts-range.js'
 export { factsQueryInputV2Schema, factsRangeSchema } from './facts-range.js'
