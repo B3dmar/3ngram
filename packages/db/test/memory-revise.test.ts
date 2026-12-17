@@ -21,17 +21,19 @@ const fakeTx = { kind: 'fake-tx' as const }
 const withTenant = vi.fn(async (_userId: string, fn: (tx: typeof fakeTx) => Promise<unknown>) =>
   fn(fakeTx),
 )
-vi.mock('../src/client.js', () => ({ withTenant: (...a: unknown[]) => withTenant(...a) }))
+vi.mock('../src/client.js', () => ({
+  withTenant: (...a: Parameters<typeof withTenant>) => withTenant(...a),
+}))
 
 // The successor INSERT and the typed edge are covered elsewhere; stub them so the
 // only DB-shaped calls the fake tx sees are the predecessor SELECT/UPDATE, the
 // audit-event INSERT, and (the unit under test) the commitments carry ops.
-const insertMemoryWithEvent = vi.fn(async () => ({ id: SUCCESSOR_ID }))
+const insertMemoryWithEvent = vi.fn(async (..._a: unknown[]) => ({ id: SUCCESSOR_ID }))
 vi.mock('../src/memory-write.js', () => ({
   insertMemoryWithEvent: (...a: unknown[]) => insertMemoryWithEvent(...a),
   DuplicateMemoryError: class DuplicateMemoryError extends Error {},
 }))
-const insertEdge = vi.fn(async () => undefined)
+const insertEdge = vi.fn(async (..._a: unknown[]) => undefined)
 vi.mock('../src/memory-edges.js', () => ({
   insertEdge: (...a: unknown[]) => insertEdge(...a),
   EdgeConflictError: class EdgeConflictError extends Error {},
