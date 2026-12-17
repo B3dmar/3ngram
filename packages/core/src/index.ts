@@ -34,6 +34,7 @@ export {
   type DeleteAccountOptions,
   deleteAccount,
 } from './account/index.js'
+// --- the evidence staging route (issue #662) ---
 export {
   type AllProposals,
   type AppliedProposalRow,
@@ -72,6 +73,7 @@ export {
   type EnvironmentReport,
   type EnvironmentStats,
   EpisodicSupersessionError,
+  EvidenceStageRefusedError,
   expiryCutoff,
   type FactProposalRecord,
   FactProposalSourceNotLiveError,
@@ -98,7 +100,9 @@ export {
   listEdgeProposalsPage,
   listProposals,
   listProposalsPage,
+  type MemoryReferenceVerdict,
   type MergedPage,
+  memoryReferenceVerdict,
   mergeProposalStreams,
   ProposalNotFoundError,
   type ProposalPosition,
@@ -117,11 +121,13 @@ export {
   type SessionSweepOptions,
   type SessionSweepRepo,
   type SessionSweepResult,
+  type StageEvidenceOutcome,
   SuccessorNotLiveError,
   type SurfacingPolicy,
   type SurfacingRepo,
   type SurfacingResult,
   selectResolvable,
+  stageEvidenceProposal,
   surface,
   sweepSessions,
 } from './admin/index.js'
@@ -222,6 +228,7 @@ export {
   type ListOptions,
   type ListPage,
   type ListSessionEventsOptions,
+  listCommitmentsToCheck,
   listMemories,
   listMemoryFacets,
   listSessionEvents,

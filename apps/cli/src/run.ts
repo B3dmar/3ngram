@@ -4,7 +4,7 @@
 // and NEVER the api key. Tests call run() with a stub client + captured Io (no
 // network, no process) — mirroring the SDK's FetchLike injection seam.
 
-import { ThreengramApiError, ThreengramNetworkError } from '@3ngram/sdk'
+import { ThreengramApiError, ThreengramNetworkError, ThreengramValidationError } from '@3ngram/sdk'
 import { runCommand, UsageError } from './commands.js'
 import { ConfigError } from './config.js'
 import type { Io } from './io.js'
@@ -48,6 +48,10 @@ function handleError(error: unknown, io: Io): number {
   if (error instanceof UsageError) {
     io.stderr(`error: ${error.message}`)
     io.stderr(USAGE)
+    return 2
+  }
+  if (error instanceof ThreengramValidationError) {
+    io.stderr(`error: ${error.message}`)
     return 2
   }
   if (error instanceof ConfigError) {

@@ -13,7 +13,9 @@ const withTenant = vi.fn(
   async (_userId: string, fn: (tx: typeof fakeTxSentinel) => Promise<unknown>) =>
     fn(fakeTxSentinel),
 )
-vi.mock('../src/client.js', () => ({ withTenant: (...a: unknown[]) => withTenant(...a) }))
+vi.mock('../src/client.js', () => ({
+  withTenant: (...a: Parameters<typeof withTenant>) => withTenant(...a),
+}))
 
 let ops: string[] = []
 vi.mock('../src/credential-guard.js', () => ({

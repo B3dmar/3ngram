@@ -39,6 +39,7 @@ import {
   DuplicateMemoryError,
   EdgeConflictError,
   EpisodicSupersessionError,
+  EvidenceStageRefusedError,
   formatUnscopedRetrievalDetail,
   IllegalCommitmentTransitionError,
   InvalidCommitmentTransitionError,
@@ -58,6 +59,7 @@ import {
   UnscopedRetrievalError,
   UnscopedWriteError,
 } from '@3ngram/core'
+import { overCapDetail } from '@3ngram/schema'
 import { ZodError } from 'zod'
 import { CursorQueryMismatchError } from '../cursor.js'
 import { OutputValidationError } from '../output-validation.js'
@@ -69,8 +71,9 @@ export interface RestError {
   reason: string
   /**
    * Optional bounded, human-readable recovery detail — surfaced in the body
-   * alongside the reason_code. Only ever carries bounded enum states or user
-   * labels (e.g. registered scope names), NEVER memory content (hard rule 6).
+   * alongside the reason_code. Only ever carries bounded enum states, user labels
+   * (e.g. registered scope names) or lengths (the over-cap write message),
+   * NEVER memory content (hard rule 6).
    */
   detail?: string
 }
@@ -128,6 +131,16 @@ export function mapRestError(route: string, err: unknown): RestError | undefined
     log().warn({ route, err: err.name }, 'rest: doneWhen target rejected')
     return { status: 400, reason: 'invalid_input', detail: err.message }
   }
+  // The evidence staging route refused (issue #662): an observation ahead of the
+  // server clock is the client's input, a 400; every other refusal is the
+  // commitment's current state, a 409 `evidence_refused`. The detail is the
+  // fixed text, naming at most a successor's memory id. Only the code is logged.
+  if (err instanceof EvidenceStageRefusedError) {
+    log().warn({ route, err: err.name, code: err.code }, 'rest: evidence proposal refused')
+    return err.code === 'observed_in_future'
+      ? { status: 400, reason: 'invalid_input', detail: err.message }
+      : { status: 409, reason: 'evidence_refused', detail: err.message }
+  }
   // Malformed CLIENT input — a ZodError from a boundary INPUT .parse() or a
   // typed core validation error — is a 400, not a server fault: only the error
   // class name is logged.
@@ -143,7 +156,12 @@ export function mapRestError(route: string, err: unknown): RestError | undefined
     err instanceof CursorQueryMismatchError
   ) {
     log().warn({ route, err: err instanceof Error ? err.name : 'unknown' }, 'rest: input rejected')
-    return { status: 400, reason: 'invalid_input' }
+    // An over-cap write says how far over (#454): the text is built in
+    // packages/schema and holds lengths only, never content (hard rule 6).
+    const detail = err instanceof ZodError ? overCapDetail(err) : undefined
+    return detail === undefined
+      ? { status: 400, reason: 'invalid_input' }
+      : { status: 400, reason: 'invalid_input', detail }
   }
   // Over the per-user budget cap. 402 Payment Required is the
   // honest status for a spend-cap denial. The reason_code is stable and carries

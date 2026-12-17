@@ -12,6 +12,7 @@ import {
   nativeRememberInputSchema,
   nativeReviseInputSchema,
   nativeReviseRequestSchema,
+  overCapDetail,
   rememberInputSchema,
   rememberWithFactsInputSchema,
   reviseInputSchema,
@@ -56,6 +57,38 @@ describe('rememberInput', () => {
     expect(rememberInputSchema.safeParse(tooLong).success).toBe(false)
     const atLimit = { ...validRemember, content: 'a'.repeat(MAX_CONTENT_LENGTH) }
     expect(rememberInputSchema.safeParse(atLimit).success).toBe(true)
+  })
+
+  it('names the length and overshoot of an over-cap content (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: 'a'.repeat(2167) })
+    expect(r.success).toBe(false)
+    if (r.success) return
+    expect(r.error.issues[0]?.message).toBe(
+      'content is 2,167 characters, 167 over the 2,000 cap; trim it or split it into separate remember calls',
+    )
+    expect(overCapDetail(r.error)).toBe(r.error.issues[0]?.message)
+  })
+
+  it('counts code points like the cap does, and ignores other 2,000-capped fields (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: '😀'.repeat(2001) })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(overCapDetail(r.error)).toContain('2,001 characters, 1 over')
+    const other = z.object({ rationale: z.string().max(MAX_CONTENT_LENGTH) }).safeParse({
+      rationale: 'a'.repeat(2001),
+    })
+    expect(other.success).toBe(false)
+    if (!other.success) expect(overCapDetail(other.error)).toBeUndefined()
+  })
+
+  it('accepts exactly the cap in code points, pinning the counting unit (#454)', () => {
+    const atLimit = { ...validRemember, content: '😀'.repeat(MAX_CONTENT_LENGTH) }
+    expect(rememberInputSchema.safeParse(atLimit).success).toBe(true)
+  })
+
+  it('has no over-cap detail for an unrelated rejection (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: '' })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(overCapDetail(r.error)).toBeUndefined()
   })
 
   it('rejects a legacy-system memory type', () => {

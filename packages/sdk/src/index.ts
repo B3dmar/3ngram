@@ -7,4 +7,4 @@ export {
   ThreengramClient,
   type ThreengramClientConfig,
 } from './client.js'
-export { ThreengramApiError, ThreengramNetworkError } from './errors.js'
+export { ThreengramApiError, ThreengramNetworkError, ThreengramValidationError } from './errors.js'

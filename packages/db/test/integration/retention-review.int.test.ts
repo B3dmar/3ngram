@@ -48,7 +48,7 @@ async function seedProposal(
   userId: string,
   memoryId: string,
   action: string,
-  opts: { related?: string; status?: string } = {},
+  opts: { related?: string | undefined; status?: string } = {},
 ): Promise<string> {
   const r = await ownerPool.query(
     `INSERT INTO retention_proposals (user_id, memory_id, action, related_memory_id, probability,
@@ -97,7 +97,7 @@ async function supersessionCase(path: string) {
     older,
     newer,
     id,
-    apply: (tx: TenantTx) =>
+    apply: (tx: TenantTx): Promise<unknown> =>
       path === 'retention'
         ? acceptRetentionProposal(tx, userA, id, 'user_mcp')
         : applyProposal(tx, userA, id, 'user_mcp'),

@@ -18,7 +18,7 @@
 import { SESSION_LEASE_MS } from '@3ngram/schema'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const lockSessionAttach = vi.fn(async () => undefined)
+const lockSessionAttach = vi.fn(async (..._a: unknown[]) => undefined)
 // assertSessionRunOwned opens its own tx; hand it whichever fake the test built.
 let currentTx: unknown
 vi.mock('../src/client.js', () => ({
