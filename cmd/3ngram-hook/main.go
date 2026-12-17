@@ -57,6 +57,12 @@ func main() {
 	// Not a hook: the read-only data path of the Claude Code commitment panel
 	// (#255). It prints one JSON envelope and exits non-zero on failure.
 	case "commitments":
+		// `commitments check` is the one commitments operation that writes:
+		// it stages evidence proposals (evidence_check.go). It is routed here,
+		// before the read-only data path, which never references it.
+		if len(args) > 0 && args[0] == "check" {
+			os.Exit(runCommitmentsCheck(args[1:]))
+		}
 		os.Exit(runCommitments(args))
 	case "sync":
 		os.Exit(runSync())
