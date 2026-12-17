@@ -69,11 +69,16 @@ const release = JSON.parse(readFileSync(join(PLUGIN, 'hook-release.json'), 'utf8
 }
 
 // The real home must not change: snapshot what setup would write there, and
-// compare after every run. If CLAUDE_ENV_FILE were not honoured, this fails.
+// compare after every run. If CLAUDE_ENV_FILE were not honoured, this fails;
+// the check after the decline run below stops the harness before any `yes`.
 const real = homedir()
 const watched = [
   join(real, '.local', 'bin', '3ngram-hook'),
   join(real, '.zshrc'),
+  join(real, '.bashrc'),
+  join(real, '.bash_profile'),
+  join(real, '.profile'),
+  join(real, '.config', 'fish', 'config.fish'),
   join(real, '.config', '3ngram'),
   join(real, '.config', '3ngram', 'projects.json'),
   join(real, '.config', '3ngram', 'api-key'),
@@ -213,6 +218,13 @@ const LINE = 'export PATH="$HOME/.local/bin:$PATH"'
     'decline: the repository is unchanged',
   )
   check(instance.store().writes.length === writesBefore, 'decline: no memory write')
+  // Fail closed: the plans ran in the throwaway home only if the list names
+  // it. If not, stop here, before any run that answers yes.
+  if (!out.includes(join(h.home, '.local', 'bin')) || out.includes(join(real, '.local', 'bin'))) {
+    process.stdout.write('FAIL setup did not run in the throwaway home: stopping before any yes\n')
+    await instance.close()
+    process.exit(1)
+  }
 }
 
 // 2. Yes, the key written in "the user's terminal", the scope, the entry.
