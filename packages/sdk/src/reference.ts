@@ -101,6 +101,11 @@ export const SDK_ERRORS = [
       'Thrown for non-2xx REST responses. Carries status, reason, and optional recovery detail from the response body.',
   },
   {
+    name: 'ThreengramValidationError',
+    description:
+      'Thrown before any request when the input fails the shared schema (a malformed getFacts range). Carries issues.',
+  },
+  {
     name: 'ThreengramNetworkError',
     description: 'Thrown when fetch rejects before a server response is available.',
   },

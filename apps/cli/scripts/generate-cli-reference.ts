@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  factsQueryInputSchema,
+  factsQueryInputV2Schema,
   factsToolOutputSchema,
   rememberToolInputSchema,
   rememberToolOutputSchema,
@@ -28,7 +28,7 @@ const OUT_FILE = resolve(HERE, '../../../docs/reference/cli.mdx')
 const SCHEMAS = {
   remember: { input: rememberToolInputSchema, output: rememberToolOutputSchema },
   search: { input: searchQuerySchema.omit({ asOf: true }), output: searchToolOutputSchema },
-  facts: { input: factsQueryInputSchema, output: factsToolOutputSchema },
+  facts: { input: factsQueryInputV2Schema, output: factsToolOutputSchema },
 } as const
 
 function mdx(text: string): string {

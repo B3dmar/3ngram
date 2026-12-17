@@ -15,7 +15,7 @@ import type {
 import {
   type SearchOptions,
   ThreengramApiError,
-  type ThreengramClient,
+  ThreengramClient,
   type ThreengramClientConfig,
   ThreengramNetworkError,
 } from '@3ngram/sdk'
@@ -407,19 +407,41 @@ describe('facts command', () => {
     ])
   })
 
-  it('refuses --from with --valid-at as a usage error, without a request (#145)', async () => {
-    const { client, calls } = stubClient({ facts: FACTS_OUT })
-    const { io, err } = captureIo(client)
+  // The SDK validates a range with the shared schema; these run a REAL client
+  // (stubbed fetch) so the CLI's handling of that rejection is exercised.
+  it.each([
+    [
+      '--from with --valid-at',
+      ['--from', '2026-01-01T00:00:00.000Z', '--valid-at', '2026-01-01T00:00:00.000Z'],
+      'mutually exclusive',
+    ],
+    [
+      'an inverted range',
+      ['--from', '2026-07-01T00:00:00.000Z', '--to', '2026-01-01T00:00:00.000Z'],
+      'inverted range',
+    ],
+    ['a malformed date', ['--from', 'garbage'], 'range.from'],
+  ])(
+    '%s: exit 2 with one short stderr line and no request (#145)',
+    async (_label, args, expected) => {
+      const fetched: string[] = []
+      const real = new ThreengramClient({ baseUrl: 'https://api.example.com', apiKey: 'k' }, ((
+        url: string,
+      ) => {
+        fetched.push(url)
+        return Promise.resolve(new Response('{}'))
+      }) as never)
+      const { io, err } = captureIo(real)
 
-    const code = await run(
-      ['facts', '--from', '2026-01-01T00:00:00.000Z', '--valid-at', '2026-01-01T00:00:00.000Z'],
-      io,
-    )
+      const code = await run(['facts', ...args], io)
 
-    expect(code).not.toBe(0)
-    expect(calls).toEqual([])
-    expect(err.join('\n')).toContain('cannot be combined')
-  })
+      expect(code).toBe(2)
+      expect(fetched).toEqual([])
+      expect(err).toHaveLength(1)
+      expect(err[0]).toContain(expected)
+      expect(err[0]?.length).toBeLessThan(300)
+    },
+  )
 
   it('with no filters calls getFacts with an empty filter object', async () => {
     const { client, calls } = stubClient({ facts: { facts: [], count: 0 } })

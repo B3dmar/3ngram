@@ -30,7 +30,7 @@ import type {
   SearchRestResponseV2,
 } from '@3ngram/schema'
 import { factsQueryInputV2Schema, restErrorResponseSchema } from '@3ngram/schema'
-import { ThreengramApiError, ThreengramNetworkError } from './errors.js'
+import { ThreengramApiError, ThreengramNetworkError, ThreengramValidationError } from './errors.js'
 
 /** Explicit client configuration. No env/flag fallback — the caller supplies both. */
 export interface ThreengramClientConfig {
@@ -107,7 +107,7 @@ export class ThreengramClient {
       if (filters?.range !== undefined) factsQueryInputV2Schema.parse(filters)
       return this.#send<FactsToolOutput>('GET', `/api/v1/facts${factsQuery(filters)}`)
     } catch (err) {
-      return Promise.reject(err)
+      return Promise.reject(asValidationError(err))
     }
   }
 
@@ -182,6 +182,18 @@ async function errorOf(response: Response): Promise<RestErrorResponse> {
   } catch {
     return { error: 'unknown' }
   }
+}
+
+/** A schema rejection (a ZodError, by shape) as the SDK's own error class; anything else as is. */
+function asValidationError(err: unknown): unknown {
+  const issues = (err as { issues?: unknown } | null)?.issues
+  if (!Array.isArray(issues)) return err
+  return new ThreengramValidationError(
+    issues.map((i: { path?: PropertyKey[]; message?: unknown }) => ({
+      path: i.path ?? [],
+      message: String(i.message),
+    })),
+  )
 }
 
 /** Build the `/api/v1/facts` querystring — subject/predicate/limit + FLAT asOf and range coords. */

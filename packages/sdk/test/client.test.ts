@@ -10,6 +10,7 @@ import {
   ThreengramClient,
   type ThreengramClientConfig,
   ThreengramNetworkError,
+  ThreengramValidationError,
 } from '../src/index.js'
 
 const CONFIG: ThreengramClientConfig = {
@@ -149,18 +150,18 @@ describe('ThreengramClient request shape', () => {
 
     // An empty range, an inverted one and range+asOf would otherwise reach the
     // wire as live-only (empty) or as a 400; each must fail here, loudly.
-    await expect(client.getFacts({ range: {} })).rejects.toThrow()
+    await expect(client.getFacts({ range: {} })).rejects.toBeInstanceOf(ThreengramValidationError)
     await expect(
       client.getFacts({
         range: { from: '2026-07-01T00:00:00.000Z', to: '2026-01-01T00:00:00.000Z' },
       }),
-    ).rejects.toThrow()
+    ).rejects.toThrow(/inverted range/)
     await expect(
       client.getFacts({
         range: { from: '2026-01-01T00:00:00.000Z' },
         asOf: { validAt: '2026-01-01T00:00:00.000Z' },
       }),
-    ).rejects.toThrow()
+    ).rejects.toThrow(/mutually exclusive with asOf/)
     expect(calls).toHaveLength(0)
   })
 

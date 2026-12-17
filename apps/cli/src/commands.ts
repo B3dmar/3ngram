@@ -202,12 +202,8 @@ function factsFilters(values: Record<string, unknown>): FactsQueryArgsV2 {
   const asOf = factsAsOf(values)
   if (asOf !== undefined) filters.asOf = asOf
   const range = factsRange(values)
-  if (range !== undefined) {
-    if (asOf !== undefined) {
-      throw new UsageError('--from/--to cannot be combined with --valid-at/--as-known-at')
-    }
-    filters.range = range
-  }
+  // --from/--to with --valid-at/--as-known-at is refused by the shared schema (SDK).
+  if (range !== undefined) filters.range = range
   return filters
 }
 
