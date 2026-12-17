@@ -274,7 +274,12 @@ test('the deterministic per-task totals match the committed fixtures (both cost 
       // the list and both resolution decisions. Input and description
       // unchanged (no embeddings regen); CLI and REST unchanged. MEASURED on
       // pre-staging 17a87f2 plus this change, not summed.
-      mcp: [45634, 366888, 90802],
+      // MCP +350/+2800/+683 (issue #662, briefing V6): the briefing output
+      // gains the required `pendingProposals` counts and an overdue item
+      // `pendingResolution`. Input and description unchanged (no embeddings
+      // regen); CLI and REST unchanged. MEASURED on pre-staging b7808d2 plus
+      // this change, not summed.
+      mcp: [45984, 369688, 91485],
       cli: [333, 1236, 1236],
       rest: [5566, 6583, 6583],
     },

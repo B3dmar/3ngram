@@ -112,8 +112,10 @@ export {
   type BriefingMemoryRow,
   type BriefingPage,
   type BriefingSelector,
+  type OverdueCommitmentRow,
   openCommitments,
   overdueCommitments,
+  type PendingResolutionRow,
   recentDecisions,
   staleCandidates,
 } from './briefing-read.js'
@@ -341,6 +343,8 @@ export {
 } from './memory-write.js'
 // --- onboarding activation count — RLS-scoped ---
 export { countUserMemories } from './onboarding-read.js'
+// --- the briefing's pending-proposal counts (issue #662) ---
+export { countPendingProposals, type PendingProposalCountsRow } from './pending-proposals.js'
 // --- account deletion PII erasure — RLS-scoped redact ---
 // --- review_proposals ACCEPT/apply — appended block ---
 export {

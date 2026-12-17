@@ -43,9 +43,10 @@
 //
 // Content discipline (hard rule 6): topic/content are content-adjacent and are
 // NEVER logged here; callers log ids/counts/lengths only.
+import type { EvidenceDoneState } from '@3ngram/schema'
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, type SQL, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
-import { commitments, memories } from './schema/memory.js'
+import { commitments, memories, resolutionProposals } from './schema/memory.js'
 
 /**
  * Which slice of memory the briefing covers. The `kind` discriminates how the
@@ -88,6 +89,19 @@ export interface BriefingCommitmentRow {
   doneWhen: string | null
   scope: string
   project: string | null
+}
+
+/** The pending evidence proposal an overdue commitment waits on (issue #662). */
+export interface PendingResolutionRow {
+  /** The `doneWhen` reference checked; NULL only once account erasure cleared it. */
+  reference: string | null
+  observedState: EvidenceDoneState
+  observedAt: Date
+}
+
+/** An overdue commitment row: the commitment row plus its pending evidence, if any. */
+export interface OverdueCommitmentRow extends BriefingCommitmentRow {
+  pendingResolution: PendingResolutionRow | null
 }
 
 /** A memory row for the briefing list sections (decision/blocker/preference). */
@@ -280,19 +294,49 @@ export async function overdueCommitments(
   selector: BriefingSelector,
   now: Date,
   limit: number,
-): Promise<BriefingPage<BriefingCommitmentRow>> {
+): Promise<BriefingPage<OverdueCommitmentRow>> {
   const rows = await tx
-    .select(COMMITMENT_COLUMNS)
+    .select({
+      ...COMMITMENT_COLUMNS,
+      pendingReference: resolutionProposals.evidenceReference,
+      pendingState: resolutionProposals.evidenceState,
+      pendingObservedAt: resolutionProposals.evidenceObservedAt,
+    })
     .from(commitments)
     .innerJoin(
       memories,
       and(eq(commitments.userId, memories.userId), eq(commitments.memoryId, memories.id)),
     )
+    // The commitment's pending EVIDENCE proposal, if any (issue #662). At most
+    // one row joins: resolution_proposals_open_idx allows one pending proposal
+    // per commitment, so the window count and the slice are unchanged.
+    .leftJoin(
+      resolutionProposals,
+      and(
+        eq(resolutionProposals.userId, commitments.userId),
+        eq(resolutionProposals.memoryId, commitments.memoryId),
+        eq(resolutionProposals.source, 'evidence'),
+        eq(resolutionProposals.status, 'proposed'),
+      ),
+    )
     .where(overduePredicate(userId, selector, now))
     // Most overdue first: the earliest past-due instant leads.
     .orderBy(asc(commitments.dueAt), asc(commitments.id))
     .limit(limit)
-  return { items: rows.map(stripCount), totalCount: totalFrom(rows) }
+  return {
+    items: rows.map(({ pendingReference, pendingState, pendingObservedAt, ...row }) => ({
+      ...stripCount(row),
+      pendingResolution:
+        pendingState === null || pendingObservedAt === null
+          ? null
+          : {
+              reference: pendingReference,
+              observedState: pendingState,
+              observedAt: pendingObservedAt,
+            },
+    })),
+    totalCount: totalFrom(rows),
+  }
 }
 
 /** Drop the window-count column from a commitment row to yield the public shape. */

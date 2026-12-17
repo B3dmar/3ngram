@@ -29,7 +29,7 @@ import { resetEnvCache, setLogDestination } from '@3ngram/config'
 import { getFacts as coreGetFacts, search as coreSearch } from '@3ngram/core'
 import { createUser, login } from '@3ngram/core/auth'
 import { createFakeGateway } from '@3ngram/llm'
-import { EXCERPT_MARKER, MAX_EXCERPT_LENGTH } from '@3ngram/schema'
+import { briefingToolOutputV6Schema, EXCERPT_MARKER, MAX_EXCERPT_LENGTH } from '@3ngram/schema'
 import {
   type CallToolResult,
   Client as McpClient,
@@ -464,6 +464,54 @@ describe('commitment doneWhen parity (issue #662)', () => {
     expect(mcpGet.isError).toBeFalsy()
     const got = mcpGet.structuredContent as { memories: Array<{ doneWhen?: string | null }> }
     expect(got.memories[0]?.doneWhen).toBe(PR)
+  })
+
+  it('reads the pending state the same over REST and MCP: counts and pendingResolution', async () => {
+    const project = `dw-pending-${crypto.randomUUID()}`
+    const restRes = await restRemember({
+      memoryType: 'commitment',
+      topic: 'c',
+      project,
+      content: `dw-pending-${crypto.randomUUID()}`,
+      doneWhen: PR,
+    })
+    const id = ((await restRes.json()) as { memory: { id: string } }).memory.id
+    await ownerPool.query(
+      "UPDATE commitments SET due_at = now() - interval '2 days' WHERE memory_id = $1",
+      [id],
+    )
+    await ownerPool.query(
+      `INSERT INTO resolution_proposals
+         (user_id, memory_id, source, evidence_reference, evidence_state, evidence_observed_at)
+       VALUES ($1, $2, 'evidence', $3, 'merged', '2026-12-16T09:30:00.000Z')`,
+      [userAId, id, PR],
+    )
+
+    const restBriefing = await rest(`/api/v1/briefing?kind=project&project=${project}`, {
+      key: keyA,
+    })
+    expect(restBriefing.status).toBe(200)
+    const client = await connect(tokenA)
+    const mcpBriefing = await client.callTool({
+      name: 'briefing',
+      arguments: { selector: { kind: 'project', project } },
+    })
+    await client.close()
+    expect(mcpBriefing.isError).toBeFalsy()
+
+    const fromRest = briefingToolOutputV6Schema.parse(await restBriefing.json())
+    const fromMcp = briefingToolOutputV6Schema.parse(mcpBriefing.structuredContent)
+    expect(fromRest.pendingProposals.resolution).toBeGreaterThanOrEqual(1)
+    expect(fromRest.pendingProposals).toEqual(fromMcp.pendingProposals)
+    const expected = {
+      reference: PR,
+      observedState: 'merged',
+      observedAt: '2026-12-16T09:30:00.000Z',
+    }
+    for (const body of [fromRest, fromMcp]) {
+      const item = body.overdue?.items.find((entry) => entry.memoryId === id)
+      expect(item?.pendingResolution).toEqual(expected)
+    }
   })
 
   it("rejects another tenant's memory id on both, as for a missing one, writing nothing", async () => {
