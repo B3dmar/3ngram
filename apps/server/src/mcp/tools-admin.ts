@@ -37,7 +37,6 @@ import {
   listProposalsPage,
   listScopes,
   type ProposalRecord,
-  type ResolutionProposalRecord,
   type RetentionProposalRecord,
   rejectProposalAnyKind,
   renameScope,
@@ -60,6 +59,7 @@ import {
 import type { CallToolResult } from '@modelcontextprotocol/server'
 import { decodeProposalsCursor, encodeProposalsCursor, proposalsFingerprint } from '../cursor.js'
 import { parseOutput } from '../output-validation.js'
+import { toResolutionProposalOutput } from '../resolution-proposal-output.js'
 import { SERVER_VERSION } from '../version.js'
 import { READ_ONLY_ANNOTATIONS } from './tool-annotations.js'
 import type { ToolContext, ToolDefinition } from './tools.js'
@@ -320,39 +320,6 @@ function toRetentionProposalOutput(p: RetentionProposalRecord) {
     status: p.status,
     decidedAt: p.decidedAt === null ? null : p.decidedAt.toISOString(),
     createdAt: p.createdAt.toISOString(),
-  }
-}
-
-/**
- * Shape a core resolution-proposal record for the structured output (Dates ->
- * ISO), by source (issue #662): a closer record carries its run and
- * probability, an evidence record the reference checked and the state observed.
- * The columns the other source forbids are never emitted.
- */
-function toResolutionProposalOutput(p: ResolutionProposalRecord) {
-  const lifecycle = {
-    status: p.status,
-    decidedAt: p.decidedAt === null ? null : p.decidedAt.toISOString(),
-    createdAt: p.createdAt.toISOString(),
-  }
-  if (p.source === 'evidence') {
-    return {
-      id: p.id,
-      memoryId: p.memoryId,
-      source: p.source,
-      evidenceReference: p.evidenceReference,
-      evidenceState: p.evidenceState,
-      evidenceObservedAt: p.evidenceObservedAt?.toISOString() ?? null,
-      ...lifecycle,
-    }
-  }
-  return {
-    id: p.id,
-    memoryId: p.memoryId,
-    source: p.source,
-    sessionRunId: p.sessionRunId,
-    probability: p.probability,
-    ...lifecycle,
   }
 }
 

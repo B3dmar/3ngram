@@ -39,6 +39,7 @@ import {
   DuplicateMemoryError,
   EdgeConflictError,
   EpisodicSupersessionError,
+  EvidenceStageRefusedError,
   formatUnscopedRetrievalDetail,
   IllegalCommitmentTransitionError,
   InvalidCommitmentTransitionError,
@@ -127,6 +128,16 @@ export function mapRestError(route: string, err: unknown): RestError | undefined
   if (err instanceof DoneWhenTargetNotFoundError) {
     log().warn({ route, err: err.name }, 'rest: doneWhen target rejected')
     return { status: 400, reason: 'invalid_input', detail: err.message }
+  }
+  // The evidence staging route refused (issue #662): an observation ahead of the
+  // server clock is the client's input, a 400; every other refusal is the
+  // commitment's current state, a 409 `evidence_refused`. The detail is the
+  // fixed text, naming at most a successor's memory id. Only the code is logged.
+  if (err instanceof EvidenceStageRefusedError) {
+    log().warn({ route, err: err.name, code: err.code }, 'rest: evidence proposal refused')
+    return err.code === 'observed_in_future'
+      ? { status: 400, reason: 'invalid_input', detail: err.message }
+      : { status: 409, reason: 'evidence_refused', detail: err.message }
   }
   // Malformed CLIENT input — a ZodError from a boundary INPUT .parse() or a
   // typed core validation error — is a 400, not a server fault: only the error

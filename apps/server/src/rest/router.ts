@@ -73,6 +73,7 @@ import { apiOrSessionAuth } from '../middleware/api-or-session.js'
 import type { RateLimiterMiddleware } from '../middleware/rate-limit.js'
 import { parseOutput } from '../output-validation.js'
 import { SERVER_VERSION } from '../version.js'
+import { evidenceRouter } from './evidence-router.js'
 import { defined, guard, mergeReviseTarget, tenant, toAsOf, toRange } from './route-helpers.js'
 import { searchRouter } from './search-router.js'
 import { sessionRouter } from './session-router.js'
@@ -193,6 +194,8 @@ export function restRouter(options: RestRouterOptions): Router {
   router.use(sessionRouter(options))
   // Tenant settings (the judgment opt-in, issue #225).
   router.use(settingsRouter())
+  // The evidence staging route a local doneWhen checker calls (issue #662).
+  router.use(evidenceRouter(options))
 
   // POST /api/v1/memories — remember (mirrors the MCP remember tool). Core
   // remember() is THE validation boundary; we re-parse here only to echo the

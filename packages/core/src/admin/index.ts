@@ -18,6 +18,13 @@ export {
   type InlineFacets,
 } from './environment.js'
 export {
+  EvidenceStageRefusedError,
+  type MemoryReferenceVerdict,
+  memoryReferenceVerdict,
+  type StageEvidenceOutcome,
+  stageEvidenceProposal,
+} from './evidence-proposals.js'
+export {
   dbForgettingRepo,
   type ForgettingCandidates,
   type ForgettingPassOptions,

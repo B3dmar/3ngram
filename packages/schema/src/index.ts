@@ -247,6 +247,19 @@ export {
   getMemoriesOutputV2Schema,
   memoryDetailV2Schema,
 } from './done-when-read.js'
+// --- the evidence staging route (issue #662) ---
+export type {
+  EvidenceRefusal,
+  StageEvidenceProposalBody,
+  StageEvidenceProposalResponse,
+} from './evidence-stage.js'
+export {
+  EVIDENCE_OBSERVED_AT_MAX_SKEW_MS,
+  evidenceRefusalSchema,
+  evidenceRefusalText,
+  stageEvidenceProposalBodySchema,
+  stageEvidenceProposalResponseSchema,
+} from './evidence-stage.js'
 // --- get_facts range read: time-series reads over bi-temporal facts ---
 export type { FactsQueryArgsV2, FactsQueryInputV2, FactsRangeInput } from './facts-range.js'
 export { factsQueryInputV2Schema, factsRangeSchema } from './facts-range.js'

@@ -187,6 +187,18 @@ export {
   type UserDataExport,
 } from './data-export.js'
 export { assertDoneWhenTarget, DoneWhenTargetNotFoundError } from './done-when.js'
+// --- the evidence staging route (issue #662) ---
+export {
+  type EvidenceCommitmentRow,
+  type EvidenceProposalKey,
+  findEvidenceProposal,
+  findPendingResolutionProposal,
+  guardEvidenceStaging,
+  insertEvidenceProposal,
+  type MemoryReferenceRow,
+  readCommitmentForEvidence,
+  readMemoryReference,
+} from './evidence-proposals.js'
 export {
   FACT_PROPOSAL_COLUMNS,
   type FactProposalRow,
