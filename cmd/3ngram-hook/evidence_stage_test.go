@@ -47,7 +47,7 @@ func TestEvidenceStageIsTheOnlyWrite(t *testing.T) {
 			t.Errorf("%s: %s", name, strings.Join(v, "; "))
 		}
 	}
-	if strings.Join(scanned, " ") != "evidence_check.go evidence_done.go evidence_stage.go" {
+	if strings.Join(scanned, " ") != "evidence_check.go evidence_done.go evidence_launch.go evidence_stage.go" {
 		t.Errorf("scanned %v", scanned)
 	}
 }
