@@ -50,6 +50,7 @@ const applyProposal = vi.fn()
 const rejectProposal = vi.fn()
 const listScopes = vi.fn()
 const listSessionEvents = vi.fn()
+const listCommitmentsToCheck = vi.fn()
 // --- hook-facing session lifecycle (issue #166 step 5a) ---
 const openAgentSession = vi.fn()
 const closeAgentSession = vi.fn()
@@ -274,6 +275,7 @@ vi.mock('@3ngram/core', async () => ({
   rejectProposal,
   listScopes,
   listSessionEvents,
+  listCommitmentsToCheck,
   openAgentSession,
   closeAgentSession,
   heartbeatAgentSession,
@@ -436,6 +438,7 @@ describe('REST /api/v1 auth (X-API-Key OR session Bearer, issue #194)', () => {
     ['POST', `/api/v1/proposals/${NEW_ID}/apply`],
     ['POST', `/api/v1/proposals/${NEW_ID}/reject`],
     ['GET', `/api/v1/agent-sessions/${NEW_ID}/events`],
+    ['GET', '/api/v1/commitments/done-when'],
     ['GET', `/api/v1/agent-sessions/${NEW_ID}`],
     ['GET', `/api/v1/agent-sessions/${NEW_ID}/triage-attempts`],
     ['POST', '/api/v1/agent-sessions/open'],
@@ -3036,6 +3039,60 @@ describe('GET /api/v1/scopes', () => {
 // (docs/concepts/session-continuity.mdx layer 3). Thin-adapter contract only —
 // the paging, the ceiling and the payload projection are core/db's job; the
 // route validates, calls core, and shapes ISO timestamps.
+describe('GET /api/v1/commitments/done-when (issue #662)', () => {
+  const ROW = crypto.randomUUID()
+  const CURSOR = `2026-12-16T09:30:00.123456Z_${ROW}`
+  const item = {
+    id: ROW,
+    memoryId: NEW_ID,
+    status: 'open',
+    doneWhen: 'https://github.com/B3dmar/3ngram/pull/660',
+    updatedAt: '2026-12-16T09:30:00.000Z',
+  }
+
+  it('defaults the limit to 25 and returns the page as core shaped it', async () => {
+    const page = { commitments: [item], hasMore: true, nextCursor: CURSOR }
+    listCommitmentsToCheck.mockResolvedValue(page)
+    const res = await call('/api/v1/commitments/done-when', { key: VALID_KEY })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual(page)
+    expect(listCommitmentsToCheck).toHaveBeenCalledWith(TENANT, { limit: 25 })
+  })
+
+  it('passes the cursor and a coerced limit through', async () => {
+    listCommitmentsToCheck.mockResolvedValue({ commitments: [], hasMore: false, nextCursor: null })
+    const res = await call(`/api/v1/commitments/done-when?cursor=${CURSOR}&limit=3`, {
+      key: VALID_KEY,
+    })
+    expect(res.status).toBe(200)
+    expect(listCommitmentsToCheck).toHaveBeenCalledWith(TENANT, { cursor: CURSOR, limit: 3 })
+  })
+
+  it.each([
+    ['a limit over 25', '?limit=26'],
+    ['a zero limit', '?limit=0'],
+    ['a malformed cursor', '?cursor=nope'],
+    ['a bare commitment id as the cursor', `?cursor=${ROW}`],
+    ['an unknown key', '?cursro=x'],
+    ['a repeated limit', '?limit=1&limit=2'],
+  ])('400s %s before core', async (_label, query) => {
+    const res = await call(`/api/v1/commitments/done-when${query}`, { key: VALID_KEY })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'invalid_input' })
+    expect(listCommitmentsToCheck).not.toHaveBeenCalled()
+  })
+
+  it('500s rather than serving a page whose cursor disagrees with hasMore', async () => {
+    listCommitmentsToCheck.mockResolvedValue({
+      commitments: [item],
+      hasMore: false,
+      nextCursor: ROW,
+    })
+    const res = await call('/api/v1/commitments/done-when', { key: VALID_KEY })
+    expect(res.status).toBe(500)
+  })
+})
+
 describe('GET /api/v1/agent-sessions/:sessionRunId/events', () => {
   const RUN = crypto.randomUUID()
   const EVENT = crypto.randomUUID()
@@ -4143,6 +4200,13 @@ describe('access gate enforcement (#429)', () => {
     ['proposals.list (read)', 'GET', '/api/v1/proposals', undefined, listEdgeProposalsPage],
     ['stats (read)', 'GET', '/api/v1/stats', undefined, describeEnvironment],
     ['export (read)', 'GET', '/api/v1/export', undefined, exportUserData],
+    [
+      'commitments.done-when (read)',
+      'GET',
+      '/api/v1/commitments/done-when',
+      undefined,
+      listCommitmentsToCheck,
+    ],
     [
       'resolve (write)',
       'POST',

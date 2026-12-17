@@ -228,6 +228,7 @@ export {
   type ListOptions,
   type ListPage,
   type ListSessionEventsOptions,
+  listCommitmentsToCheck,
   listMemories,
   listMemoryFacets,
   listSessionEvents,
