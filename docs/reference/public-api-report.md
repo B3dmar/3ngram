@@ -47,7 +47,7 @@ its row here even when its name and kind are unchanged.
 | `REDACTED_FIELDS` | const | `cc90498724f8` |
 | `RateLimitStoreKind` | type | `3a817b8f7a7c` |
 | `RequestContext` | interface | `7b9320e0e681` |
-| `SessionCloserConfig` | interface | `f1a1b0fd8f50` |
+| `SessionCloserConfig` | interface | `e99bc1f1e409` |
 | `SessionTriageConfig` | interface | `40fdf97efdb3` |
 | `SmtpConfig` | interface | `c1dc0a71e623` |
 | `Surface` | type | `ec490e7783d6` |
@@ -121,7 +121,7 @@ its row here even when its name and kind are unchanged.
 | `OAuthConfig` | interface | `6f9291be795d` |
 | `OAuthJwk` | type | `6e67b6a3dcb5` |
 | `RateLimitStoreKind` | type | `3a817b8f7a7c` |
-| `SessionCloserConfig` | interface | `f1a1b0fd8f50` |
+| `SessionCloserConfig` | interface | `e99bc1f1e409` |
 | `SessionTriageConfig` | interface | `40fdf97efdb3` |
 | `SmtpConfig` | interface | `c1dc0a71e623` |
 | `SurfacingConfig` | interface | `c27fd84b0133` |
@@ -194,7 +194,7 @@ its row here even when its name and kind are unchanged.
 | `hashUserId` | function | `0a49beeaacde` |
 | `redactDeep` | function | `f8cde51e7351` |
 
-## `@3ngram/core` 0.23.0
+## `@3ngram/core` 0.24.0
 
 ### `.`
 
@@ -386,7 +386,7 @@ its row here even when its name and kind are unchanged.
 | `SessionCloserRepo` | interface | `e94170d8a1fb` |
 | `SessionEventRow` | interface | `9f8644041030` |
 | `SessionEventsPage` | interface | `c712271609d4` |
-| `SessionSweepOptions` | interface | `2a8490ec42eb` |
+| `SessionSweepOptions` | interface | `5b3efdab673b` |
 | `SessionSweepRepo` | interface | `ccf9ddfd0fe6` |
 | `SessionSweepResult` | interface | `e114e7717b5e` |
 | `SessionTriageAttempts` | interface | `967ff9c7e974` |
@@ -428,7 +428,7 @@ its row here even when its name and kind are unchanged.
 | `dbForgettingRepo` | const | `8458a5770e0a` |
 | `dbGcClientsRepo` | const | `9758cf7041e4` |
 | `dbSessionCloserRepo` | const | `0d7316e7ffee` |
-| `dbSessionSweepRepo` | function | `a35dac85f439` |
+| `dbSessionSweepRepo` | function | `d7262aeaf4d6` |
 | `dbSurfacingRepo` | const | `bd42a3f284fd` |
 | `deleteAccount` | function | `43aafd3f76ea` |
 | `deleteScope` | function | `8e460c0839b0` |
@@ -1710,7 +1710,7 @@ its row here even when its name and kind are unchanged.
 | `writeScopePolicyScopeRequirements` | const | `c084219b9c65` |
 | `writtenMemorySchema` | const | `3da9a2062563` |
 
-## `@3ngram/server` 1.16.1
+## `@3ngram/server` 1.17.0
 
 ### `./app`
 

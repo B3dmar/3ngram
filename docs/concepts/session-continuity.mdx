@@ -4,14 +4,24 @@ description: "Why session-boundary capture was removed, and the session-state pl
 icon: "arrows-rotate"
 ---
 
+<Warning>
+**The closer (layer 5) and the Stop nudge (layer 4) are deprecated.** The
+validation bar was measured and neither met it, so both stay default-off and
+will be removed. Session rows, the lease and its sweep, and write-time
+provenance stay. See [Deprecation](#deprecation).
+</Warning>
+
 **Status: shipped, default-off — the mechanism is built; the default-on
-behavior this page argues for is unmeasured and gated on the validation bar.**
-Every step of the plan below is implemented, step 7b included. Nothing here
-runs for a user who has not opted in: the Stop nudge ships behind
-`THREENGRAM_STOP_NUDGE=1` (`cmd/3ngram-hook/nudge.go`), registered for one
-harness, and the closer ships behind `SESSION_CLOSER_ENABLED`. Read the
-mechanism as shipped contract and the DEFAULT as an open proposal until the bar
-at the bottom of this page is measured.
+behavior this page argued for was measured against the validation bar and did
+not meet it.**
+Every step of the plan below is implemented, step 7b included. Neither the
+nudge nor the closer runs for a user who has not opted in: the Stop nudge ships
+behind `THREENGRAM_STOP_NUDGE=1` (`cmd/3ngram-hook/nudge.go`), registered for
+one harness, and the closer ships behind `SESSION_CLOSER_ENABLED`. The rest
+needs no opt-in: session rows and the Stop heartbeat run wherever the hook is
+installed, and the worker's lease-expiry sweep closes crashed sessions and
+clears stored excerpts whatever the closer flag says. Read the mechanism as
+shipped contract; its closer and nudge parts are deprecated.
 
 Step 7b is the gated Stop nudge hook: `3ngram-hook stop` heartbeats
 unconditionally and, behind the flag, calls the handshake and emits the
@@ -35,8 +45,9 @@ ship the hook-facing half of step 5, and `3ngram-hook briefing|stop|close`
 (step 5b) calls them from SessionStart, Stop and SessionEnd. Step 6 ships the
 **lease-expiry sweep and the resolve-only closer worker** (plus the worker image
 and Compose service), so the bookkeeping is now CONSUMED — but the closer is
-**default-off** (`SESSION_CLOSER_ENABLED`) until the validation bar below is
-measured. Tracked as
+**default-off** (`SESSION_CLOSER_ENABLED`): the validation bar below was
+measured and not met, and the closer is deprecated (see
+[Deprecation](#deprecation)). Tracked as
 [issue #166](https://github.com/B3dmar/3ngram/issues/166). The cheap half of that issue
 (chunked debrief, keep the 2000-character cap, optional `debrief.project`) shipped in
 v1.4.4. This page is the remainder.
@@ -442,8 +453,10 @@ Every **main-agent Stop** persists a bounded `last_assistant_message` onto
 carries it is the unconditional half of the hook. PreCompact may also
 snapshot; it is not the only writer. Ordinary sessions never compact, and SessionEnd
 has no final-message field — without the Stop path the closer sees null in the
-common case. Retention is unchanged: clear only after the closer durably consumes
-the excerpt (or a TTL sweep). Explicit close must not clear it first.
+common case. Retention: clear only after the closer durably consumes the
+excerpt, or in the sweep's TTL leg (after the TTL with the closer on; at the
+first sweep after close with it off, at most 100 rows per tenant per sweep).
+Explicit close must not clear it first.
 
 PreCompact must not open a session and must not restamp briefing fields.
 
@@ -608,7 +621,8 @@ The envelope's one content field, `lastResolutionReason: string | null` (issue
 ## Layer 4 — Stop is a nudge
 
 <Note>
-**Shipped, default-off (step 7b).** `3ngram-hook stop` (`cmd/3ngram-hook/stop.go`,
+**Deprecated** ([Deprecation](#deprecation)). **Shipped, default-off (step 7b).**
+`3ngram-hook stop` (`cmd/3ngram-hook/stop.go`,
 `nudge.go`) heartbeats unconditionally and runs the handshake only behind
 `THREENGRAM_STOP_NUDGE=1`. With the flag unset it is byte-for-byte the
 heartbeat-only Stop of step 5b and calls no triage route at all. `heartbeat`
@@ -895,10 +909,12 @@ where the guard cannot tell, the plugin copy runs too, and a few setups it canno
 see (listed in the hook README) can make it stand down wrongly. Registering the
 hooks in one place keeps each lifecycle call to one per event.
 
-Default-off until the validation bar in the plan says otherwise. **Claude Code is
+Default-off: the validation bar in the plan was measured and not met, and the
+nudge is deprecated (see [Deprecation](#deprecation)). **Claude Code was
 the one registered harness** for the validation phase: `cmd/3ngram-hook/README.md`
-documents enabling the flag there, and the Codex section ships the envelope but
-explicitly defers registration until the bar holds — an ungated triage on a
+still documents enabling the flag there, marked deprecated, and the Codex
+section ships the envelope but
+defers registration, now for good since the nudge is deprecated — an ungated triage on a
 harness with no continuation cap is an infinite turn loop, not an annoyance.
 
 One empirical caveat is recorded rather than assumed away. Anthropic's shipped
@@ -913,15 +929,21 @@ relying on the nudge.
 ## Layer 5 — closer worker
 
 <Note>
+**The closer is deprecated** ([Deprecation](#deprecation)); the sweep stays.
 **Shipped, default-off (step 6).** `apps/worker` runs the `session-sweep`
 repeatable job and the `session-closer` on-demand job on the existing
-`admin-maintenance` queue. Both are behind `SESSION_CLOSER_ENABLED` (default
-`false`), which is a **kill switch, not just a first-boot default**: BullMQ job
-schedulers are durable in Redis, so turning the flag off REMOVES the registered
-sweep scheduler and additionally makes both processors no-op, and a deployment
-that once ran with it on stops closing rows and stops billing generation.
-Turning it on is the measured decision the validation bar below governs, not a
-config convenience. `apps/worker/Dockerfile` plus the `worker` service in BOTH
+`admin-maintenance` queue. The closer is behind `SESSION_CLOSER_ENABLED`
+(default `false`), which is a **kill switch, not just a first-boot default**:
+turning the flag off makes the closer processor no-op, including closer jobs
+already in the queue, and the sweep then enqueues nothing, so a deployment that
+once ran with it on stops billing generation. The sweep itself runs whatever
+the flag says, because the Stop heartbeat stores an excerpt either way: it
+closes crashed sessions and clears excerpts, and with the flag off it clears
+every closed row's excerpt without waiting out the TTL, since no closer will
+read it. Like the sweep's other legs this is bounded at 100 rows per tenant per
+pass (`MAX_SESSION_SWEEP_BATCH`), so a backlog clears over several passes.
+The validation bar below was measured and not met, so the closer does not go
+default-on and is deprecated. `apps/worker/Dockerfile` plus the `worker` service in BOTH
 `docker-compose.yml` and `compose.selfhost.yml` ship with it.
 
 The generation is **metered**: `session.closer` is a registered
@@ -1291,9 +1313,9 @@ prose here.
 | 4 | ~~Typed provenance read (bounded, paginated)~~ | Closer and nudge can list this run's writes |
 | 5a | ~~REST open / close (natural key, no epoch) / heartbeat / prompt render~~ | Natural-key addressing, idempotency and the lease/epoch rules hold under RLS |
 | 5b | ~~Hook SessionStart **and a heartbeat-only Stop** that also snapshots `last_assistant_message`. Compact re-injects `sessionRunId`~~ | Lease stays live across completed turns; resume/compact/crash still hold |
-| 6 | ~~Closer v1: **resolve only** + lease-expiry sweep + worker image/Compose. Live re-read before resolve~~ | **Shipped default-off.** Commitment-recall **improvement** vs 0% is the bar for default-on; no new-atom `remember` |
+| 6 | ~~Closer v1: **resolve only** + lease-expiry sweep + worker image/Compose. Live re-read before resolve~~ | **Shipped default-off; deprecated.** Commitment-recall **improvement** vs 0% was the bar for default-on, measured and not met; no new-atom `remember` |
 | 7a | ~~Triage routes: server-side entry rule + debounce, pending/complete/expire/overflow, cumulative event-id watermark, write-time re-arm~~ | **Shipped.** Complete only with provenance since attempt begin; a stale attempt cannot clobber a newer one, including a closer's |
-| 7b | ~~Gated Stop nudge hook, one project, one harness, default-off~~ | **Shipped; default-off, validation bar pending.** The hook injects only on `armed`; the numeric self-cap is the server's `pending` state, so it holds without `stop_hook_active`; `stop_hook_active` finalizes and never injects |
+| 7b | ~~Gated Stop nudge hook, one project, one harness, default-off~~ | **Shipped; default-off, deprecated (bar measured, not met).** The hook injects only on `armed`; the numeric self-cap is the server's `pending` state, so it holds without `stop_hook_active`; `stop_hook_active` finalizes and never injects |
 
 **Validation bar** (go/no-go for default-on, closer and nudge separately):
 
@@ -1306,11 +1328,40 @@ prose here.
 
 A recall-only pass would contradict this page's own thesis.
 
-**Do not enable step 7b on Codex. Do not turn it default-on until the bar
-holds.** Both still stand now that the hook exists: the Codex envelope ships but
+**Do not enable step 7b on Codex. Do not turn it default-on: the bar was
+measured and not met.** Both still stand now that the hook exists: the Codex envelope ships but
 its registration is deferred, and `THREENGRAM_STOP_NUDGE` defaults off, so the
 7a routes remain uncalled for anyone who has not opted in. They only ever answer
 `armed` — the injection decision stays with the hook.
+
+## Deprecation
+
+The validation bar was scored over 12 qualifying runs, and the verdict was
+accepted on 2026-11-10 ([issue #166](https://github.com/B3dmar/3ngram/issues/166)):
+
+- **Closer:** commitment recall was 1 of 137 briefed commitments (0.7%), against
+  0 of 231 at baseline. Nominally positive, it rests on a single capture.
+- **Stop nudge:** its turn cost was not measurable (the scorer read the wrong
+  field), its ignore rate and repeated-trigger rate had no read path, and the
+  duplicate row was not met.
+
+Neither may go default-on, so both are **deprecated**: the closer (layer 5,
+`SESSION_CLOSER_ENABLED`), the Stop nudge (layer 4, `THREENGRAM_STOP_NUDGE`) and
+what only they use. What stays: `agent_sessions` and its lease (layer 1),
+write-time provenance and its typed read (layers 2 and 3), SessionEnd as close
+(layer 6), and the lease-expiry sweep, which runs whatever the closer flag says.
+
+Removal, one step per release, tracked in
+[issue #673](https://github.com/B3dmar/3ngram/issues/673):
+
+| Step | Change |
+|---|---|
+| 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). While `SESSION_CLOSER_ENABLED` is on, the resident worker warns at boot and each one-shot `session-sweep` run warns ([#661](https://github.com/B3dmar/3ngram/pull/661)). |
+| 2 | The Stop hook stops sending `last_assistant_message`, and the heartbeat route ignores the field. |
+| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. |
+
+From step 1 a deployment can turn `SESSION_CLOSER_ENABLED` off at any time:
+crashed sessions still close and excerpts still clear.
 
 ## Open questions
 

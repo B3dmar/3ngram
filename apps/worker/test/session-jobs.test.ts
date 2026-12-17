@@ -62,6 +62,7 @@ async function bootQueues(closerEnabled: boolean, forgettingEnabled = false) {
   }[] = []
   const upsert = vi.fn(async () => ({}))
   const removeScheduler = vi.fn(async () => true)
+  const logger = { info: vi.fn(), warn: vi.fn(), error: vi.fn() }
 
   vi.doMock('bullmq', () => ({
     Queue: class {
@@ -89,7 +90,7 @@ async function bootQueues(closerEnabled: boolean, forgettingEnabled = false) {
     },
   }))
   vi.doMock('@3ngram/config', () => ({
-    log: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+    log: () => logger,
     loadLlmGatewayConfig: () => undefined,
     loadJevGatewayConfig: () => undefined,
     loadSessionCloserConfig: () => ({ enabled: closerEnabled }),
@@ -134,7 +135,17 @@ async function bootQueues(closerEnabled: boolean, forgettingEnabled = false) {
 
   const { startQueues } = await import('../src/queues.js')
   const handles = await startQueues({} as never)
-  return { handles, processor, added, upsert, removeScheduler, sweepRun, closerRun, forgettingRun }
+  return {
+    handles,
+    processor,
+    added,
+    upsert,
+    removeScheduler,
+    sweepRun,
+    closerRun,
+    forgettingRun,
+    logger,
+  }
 }
 
 function unmountQueues(): void {
@@ -155,12 +166,13 @@ function unmountQueues(): void {
 afterEach(unmountQueues)
 
 describe('queue wiring — the closer is default-off', () => {
-  it('does NOT register the sweep scheduler when the flag is unset', async () => {
+  it('registers the sweep scheduler even when the flag is unset', async () => {
+    // The sweep closes crashed sessions and clears stored excerpts, and the Stop
+    // heartbeat stores an excerpt whatever the flag says. Only the closer
+    // enqueue is withheld (see the kill-switch block below).
     const { upsert } = await bootQueues(false)
-    // The three pre-existing repeatable jobs, and nothing else. With no sweep
-    // there is no producer, so no closer job and no LLM spend.
-    expect(upsert).toHaveBeenCalledTimes(3)
-    expect(upsert.mock.calls.map(([name]) => name)).not.toContain('session-sweep')
+    expect(upsert).toHaveBeenCalledTimes(4)
+    expect(upsert.mock.calls.map(([name]) => name)).toContain('session-sweep')
     unmountQueues()
   })
 
@@ -221,15 +233,29 @@ describe('queue wiring — dispatch and enqueue', () => {
   })
 })
 
-describe('the flag is a KILL SWITCH, not just a first-boot default', () => {
-  it('REMOVES the durable scheduler when the flag is off', async () => {
-    // BullMQ writes a repeat entry into Redis that outlives the process, so a
-    // deployment that once ran with the closer on would otherwise keep sweeping
-    // forever from a scheduler no code registers any more — still closing rows,
-    // still billing generation. Skipping the upsert is not enough; the entry has
-    // to go.
+describe('the closer is deprecated', () => {
+  const deprecations = (logger: { warn: ReturnType<typeof vi.fn> }) =>
+    logger.warn.mock.calls.filter(([, msg]) => /deprecated/.test(String(msg)))
+
+  it('warns once at boot while the flag is on', async () => {
+    const { logger } = await bootQueues(true)
+    expect(deprecations(logger)).toEqual([[{ flag: 'SESSION_CLOSER_ENABLED' }, expect.any(String)]])
+    unmountQueues()
+  })
+
+  it('says nothing while the flag is off', async () => {
+    const { logger } = await bootQueues(false)
+    expect(deprecations(logger)).toEqual([])
+    unmountQueues()
+  })
+})
+
+describe('the flag is a KILL SWITCH for the closer, not for the sweep', () => {
+  it('keeps the sweep scheduler when the flag is off', async () => {
+    // Turning the closer off must not stop crashed sessions closing or stored
+    // excerpts clearing.
     const { removeScheduler } = await bootQueues(false)
-    expect(removeScheduler).toHaveBeenCalledWith('session-sweep')
+    expect(removeScheduler).not.toHaveBeenCalledWith('session-sweep')
     unmountQueues()
   })
 
@@ -239,13 +265,15 @@ describe('the flag is a KILL SWITCH, not just a first-boot default', () => {
     unmountQueues()
   })
 
-  it('no-ops a residual sweep job that arrives after disabling', async () => {
-    // The queue can still hold work produced while the flag was on, and a
-    // scheduler removal does not drain it.
-    const { processor, sweepRun } = await bootQueues(false)
+  it('runs the sweep with no enqueue port while disabled', async () => {
+    // With no port the sweep only closes leases and clears excerpts: nothing it
+    // finds reaches the closer queue, so nothing spends on generation.
+    const { processor, sweepRun, added } = await bootQueues(false)
     const result = await processor?.({ name: 'session-sweep' })
-    expect(sweepRun).not.toHaveBeenCalled()
-    expect(result).toEqual({ skipped: 'closer-disabled' })
+    expect(sweepRun).toHaveBeenCalledOnce()
+    expect(sweepRun.mock.calls[0]?.[0]).toBeUndefined()
+    expect(result).not.toEqual({ skipped: 'closer-disabled' })
+    expect(added).toHaveLength(0)
     unmountQueues()
   })
 

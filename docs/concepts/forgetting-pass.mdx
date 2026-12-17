@@ -176,7 +176,7 @@ CREATE INDEX retention_proposals_review_idx ON retention_proposals (user_id, sta
 
 ## Flag and schedule
 
-The pattern is `SESSION_CLOSER_ENABLED`:
+The flag is a default-off kill switch:
 - `FORGETTING_PASS_ENABLED` in `packages/config`, a `stringbool` that defaults to false, loaded with `loadForgettingPassConfig()`.
 - **Resident worker:** with the flag on, upsert a job scheduler at `0 30 4 * * *`, daily at 04:30 UTC, clear of the hourly consolidation tick. With it off, remove the scheduler, and gate the processor so a residual job completes as a no-op.
 - **One-shot:** add `forgetting-pass` to `ONCE_JOBS`. With the flag off it exits 0 without reading anything. Add a row to the [operate](/operate) job table (`30 4 * * *`).

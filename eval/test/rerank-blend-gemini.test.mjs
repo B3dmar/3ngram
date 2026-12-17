@@ -448,8 +448,16 @@ test('judge.mjs isolates per-question timeouts and gateway errors with content-f
         return
       }
       if (prompt.includes('Q2 slow')) {
-        await new Promise((r) => setTimeout(r, 250))
-        if (!res.writableEnded) {
+        // Hold the answer until the client gives up, so this question times out
+        // however slow the runner is. The cap only stops a stuck test.
+        await new Promise((resolve) => {
+          const cap = setTimeout(resolve, 5_000)
+          res.on('close', () => {
+            clearTimeout(cap)
+            resolve()
+          })
+        })
+        if (!res.writableEnded && !res.destroyed) {
           res.writeHead(200, { 'content-type': 'application/json' })
           res.end(JSON.stringify({ choices: [{ message: { content: 'Berlin' } }] }))
         }
@@ -463,12 +471,15 @@ test('judge.mjs isolates per-question timeouts and gateway errors with content-f
       const gw = createJudgeGateway({
         [GATEWAY_API_KEY_ENV]: 'sk-test',
         LLM_GATEWAY_URL: origin,
-        [JUDGE_TIMEOUT_ENV]: '60',
+        // 2s, not tens of ms: the first question also pays for the process's
+        // first HTTP request, which took over 60ms on a loaded CI runner, and
+        // q_ok makes two requests inside one budget.
+        [JUDGE_TIMEOUT_ENV]: '2000',
       })
       const result = await runJudge(dataset, gw, {
         k: 5,
         fixture: 'unit',
-        timeoutMs: 60,
+        timeoutMs: 2_000,
         logError: (line) => logs.push(line),
       })
       assert.equal(result.questions, 3)

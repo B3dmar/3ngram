@@ -42,16 +42,19 @@ export class CloserDrainError extends Error {
  * sweepSessions resolves. A sweep that throws drains nothing. isLastAttempt is
  * true because there is no in-process retry: each failure stamps
  * closer_next_attempt_at once (#184) and the next sweep tick is the retry.
+ * With the closer disabled the sweep still runs, without an enqueuer: leases
+ * close and excerpts clear, and no gateway is built.
  */
 async function runSessionSweepOnce(job: OnceJob): Promise<unknown> {
+  const { runSessionSweep } = await import('./jobs/session-sweep.js')
   if (!loadSessionCloserConfig().enabled) {
-    log().info({ job, skipped: 'closer-disabled' }, 'worker once: session closer disabled')
-    return { skipped: 'closer-disabled' }
+    log().info({ job, closer: 'disabled' }, 'worker once: session closer disabled, sweep only')
+    return { sweep: await runSessionSweep(), skipped: 'closer-disabled' }
   }
   const { createCloserCollector } = await import('./once-closer.js')
-  const { buildCloserDeps } = await import('./closer-deps.js')
-  const { runSessionSweep } = await import('./jobs/session-sweep.js')
+  const { buildCloserDeps, warnCloserDeprecated } = await import('./closer-deps.js')
   const { runSessionCloser } = await import('./jobs/session-closer.js')
+  warnCloserDeprecated()
   const { gateway, budget } = buildCloserDeps()
   const collector = createCloserCollector()
   const sweep = await runSessionSweep(collector.enqueue)

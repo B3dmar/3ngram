@@ -36,7 +36,7 @@ You review proposals with the `review_proposals` tool. It is an ordinary MCP too
 |---|---|---|
 | Consolidation | the hourly consolidation pass | Yes, wherever the worker runs |
 | Extracted fact | nothing yet | No: the extractor is not built ([#228](https://github.com/B3dmar/3ngram/issues/228)) |
-| Resolution | the session closer | No: off by default, plus a judgment opt-in |
+| Resolution | the session closer (deprecated) | No: off by default, plus a judgment opt-in |
 | Retention | the [forgetting pass](/concepts/forgetting-pass) | No: off by default, plus a judgment opt-in |
 
 The judgment opt-in is per account and off by default (`PUT /api/v1/settings/judgment`). Resolution and retention proposals also need a deployment with a judgment gateway, and each pass has its own deployment flag, `SESSION_CLOSER_ENABLED` and `FORGETTING_PASS_ENABLED`, both off by default.
@@ -57,6 +57,10 @@ Nothing stages these today. The review side is built so that an extractor, once 
 - **Reject:** no fact is written. The same claim can be proposed again later.
 
 ### Resolution proposals
+
+<Warning>
+The session closer that stages these proposals is deprecated: it did not meet its validation bar and will be removed ([Session continuity](/concepts/session-continuity#deprecation)). Until then, the rest of this section holds for a deployment that still runs it.
+</Warning>
 
 - **When it appears:** only with the session closer on and the judgment opt-in set. After a session tracked by the `3ngram-hook` SessionStart briefing ends, the closer asks a judgment model whether each commitment that session was briefed on is done. At 0.9 or above it resolves the commitment itself. From 0.5 up to 0.9 it stages a resolution proposal. Below 0.5 it writes nothing.
 - **What you see:** the commitment's memory id, the session run id and the judged probability.

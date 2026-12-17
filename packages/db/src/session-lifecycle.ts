@@ -375,7 +375,8 @@ export interface CloseSessionResult {
  * Deliberately does NOT touch `last_seen_at`: an explicit close freezes it, so
  * `closed_at <= last_seen_at + lease` keeps identifying this as a SessionEnd
  * rather than a sweeper's implicit close, forever. It also does not clear
- * `last_message_excerpt` — only the closer, once it has durably consumed it.
+ * `last_message_excerpt` — only the closer, once it has durably consumed it, or
+ * the session sweep's TTL leg does.
  *
  * READ THE ROW UNDER A LOCK, then write. An earlier shape ran a guarded
  * `WHERE closed_at IS NULL` UPDATE and, on zero rows, re-read to decide between

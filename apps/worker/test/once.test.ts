@@ -5,8 +5,9 @@
 // once a pass ran, and that the BullMQ/Redis graph is never loaded.
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+const logger = vi.hoisted(() => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }))
 vi.mock('@3ngram/config', () => ({
-  log: () => ({ info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+  log: () => logger,
   loadEnv: vi.fn(),
   loadSessionCloserConfig: vi.fn(() => ({ enabled: true })),
   loadForgettingPassConfig: vi.fn(() => ({ enabled: true })),
@@ -122,11 +123,21 @@ describe('worker once: usage errors', () => {
 })
 
 describe('worker once: session-sweep', () => {
-  it('with the closer disabled exits 0 without sweeping', async () => {
+  it('with the closer disabled sweeps without an enqueuer, drains nothing and exits 0', async () => {
     vi.mocked(loadSessionCloserConfig).mockReturnValueOnce({ enabled: false } as never)
+    vi.mocked(runSessionSweep).mockImplementationOnce(async () => ({}) as never)
     expect(await main(argv('session-sweep'))).toBe(0)
-    expect(runSessionSweep).not.toHaveBeenCalled()
+    expect(runSessionSweep).toHaveBeenCalledOnce()
+    expect(vi.mocked(runSessionSweep).mock.calls[0]?.[0]).toBeUndefined()
     expect(runSessionCloser).not.toHaveBeenCalled()
+    expect(closeDb).toHaveBeenCalledTimes(1)
+    expect(logger.warn).not.toHaveBeenCalled()
+  })
+
+  it('with the closer enabled warns once that it is deprecated', async () => {
+    expect(await main(argv('session-sweep'))).toBe(0)
+    const deprecations = logger.warn.mock.calls.filter(([, msg]) => /deprecated/.test(String(msg)))
+    expect(deprecations).toEqual([[{ flag: 'SESSION_CLOSER_ENABLED' }, expect.any(String)]])
   })
 
   it('drains deduped closers after the sweep resolves, as last attempts, and exits 0', async () => {
