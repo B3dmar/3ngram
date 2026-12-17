@@ -93,3 +93,13 @@ commitment counts as due within 7 days, so the `today` list includes it.
   (it refuses, saying so). No memory write is made. The run loads a copy of the plugin named
   `3ngram-check`, so an installed `3ngram` plugin cannot shadow its skills
   ([`claude.ts`](claude.ts)), and points `gh` at an empty config.
+- `node plugins/3ngram/tests/fixture/check-debrief.ts [model]` runs `/3ngram:debrief` through
+  `claude -p` (default model `sonnet`) as a scripted conversation (`--session-id`, then
+  `--resume`) with account A's key and a sign-in as account A, in a `widgets` repository on
+  `feat/export` with uncommitted work in it and in a linked worktree. It checks that the debrief
+  lists both checkouts' changes; that answering `none` makes no memory write; that answering with
+  two of the proposal numbers makes exactly those two writes, once with the first two and once,
+  from a reset, with the handoff note (which supersedes the branch's current note) and the
+  commitment to resolve; that git state (status, branches, worktrees, stashes, commits) is
+  unchanged; and that in a repository mapped to account B it refuses, naming both accounts. The
+  scripted turns before the debrief get no 3ngram tool, so only the debrief can write.

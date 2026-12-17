@@ -119,7 +119,7 @@ beforeAll(async () => {
   process.env.OAUTH_JWKS = TEST_JWKS
   resetEnvCache()
   clientId = await ensureTestClient(ownerPool)
-  server = createTestApp({ gateway }).listen(0)
+  server = createTestApp({ gateway }).listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
