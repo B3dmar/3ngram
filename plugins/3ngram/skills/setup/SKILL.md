@@ -46,7 +46,10 @@ Type yes to continue.
 - **The hook**, from `install-hook plan`'s `action`. `install`: the download and install lines.
   `replace-on-yes`: the download line, and `Will replace  <installed> (<installed_version>,
   older than the pinned <tag>)`. `keep`: `Keeps         <installed> (<installed_version>)`.
-  `keep-elsewhere`: `Uses          <installed> (<installed_version>), found on PATH`.
+  `keep-elsewhere`: `Uses          <installed> (<installed_version>), found on PATH`. With `keep`
+  or `replace-on-yes`, when the plan also prints `first_on_path=`, add `Leaves as is
+  <first_on_path>, which comes first on PATH, so it is the hook that runs. Remove it, or put
+  ~/.local/bin before its folder on PATH, to run the pinned one.`
 - **The PATH line**, from `path-line plan`'s `action`, except with `keep-elsewhere`, which needs
   none. `add`: the `Will add` line. `present`: `PATH line     already in <profile>`. `print`:
   `Add yourself  <line>  to your shell's profile (setup writes none for <shell>)`. `none`: no line.
@@ -69,7 +72,8 @@ With `install`, run `install-hook install`; with `replace-on-yes`, `install-hook
 `3ngram setup stopped:`, quote that line, say `Nothing else was written.`, and stop: no later
 step runs. Then, when `path-line plan` said `add` and `install-hook plan` did not say
 `keep-elsewhere` (the list showed no PATH line then), run `path-line add`. Report:
-`1. Hook binary   installed, digest matches` (or `kept <installed_version>`), then
+`1. Hook binary   installed, digest matches` (or `kept <installed_version>`), with the
+`first_on_path` sentence from the list again when the plan printed one, then
 `PATH line added to <profile>` (or `failed` with the line to add by hand).
 
 ## 3. API key

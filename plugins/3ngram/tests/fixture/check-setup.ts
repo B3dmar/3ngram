@@ -27,6 +27,7 @@
 
 import { randomUUID } from 'node:crypto'
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -335,6 +336,32 @@ check(instance.store().writes.length === writesBefore, 'yes: no memory write')
     readFileSync(join(h.home, '.zshrc'), 'utf8') === `${LINE}\n`,
     'claude-only: the PATH line is not added again',
   )
+}
+
+// 4. An older copy earlier on PATH than the pinned one: the list says which
+// runs. Answered no, so nothing is written.
+{
+  const earlier = join(base, 'earlier-bin')
+  mkdirSync(earlier)
+  const older = join(earlier, '3ngram-hook')
+  writeFileSync(
+    older,
+    `#!/bin/sh\n[ "$1" = version ] && { echo "3ngram-hook 3ngram-hook-v1.0.0"; exit 0; }\nexec '${hook}' "$@"\n`,
+  )
+  chmodSync(older, 0o755)
+  const envFile = join(base, 'home-earlier.env')
+  writeFileSync(
+    envFile,
+    readFileSync(h.envFile, 'utf8').replace("export PATH='", `export PATH='${earlier}:`),
+  )
+  const before = JSON.stringify(files(h.home))
+  const repoEarlier = await repository('widgets-earlier')
+  const reply = await conversation(repoEarlier, envFile, (_, turn) => (turn === 0 ? 'no' : null))
+  check(
+    reply.includes(older) && /first on PATH/i.test(reply),
+    'earlier copy: the list names the hook that runs first',
+  )
+  check(JSON.stringify(files(h.home)) === before, 'earlier copy: nothing written on no')
 }
 
 await instance.close()
