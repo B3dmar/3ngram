@@ -51,20 +51,20 @@ test('verify: the hook report, and its exit status as a result', () => {
   const bin = join(home, '.local', 'bin')
   mkdirSync(bin, { recursive: true })
   const hook = join(bin, '3ngram-hook')
-  for (const [code, result] of [
-    [0, 'ok'],
-    [1, 'no_key'],
-    [2, 'failed'],
+  for (const [code, briefing, result] of [
+    [0, '  briefing: 200', 'ok'],
+    [1, '', 'no_key'],
+    [2, '  briefing: 401', 'rejected'],
+    [2, '', 'unreachable'],
+    [2, '  briefing: 503', 'failed'],
   ] as const) {
+    const lines = ['  API key:  3ng_abcd… (40 chars)', ...(briefing ? [briefing] : [])]
     writeFileSync(
       hook,
-      `#!/bin/sh\n[ "$1" = verify ] || exit 9\necho "  API key:  3ng_abcd… (40 chars)"\necho "advice for a terminal" >&2\nexit ${code}\n`,
+      `#!/bin/sh\n[ "$1" = verify ] || exit 9\n${lines.map((l) => `echo "${l}"`).join('\n')}\necho "advice for a terminal" >&2\nexit ${code}\n`,
     )
     chmodSync(hook, 0o755)
-    assert.deepEqual(keyFile(env, 'verify'), [
-      '  API key:  3ng_abcd… (40 chars)',
-      `result=${result}`,
-    ])
+    assert.deepEqual(keyFile(env, 'verify'), [...lines, `result=${result}`])
   }
 })
 

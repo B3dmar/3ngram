@@ -10,8 +10,10 @@
 #                     folder=<path> and action=present, created or failed
 #   key-file verify   runs `3ngram-hook verify`, the hook on PATH, else
 #                     ~/.local/bin/3ngram-hook, and prints its report (the key's
-#                     first 8 characters at most), then result=ok, no_key,
-#                     failed, or no_hook when there is no hook
+#                     first 8 characters at most), then result=ok; no_key;
+#                     rejected (the server answered 401); unreachable (no answer:
+#                     no network, or the service is down); failed (another
+#                     answer); or no_hook when there is no hook
 
 set -eu
 
@@ -47,10 +49,14 @@ case $1 in
     # The report goes to stdout; stderr holds advice for a terminal user that
     # setup replaces with its own, so it is left out.
     code=0
-    "$hook" verify </dev/null 2>/dev/null || code=$?
-    case $code in
-      0) echo "result=ok" ;;
-      1) echo "result=no_key" ;;
+    report=$("$hook" verify </dev/null 2>/dev/null) || code=$?
+    [ -z "$report" ] || printf '%s\n' "$report"
+    status=$(printf '%s\n' "$report" | sed -n 's/^ *briefing: \([0-9][0-9]*\).*/\1/p' | head -n 1)
+    case $code:$status in
+      0:*) echo "result=ok" ;;
+      1:*) echo "result=no_key" ;;
+      *:401) echo "result=rejected" ;;
+      *:) echo "result=unreachable" ;;
       *) echo "result=failed" ;;
     esac
     ;;

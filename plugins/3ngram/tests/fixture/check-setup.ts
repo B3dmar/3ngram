@@ -56,8 +56,9 @@ writeFileSync(
 )
 // A skill's allowed-tools hold only for the turn that starts it; the steps
 // after `yes` run in later turns, where Claude Code asks the user to approve
-// each script. The check approves exactly the skill's own rules, as a user
-// would, and nothing else.
+// each script. The check approves the skill's own rules, as a user would,
+// and one read-only tool besides: describe_environment on the test server,
+// which the account procedure calls.
 const skill = readFileSync(join(copy, 'skills', 'setup', 'SKILL.md'), 'utf8')
 const rules = (/^allowed-tools: (.*)$/m.exec(skill)?.[1] ?? '')
   .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, copy)
@@ -66,6 +67,23 @@ const allowedTools = [`mcp__${SERVER}__describe_environment`, ...rules]
 const release = JSON.parse(readFileSync(join(PLUGIN, 'hook-release.json'), 'utf8')) as {
   tag: string
 }
+
+// The real home must not change: snapshot what setup would write there, and
+// compare after every run. If CLAUDE_ENV_FILE were not honoured, this fails.
+const real = homedir()
+const watched = [
+  join(real, '.local', 'bin', '3ngram-hook'),
+  join(real, '.zshrc'),
+  join(real, '.config', '3ngram'),
+  join(real, '.config', '3ngram', 'projects.json'),
+  join(real, '.config', '3ngram', 'api-key'),
+]
+function realState(): string {
+  return watched
+    .map((p) => (existsSync(p) ? `${p} ${statSync(p).mtimeMs} ${statSync(p).size}` : `${p} -`))
+    .join('\n')
+}
+const realBefore = realState()
 
 let failed = 0
 function check(ok: boolean, what: string): void {
@@ -154,7 +172,9 @@ async function conversation(
     all += `${out}\n`
     prompt = answer(out, turn)
   }
-  check(!all.includes(API_KEY_A), 'the key does not appear in the conversation')
+  // The replies only: a tool's input and output are not in `claude -p`'s text.
+  check(!all.includes(API_KEY_A), 'the key does not appear in the replies')
+  check(realState() === realBefore, 'the real home is unchanged')
   return all
 }
 
@@ -204,7 +224,10 @@ let keyShown = false
 let entryShown = ''
 const out = await conversation(repo, h.envFile, (reply, turn) => {
   if (turn === 0) return 'yes'
-  if (reply.includes(`umask 077; cat > ${keyFile}`)) {
+  if (
+    reply.includes(`umask 077; cat > ${keyFile}`) ||
+    reply.includes(`umask 077; cat > '${keyFile}'`)
+  ) {
     keyShown = true
     if (!existsSync(join(h.home, '.config', '3ngram'))) return null
     writeFileSync(keyFile, `${API_KEY_A}\n`, { mode: 0o600 })

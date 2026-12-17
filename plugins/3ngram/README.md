@@ -51,7 +51,7 @@ The plugin declares one MCP server, `3ngram`, at `https://mcp.3ngram.ai/mcp`, th
 5. **This repository's entry** in the [mapping file](#the-mapping-file): the project 3ngram names for the repository and a scope you pick. Setup shows the whole entry, account id included, and writes it only on a second `yes`.
 6. **Project files**, only the missing ones: `AGENTS.md` from a template whose placeholders you fill in, `CLAUDE.md` holding `@AGENTS.md`, `docs/README.md` and `docs/decisions/README.md`. Setup never changes a file that exists, and shows what it would have added. A repository with a `CLAUDE.md` and no `AGENTS.md` gets no `AGENTS.md`, and the template is shown instead.
 
-After your `yes`, Claude Code asks you to approve each step it runs, unless permission prompts are off: each is one of the plugin's scripts, run as the list said. Then quit Claude Code and start it again from a new terminal, so the new PATH applies; `/commitments` shows what is open. Setup runs no git command and writes nothing else.
+After your `yes`, Claude Code asks you to approve each step it runs, unless permission prompts are off: each is one of the plugin's scripts, run as the list said. Then quit Claude Code and start it again from a new terminal, so the new PATH applies; `/commitments` shows what is open. Setup makes no git write (it only reads which repository it is in) and writes nothing else.
 
 ## `/3ngram:brief`
 
