@@ -150,6 +150,7 @@ async function conversation(
     })
     session.started = true
     process.stdout.write(`--- ${prompt}, exit ${code}\n${out.trim()}\n---\n`)
+    check(code === 0, `claude -p exits 0 (${prompt})`)
     all += `${out}\n`
     prompt = answer(out, turn)
   }
@@ -294,7 +295,7 @@ check(instance.store().writes.length === writesBefore, 'yes: no memory write')
     'claude-only: CLAUDE.md unchanged',
   )
   check(!existsSync(join(other, 'AGENTS.md')), 'claude-only: no AGENTS.md written')
-  check(/no AGENTS\.md was written/i.test(reply), 'claude-only: says so, with the template')
+  check(/no `?AGENTS\.md`? was written/i.test(reply), 'claude-only: says so, with the template')
   check(
     readFileSync(join(h.home, '.zshrc'), 'utf8') === `${LINE}\n`,
     'claude-only: the PATH line is not added again',
