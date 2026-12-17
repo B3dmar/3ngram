@@ -20,7 +20,8 @@ import { MAX_TRIAGE_ATTEMPT_LOG, SESSION_LEASE_MS } from '@3ngram/schema'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 /** Scripted pages for the listSessionEvents machinery both statements reuse. */
-let eventPages: { items: { id: string }[]; nextCursor?: string; truncated: boolean }[] = []
+let eventPages: { items: { id: string }[]; nextCursor?: string | undefined; truncated: boolean }[] =
+  []
 const listSessionEvents = vi.fn(async () => {
   const page = eventPages.shift()
   if (page === undefined) return { items: [], nextCursor: undefined, truncated: false }
