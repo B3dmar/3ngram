@@ -46,7 +46,10 @@ Type yes to continue.
 - **The hook**, from `install-hook plan`'s `action`. `install`: the download and install lines.
   `replace-on-yes`: the download line, and `Will replace  <installed> (<installed_version>,
   older than the pinned <tag>)`. `keep`: `Keeps         <installed> (<installed_version>)`.
-  `keep-elsewhere`: `Uses          <installed> (<installed_version>), found on PATH`.
+  `keep-elsewhere`: `Uses          <installed> (<installed_version>), found on PATH`. With `keep`
+  or `replace-on-yes`, when the plan also prints `first_on_path=`, add `Leaves as is
+  <first_on_path>, which comes first on PATH, so it is the hook that runs. Remove it, or put
+  ~/.local/bin before its folder on PATH, to run the pinned one.`
 - **The PATH line**, from `path-line plan`'s `action`, except with `keep-elsewhere`, which needs
   none. `add`: the `Will add` line. `present`: `PATH line     already in <profile>`. `print`:
   `Add yourself  <line>  to your shell's profile (setup writes none for <shell>)`. `none`: no line.
@@ -67,8 +70,10 @@ Stop until the user answers. Anything but `yes` (any case) writes nothing: say
 With `install`, run `install-hook install`; with `replace-on-yes`, `install-hook install
 --replace`; with `keep` or `keep-elsewhere`, nothing. When it prints a line starting
 `3ngram setup stopped:`, quote that line, say `Nothing else was written.`, and stop: no later
-step runs. Then, when `path-line plan` said `add`, run `path-line add`. Report:
-`1. Hook binary   installed, digest matches` (or `kept <installed_version>`), then
+step runs. Then, when `path-line plan` said `add` and `install-hook plan` did not say
+`keep-elsewhere` (the list showed no PATH line then), run `path-line add`. Report:
+`1. Hook binary   installed, digest matches` (or `kept <installed_version>`), with the
+`first_on_path` sentence from the list again when the plan printed one, then
 `PATH line added to <profile>` (or `failed` with the line to add by hand).
 
 ## 3. API key
@@ -81,7 +86,10 @@ Run `key-account` again, then:
   **check the key**.
 - `key_source=none`: run `key-file folder` (when it says `action=failed`, say the folder could
   not be created and stop), then say exactly, with `<key_file>` from `key-account`, and stop
-  until the user types `done`:
+  until the user types `done`. Write `<key_file>` as it is when it holds only letters, digits
+  and `/._-`, otherwise in single quotes; when it holds a single quote, say instead `The key
+  file's path holds a quote. Set XDG_CONFIG_HOME to a folder without one, and run
+  /3ngram:setup again.` and stop.
 
   ```
   2. API key       not found. In your own terminal, not here, run:
@@ -100,8 +108,14 @@ before anything about the sign-in:
 
 - `result=ok`: `                 3ngram-hook verify: ok (key <the 8 characters the API key line
   shows>…)`.
-- `result=no_key` or `result=failed`: quote its `briefing:` line, say `The key was not accepted.
-  Check it in 3ngram, write it again as above, and run /3ngram:setup again.`, and stop.
+- `result=rejected`: say `The key was not accepted (401). Check it in 3ngram, write it again as
+  above, and run /3ngram:setup again.`, and stop.
+- `result=unreachable`: say `3ngram could not be reached, so the key was not checked. Run
+  /3ngram:setup again when the network is back.`, and stop.
+- `result=failed`: quote its `briefing:` line, say `3ngram answered with an error; run
+  /3ngram:setup again shortly.`, and stop.
+- `result=no_key`: say `The hook found no key in <key_file>.`, and stop.
+- `result=no_hook`: say `3ngram-hook is not installed.`, and stop.
 
 ## 4. Sign-in
 
@@ -118,7 +132,10 @@ Outside a repository, skip this section and section 6.
 The project is `key-account`'s `project`; with none, say `3ngram named no project for this
 repository: no entry was written.` and go to section 6. The scope is one of the `scopes` the
 server's `describe_environment` listed, by `name`: list them numbered and ask
-`Which scope should this repository use? Give the number or the name.`, unless there is one. Then run `map-project plan <account> <scope> <project>` and show:
+`Which scope should this repository use? Give the number or the name.`, unless there is one. Pass each value as one argument in single quotes:
+`map-project plan '<account>' '<scope>' '<project>'`. When the scope or the project holds a
+character other than letters, digits, spaces and `-_./:`, run nothing: show the value, and say
+setup cannot record it. Then show:
 
 ```
 4. Project       this entry for <mapping_file>:
@@ -129,7 +146,7 @@ server's `describe_environment` listed, by `name`: list them numbered and ask
 
 The `replaces` line only with `action=update`. With `action=same`, say
 `4. Project       already recorded` and ask nothing. Stop until the user answers; on `yes`, run
-`map-project write` with the same three values and report `recorded`; on anything else,
+`map-project write` with the same three quoted values and report `recorded`; on anything else,
 `not recorded`. When `map-project` prints `error=unreadable`, say `<mapping_file> is not in the
 form setup writes, so it was left as it is. Add this line to it by hand:` and the entry in the
 form `"<repo_key>": { "accountId": "<account>", "scope": "<scope>", "project": "<project>" }`.
@@ -140,7 +157,7 @@ Any other `error=`: quote it, and write no entry.
 
 Run `project-files create`. Report `5. Structure     created <created= files>`. For each
 `exists=` file: `<file> exists and was left as it is. Setup would have added:`, then the output
-of `project-files show <file>` in a code block. For `suggest=AGENTS.md`: `CLAUDE.md exists
+of `project-files show '<file>'` in a code block. For `suggest=AGENTS.md`: `CLAUDE.md exists
 without AGENTS.md, so no AGENTS.md was written. This is the template, if you want one:`, then
 `project-files show AGENTS.md`. For `blocked=`: `<file> was not written: a folder on its path is
 a link or a file.` For `failed=`: `<file> could not be written.`

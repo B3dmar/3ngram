@@ -67,7 +67,9 @@ export interface SurfacingResult {
 /**
  * Run one surfacing/overdue pass across all tenants. For each
  * tenant, run the advisory sweep at the injected `now`; aggregate the
- * content-free counts. NEVER mutates memories.
+ * content-free counts. NEVER mutates memories. A commitment with a pending
+ * evidence resolution proposal is never expired here (issue #662): it waits
+ * in the briefing's overdue section for the owner's review.
  *
  * A per-tenant failure propagates (the BullMQ job is marked failed and retried
  * by the harness) rather than reporting a falsely-green run.

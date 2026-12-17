@@ -39,6 +39,8 @@ import {
   type BriefingMemoryRow,
   type BriefingPage,
   type BriefingSelector,
+  countPendingProposals,
+  type OverdueCommitmentRow,
   openCommitments,
   overdueCommitments,
   recentDecisions,
@@ -49,7 +51,10 @@ import {
   BRIEFING_SECTION_NAMES,
   type BriefingSectionName,
   MAX_BRIEFING_SECTION_CEILING,
+  MAX_PENDING_PROPOSAL_COUNT,
   type MemoryType,
+  type PendingProposalCounts,
+  type PendingResolution,
 } from '@3ngram/schema'
 
 export type { BriefingSelector } from '@3ngram/db'
@@ -173,6 +178,11 @@ export interface BriefingCommitment {
   doneWhen: string | null
   scope: string
   project: string | null
+  /**
+   * Overdue items only (issue #662): the pending evidence proposal this
+   * commitment waits on. Omitted when there is none.
+   */
+  pendingResolution?: PendingResolution
 }
 
 /** A memory line in a briefing section (topic only in brief; content stays out of brief). */
@@ -228,6 +238,11 @@ export interface Briefing {
    * explicit caller selector. Narrowing is never silent.
    */
   appliedScope?: string
+  /**
+   * Pending proposals by kind, account-wide as `review_proposals` lists them
+   * (issue #662). Each count saturates at MAX_PENDING_PROPOSAL_COUNT.
+   */
+  pendingProposals: PendingProposalCounts
   commitments?: BriefingSection<BriefingCommitment>
   overdue?: BriefingSection<BriefingCommitment>
   blockers?: BriefingSection<BriefingMemoryItem>
@@ -329,6 +344,20 @@ function toCommitment(row: BriefingCommitmentRow, now: Date): BriefingCommitment
   }
 }
 
+function toOverdueCommitment(row: OverdueCommitmentRow, now: Date): BriefingCommitment {
+  const { pendingResolution } = row
+  return {
+    ...toCommitment(row, now),
+    ...(pendingResolution !== null && {
+      pendingResolution: {
+        reference: pendingResolution.reference,
+        observedState: pendingResolution.observedState,
+        observedAt: pendingResolution.observedAt.toISOString(),
+      },
+    }),
+  }
+}
+
 function toMemoryItem(row: BriefingMemoryRow): BriefingMemoryItem {
   return {
     id: row.id,
@@ -356,11 +385,12 @@ function section<T>(count: number, items: T[], top: number): BriefingSection<T> 
 /** The window-count pages one briefing read fetches (absent = section skipped). */
 interface FetchedSections {
   commitments?: BriefingPage<BriefingCommitmentRow> | undefined
-  overdue?: BriefingPage<BriefingCommitmentRow> | undefined
+  overdue?: BriefingPage<OverdueCommitmentRow> | undefined
   blockers?: BriefingPage<BriefingMemoryRow> | undefined
   stale?: BriefingPage<BriefingMemoryRow> | undefined
   decisions?: BriefingPage<BriefingMemoryRow> | undefined
   preferences?: BriefingPage<BriefingMemoryRow> | undefined
+  pendingProposals: PendingProposalCounts
 }
 
 /**
@@ -379,7 +409,11 @@ function toSections(fetched: FetchedSections, top: number, now: Date): Partial<B
       ),
     }),
     ...(fetched.overdue && {
-      overdue: section(fetched.overdue.totalCount, fetched.overdue.items.map(commitment), top),
+      overdue: section(
+        fetched.overdue.totalCount,
+        fetched.overdue.items.map((row) => toOverdueCommitment(row, now)),
+        top,
+      ),
     }),
     ...(fetched.blockers && {
       blockers: section(fetched.blockers.totalCount, fetched.blockers.items.map(toMemoryItem), top),
@@ -490,6 +524,9 @@ export async function briefing(userId: string, query: BriefingQuery): Promise<Br
       preferences: wanted.has('preferences')
         ? await activePreferences(tx, userId, selector, fetchLimit)
         : undefined,
+      // Account-wide, whatever the selector or sections: what waits in
+      // review_proposals (issue #662). One bounded statement.
+      pendingProposals: await countPendingProposals(tx, userId, MAX_PENDING_PROPOSAL_COUNT),
     }),
   )
 
@@ -501,6 +538,7 @@ export async function briefing(userId: string, query: BriefingQuery): Promise<Br
     // the key is OMITTED, never a fabricated null, matching the section shape
     // discipline above).
     ...(appliedScope !== null ? { appliedScope } : {}),
+    pendingProposals: fetched.pendingProposals,
     ...toSections(fetched, top, query.now),
   }
 }

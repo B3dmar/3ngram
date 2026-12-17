@@ -122,8 +122,8 @@ describe('evidence resolution proposals through core (issue #662)', () => {
   const PR = 'https://github.com/B3dmar/3ngram/pull/660'
   const OBSERVED = '2026-12-16T09:30:00.000Z'
 
-  // The staging route arrives in a later PR, so the row is written directly,
-  // exactly as that route will write it.
+  // The row is written directly, as the staging route writes it, so these
+  // tests pin the review path alone (the route: evidence-stage.int.test.ts).
   async function evidenceStaged(topic: string): Promise<{ memoryId: string; proposalId: string }> {
     const { id: memoryId } = await remember(
       userA,

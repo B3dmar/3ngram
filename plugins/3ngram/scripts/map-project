@@ -19,7 +19,9 @@
 # or `error=<kind>` instead of the entry: no_git, not_a_repository;
 # unreadable, when the file is not in the form setup writes (it is never
 # rewritten then) or this repository makes no key that is safe to store;
-# not_a_file, when the mapping file is a link or a folder; invalid_argument.
+# not_a_file, when the mapping file is a link or a folder; invalid_argument,
+# when the account id is not a lowercase UUID, or a scope or project is empty
+# or holds a quote, a backslash, a control character or one of $ ` ; & | < > ( ).
 #
 # The file is rewritten whole, in that form, through a temporary file in its
 # folder, so a failed write leaves it as it was.
@@ -49,7 +51,7 @@ case $account in
 esac
 for value in "$scope" "$project"; do
   case $value in
-    "" | *'"'* | *'\'* | *[[:cntrl:]]*)
+    "" | *[\"\\\'\`\$\;\&\|\<\>\(\)]* | *[[:cntrl:]]*)
       echo "error=invalid_argument"
       exit 0
       ;;

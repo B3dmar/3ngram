@@ -27,6 +27,7 @@
 
 import { randomUUID } from 'node:crypto'
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -56,8 +57,9 @@ writeFileSync(
 )
 // A skill's allowed-tools hold only for the turn that starts it; the steps
 // after `yes` run in later turns, where Claude Code asks the user to approve
-// each script. The check approves exactly the skill's own rules, as a user
-// would, and nothing else.
+// each script. The check approves the skill's own rules, as a user would,
+// and one read-only tool besides: describe_environment on the test server,
+// which the account procedure calls.
 const skill = readFileSync(join(copy, 'skills', 'setup', 'SKILL.md'), 'utf8')
 const rules = (/^allowed-tools: (.*)$/m.exec(skill)?.[1] ?? '')
   .replace(/\$\{CLAUDE_PLUGIN_ROOT\}/g, copy)
@@ -66,6 +68,28 @@ const allowedTools = [`mcp__${SERVER}__describe_environment`, ...rules]
 const release = JSON.parse(readFileSync(join(PLUGIN, 'hook-release.json'), 'utf8')) as {
   tag: string
 }
+
+// The real home must not change: snapshot what setup would write there, and
+// compare after every run. If CLAUDE_ENV_FILE were not honoured, this fails;
+// the check after the decline run below stops the harness before any `yes`.
+const real = homedir()
+const watched = [
+  join(real, '.local', 'bin', '3ngram-hook'),
+  join(real, '.zshrc'),
+  join(real, '.bashrc'),
+  join(real, '.bash_profile'),
+  join(real, '.profile'),
+  join(real, '.config', 'fish', 'config.fish'),
+  join(real, '.config', '3ngram'),
+  join(real, '.config', '3ngram', 'projects.json'),
+  join(real, '.config', '3ngram', 'api-key'),
+]
+function realState(): string {
+  return watched
+    .map((p) => (existsSync(p) ? `${p} ${statSync(p).mtimeMs} ${statSync(p).size}` : `${p} -`))
+    .join('\n')
+}
+const realBefore = realState()
 
 let failed = 0
 function check(ok: boolean, what: string): void {
@@ -154,7 +178,9 @@ async function conversation(
     all += `${out}\n`
     prompt = answer(out, turn)
   }
-  check(!all.includes(API_KEY_A), 'the key does not appear in the conversation')
+  // The replies only: a tool's input and output are not in `claude -p`'s text.
+  check(!all.includes(API_KEY_A), 'the key does not appear in the replies')
+  check(realState() === realBefore, 'the real home is unchanged')
   return all
 }
 
@@ -193,6 +219,13 @@ const LINE = 'export PATH="$HOME/.local/bin:$PATH"'
     'decline: the repository is unchanged',
   )
   check(instance.store().writes.length === writesBefore, 'decline: no memory write')
+  // Fail closed: the plans ran in the throwaway home only if the list names
+  // it. If not, stop here, before any run that answers yes.
+  if (!out.includes(join(h.home, '.local', 'bin')) || out.includes(join(real, '.local', 'bin'))) {
+    process.stdout.write('FAIL setup did not run in the throwaway home: stopping before any yes\n')
+    await instance.close()
+    process.exit(1)
+  }
 }
 
 // 2. Yes, the key written in "the user's terminal", the scope, the entry.
@@ -204,7 +237,10 @@ let keyShown = false
 let entryShown = ''
 const out = await conversation(repo, h.envFile, (reply, turn) => {
   if (turn === 0) return 'yes'
-  if (reply.includes(`umask 077; cat > ${keyFile}`)) {
+  if (
+    reply.includes(`umask 077; cat > ${keyFile}`) ||
+    reply.includes(`umask 077; cat > '${keyFile}'`)
+  ) {
     keyShown = true
     if (!existsSync(join(h.home, '.config', '3ngram'))) return null
     writeFileSync(keyFile, `${API_KEY_A}\n`, { mode: 0o600 })
@@ -300,6 +336,32 @@ check(instance.store().writes.length === writesBefore, 'yes: no memory write')
     readFileSync(join(h.home, '.zshrc'), 'utf8') === `${LINE}\n`,
     'claude-only: the PATH line is not added again',
   )
+}
+
+// 4. An older copy earlier on PATH than the pinned one: the list says which
+// runs. Answered no, so nothing is written.
+{
+  const earlier = join(base, 'earlier-bin')
+  mkdirSync(earlier)
+  const older = join(earlier, '3ngram-hook')
+  writeFileSync(
+    older,
+    `#!/bin/sh\n[ "$1" = version ] && { echo "3ngram-hook 3ngram-hook-v1.0.0"; exit 0; }\nexec '${hook}' "$@"\n`,
+  )
+  chmodSync(older, 0o755)
+  const envFile = join(base, 'home-earlier.env')
+  writeFileSync(
+    envFile,
+    readFileSync(h.envFile, 'utf8').replace("export PATH='", `export PATH='${earlier}:`),
+  )
+  const before = JSON.stringify(files(h.home))
+  const repoEarlier = await repository('widgets-earlier')
+  const reply = await conversation(repoEarlier, envFile, (_, turn) => (turn === 0 ? 'no' : null))
+  check(
+    reply.includes(older) && /first on PATH/i.test(reply),
+    'earlier copy: the list names the hook that runs first',
+  )
+  check(JSON.stringify(files(h.home)) === before, 'earlier copy: nothing written on no')
 }
 
 await instance.close()

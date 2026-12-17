@@ -182,6 +182,10 @@ test('arguments that are not an account id or that would break the file are refu
     [A, 'wo"rk', 'widgets'],
     [A, 'work', 'wid\\gets'],
     [A, 'work', 'wid\ngets'],
+    [A, 'wo$(id)rk', 'widgets'],
+    [A, 'work', "wid'gets"],
+    [A, 'work; rm', 'widgets'],
+    [A, 'work', 'a`b`'],
     [A, '', 'widgets'],
   ]) {
     assert.equal(s.run(SCRIPT, widgets, 'write', ...args).get('error'), 'invalid_argument')
