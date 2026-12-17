@@ -9,6 +9,8 @@ import type {
 } from './activity.ts'
 import { summarize } from './activity.ts'
 import type { BriefingSummary } from './activity-briefing.ts'
+import type { EffectiveOptions } from './options.ts'
+import { optionsLines } from './options.ts'
 import type { Clock } from './time.ts'
 import { stamp } from './time.ts'
 
@@ -125,10 +127,15 @@ function briefingLines(
   ]
 }
 
-export function sessionView(state: ActivityState, clock: Clock): SessionView {
+export function sessionView(
+  state: ActivityState,
+  clock: Clock,
+  options?: EffectiveOptions,
+): SessionView {
   const summaries = summarize(state)
   return {
     notes: [
+      ...(options ? optionsLines(options) : []),
       'Distinct memories per server. Repeated reads affect ranking.',
       'Observed MCP calls only; automatic startup briefings are not included.',
       ...(state.ignored ? [`${state.ignored} calls omitted beyond the 16-server limit.`] : []),

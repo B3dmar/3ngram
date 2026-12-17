@@ -4,6 +4,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import type { CommitmentRow, GitHubEvidence } from '../hooks/lib/contract.ts'
 import { githubLabel, githubRowLabel } from '../hooks/lib/github.ts'
+import { DEGRADED_NOTICE } from '../hooks/lib/options.ts'
 import type { PanelState } from '../hooks/lib/state.ts'
 import { initialState, reduce, unconfirmed } from '../hooks/lib/state.ts'
 import type { Clock } from '../hooks/lib/time.ts'
@@ -716,4 +717,13 @@ test('long content is cut to a bound the drawing can hold, and says so', () => {
     UTC,
   )
   assert.equal(short.content, 'short')
+})
+
+test('the degraded notice leads the list notes', () => {
+  const ready = reduce(
+    reduce(initialState, { type: 'refresh_started', gen: 1, selectionKey: 'k', fingerprint: null }),
+    { type: 'list_envelope', gen: 1, envelope: list, at: 0 },
+  )
+  assert.equal(panelView(ready, UTC, true).notes[0], DEGRADED_NOTICE)
+  assert.ok(!panelView(ready, UTC).notes.includes(DEGRADED_NOTICE))
 })

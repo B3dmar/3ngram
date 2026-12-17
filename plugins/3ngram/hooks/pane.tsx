@@ -2,6 +2,7 @@
 
 import type { ElementTable, RenderElement } from 'claude-code'
 import type { ActivityState } from './lib/activity.ts'
+import type { EffectiveOptions } from './lib/options.ts'
 import { sessionView } from './lib/session-view.ts'
 import type { PanelState } from './lib/state.ts'
 import { visibleDetail, visibleRows } from './lib/state.ts'
@@ -36,7 +37,7 @@ export function drawPane(
   clock: Clock,
   columns: number,
   act: PaneActions,
-  session: { tab: Tab; activity: ActivityState },
+  session: { tab: Tab; activity: ActivityState; options: EffectiveOptions },
 ): RenderElement {
   const { Box, Button } = ui
   return (
@@ -56,8 +57,8 @@ export function drawPane(
         />
       </Box>
       {session.tab === 'session'
-        ? drawSession(ui, sessionView(session.activity, clock))
-        : drawCommitments(ui, s, clock, columns, act)}
+        ? drawSession(ui, sessionView(session.activity, clock, session.options))
+        : drawCommitments(ui, s, clock, columns, act, session.options.degraded)}
     </Box>
   )
 }
@@ -68,6 +69,7 @@ function drawCommitments(
   clock: Clock,
   columns: number,
   act: PaneActions,
+  degraded: boolean,
 ): RenderElement {
   const shownDetail = visibleDetail(s)
   if (shownDetail) {
@@ -75,7 +77,7 @@ function drawCommitments(
     const row = visibleRows(s)?.find((r) => r.memoryId === shownDetail.memoryId)
     return drawDetail(ui, detailView(shownDetail, clock, row), listNotice(s, clock), act)
   }
-  return drawList(ui, panelView(s, clock), columns, act)
+  return drawList(ui, panelView(s, clock, degraded), columns, act)
 }
 
 function drawDetail(
