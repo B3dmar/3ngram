@@ -13,9 +13,11 @@ Needs Claude Code 2.1.287 or later in the terminal (2.1.286 or later in the Desk
 /3ngram:setup
 ```
 
-Answer `y` to add the marketplace and pick a scope. Setup then shows everything it will download and write, and waits for your `yes`: see [`/3ngram:setup`](#3ngramsetup). The panel and the hooks read through the `3ngram-hook` binary setup installs, with the same API key and the same project.
+Answer `y` to add the marketplace and pick a scope. Setup then shows everything it will download and write, and waits for your `yes`: see [`/3ngram:setup`](#3ngramsetup).
 
-Run `/commitments` to open the panel. It starts on **Commitments**; select **Session** (`s`) to see observed memory activity, or **Commitments** (`t`) to return. The active tab survives a plugin reload; a new conversation starts on Commitments. Change the options with `/plugin configure 3ngram` or in `/config`:
+## The commitment panel
+
+The panel and the hooks read through the `3ngram-hook` binary that setup installs, or finds already on PATH, with the same API key and the same project. Run `/commitments` to open the panel. It starts on **Commitments**; select **Session** (`s`) to see observed memory activity, or **Commitments** (`t`) to return. The active tab survives a plugin reload; a new conversation starts on Commitments. Change the options with `/plugin configure 3ngram` or in `/config`:
 
 | Option | Default | What it does |
 |---|---|---|
