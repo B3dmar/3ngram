@@ -34,4 +34,8 @@ test('an invalid selection shows one message, not the binary hint too', () => {
     hintText({ kind: 'invalid_selector', hint: '--include-unscoped requires --scope' }),
     null,
   )
+  assert.equal(
+    hintText({ kind: 'invalid_selector', hint: 'no project could be derived' }),
+    '3ngram-hook: no project could be derived',
+  )
 })

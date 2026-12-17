@@ -71,8 +71,10 @@ export function failureText(kind: string): string {
 export function hintText(error: PanelError | null | undefined): string | null {
   const hint = error?.hint?.trim()
   if (!hint) return null
-  // Its friendly text says the same: one message, not two.
-  if (error?.kind === 'invalid_selector') return null
+  // The binary's include-unscoped hint is what the friendly text says: one
+  // message, not two. Its other invalid-selector hints stay.
+  if (error?.kind === 'invalid_selector' && hint.includes('--include-unscoped requires --scope'))
+    return null
   const plain = (text: string) => text.toLowerCase().replaceAll('`', '')
   if (plain(failureText(error?.kind ?? '')).includes(plain(hint))) return null
   return `3ngram-hook: ${hint}`
