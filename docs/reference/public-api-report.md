@@ -217,8 +217,8 @@ its row here even when its name and kind are unchanged.
 | `BeginTriageOptions` | interface | `f4eb50fd0af3` |
 | `BeginTriageResult` | interface | `27b7ce303f4d` |
 | `BlockerNotFoundError` | class | `c9e230dee923` |
-| `Briefing` | interface | `a199b1441e0b` |
-| `BriefingCommitment` | interface | `0f481be3d465` |
+| `Briefing` | interface | `41932d78b7e2` |
+| `BriefingCommitment` | interface | `f789ba9894bc` |
 | `BriefingMemoryItem` | interface | `287e29a418b1` |
 | `BriefingMode` | type | `d8c0518eb536` |
 | `BriefingQuery` | interface | `6a1f4ee194a6` |
@@ -274,6 +274,7 @@ its row here even when its name and kind are unchanged.
 | `EnvironmentReport` | interface | `e996af680cd0` |
 | `EnvironmentStats` | interface | `5f754665243f` |
 | `EpisodicSupersessionError` | class | `e7ffa0327350` |
+| `EvidenceStageRefusedError` | class | `875b7ef333d1` |
 | `ExportAccountRow` | interface | `371759da5226` |
 | `ExportAgentSessionRow` | interface | `e6f3dea31e77` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
@@ -343,6 +344,7 @@ its row here even when its name and kind are unchanged.
 | `MemoryHistoryRead` | interface | `67d0e83b8093` |
 | `MemoryListRow` | interface | `8a1b49614b7a` |
 | `MemoryNotFoundError` | class | `91f7c6ef54ac` |
+| `MemoryReferenceVerdict` | type | `0e476f7e0b96` |
 | `MergedPage` | interface | `31f7539775c9` |
 | `MissingSelectorError` | class | `a60398202990` |
 | `NotCommitmentMemoryError` | class | `49766470a113` |
@@ -391,6 +393,7 @@ its row here even when its name and kind are unchanged.
 | `SessionSweepRepo` | interface | `ccf9ddfd0fe6` |
 | `SessionSweepResult` | interface | `e114e7717b5e` |
 | `SessionTriageAttempts` | interface | `967ff9c7e974` |
+| `StageEvidenceOutcome` | type | `44264daa936e` |
 | `SuccessorNotLiveError` | class | `d9204867ae93` |
 | `SurfacingPolicy` | interface | `c9069f15c342` |
 | `SurfacingRepo` | interface | `4b2156e6726b` |
@@ -463,6 +466,7 @@ its row here even when its name and kind are unchanged.
 | `isCloserEligible` | function | `5ba2c96e3393` |
 | `isJudgmentEnabled` | function | `42e9b1ae785f` |
 | `listAllProposals` | function | `a406e03c4581` |
+| `listCommitmentsToCheck` | function | `18f896d75822` |
 | `listEdgeProposalsPage` | function | `3ad34c3c272d` |
 | `listMemories` | function | `949fe93c7c39` |
 | `listMemoryFacets` | function | `cbc8e4234f68` |
@@ -470,6 +474,7 @@ its row here even when its name and kind are unchanged.
 | `listProposalsPage` | function | `8983ebfe421d` |
 | `listScopes` | function | `569a98d16b90` |
 | `listSessionEvents` | function | `ebd96679d1c9` |
+| `memoryReferenceVerdict` | function | `0b540e7281ff` |
 | `mergeProposalStreams` | function | `dd0dce5af6ae` |
 | `openAgentSession` | function | `f9f1c5480ba4` |
 | `readWindowCounter` | function | `5a420ebce5e1` |
@@ -499,6 +504,7 @@ its row here even when its name and kind are unchanged.
 | `setRetrievalDefault` | function | `0ccb8427e53f` |
 | `setScopeAliases` | function | `53ba3adf4e3e` |
 | `setWriteDefault` | function | `8f06eefe3633` |
+| `stageEvidenceProposal` | function | `83ef088a46d6` |
 | `surface` | function | `3f6d72f3d59f` |
 | `sweepSessions` | function | `2a9d3ff6860e` |
 | `toWriteScopeSetting` | function | `019554016828` |
@@ -691,6 +697,9 @@ its row here even when its name and kind are unchanged.
 | `DEFAULT_RECENCY_HALF_LIFE_DAYS` | const | `f8e82bdcf21b` |
 | `DEFAULT_RUNTIME_ROLE` | const | `a203c74e9dec` |
 | `DEFAULT_SUPERSESSION_PENALTY` | const | `ed8292e4c5a6` |
+| `DoneWhenCheckPage` | interface | `fe4670945754` |
+| `DoneWhenCheckPosition` | interface | `fbfa2bfa5b6b` |
+| `DoneWhenCheckRow` | interface | `ac8a9e5d4311` |
 | `DoneWhenTargetNotFoundError` | class | `c7d6f9d8a0d3` |
 | `DuplicateEmailError` | class | `4f7a078f9631` |
 | `DuplicateMemoryError` | class | `93f0fe6bc97d` |
@@ -701,6 +710,8 @@ its row here even when its name and kind are unchanged.
 | `EmbedFailedMemoryRow` | interface | `92f24ef4bda7` |
 | `EnvironmentStats` | interface | `5f754665243f` |
 | `EpisodicSupersessionError` | class | `e7ffa0327350` |
+| `EvidenceCommitmentRow` | interface | `33413f5c7895` |
+| `EvidenceProposalKey` | interface | `29da1496407e` |
 | `ExportAccountGrantRow` | interface | `855289337f09` |
 | `ExportAccountRow` | interface | `371759da5226` |
 | `ExportAgentSessionRow` | interface | `e6f3dea31e77` |
@@ -766,6 +777,7 @@ its row here even when its name and kind are unchanged.
 | `MemoryHistorySectionStatus` | type | `8637fbf356e5` |
 | `MemoryHistorySections` | interface | `78d75c51eb34` |
 | `MemoryListRow` | interface | `8a1b49614b7a` |
+| `MemoryReferenceRow` | interface | `8bccde9906c4` |
 | `MemoryWrite` | interface | `6ba88f42b359` |
 | `MoveWrite` | interface | `8f70e5075d64` |
 | `MovedMemory` | interface | `3f7e9bd6301a` |
@@ -780,6 +792,9 @@ its row here even when its name and kind are unchanged.
 | `OAUTH_CODE_PURGE_BATCH` | const | `493f7e76990d` |
 | `OAuthClientRow` | interface | `1a2affe71574` |
 | `OpenSessionResult` | interface | `8bc9849332ff` |
+| `OverdueCommitmentRow` | interface | `592ba8d8726d` |
+| `PendingProposalCountsRow` | interface | `65f564730f15` |
+| `PendingResolutionRow` | interface | `09528fcb43ff` |
 | `PostgresRateLimiterOptions` | interface | `47b744d8a434` |
 | `PredecessorAlreadySupersededError` | class | `90531b48591a` |
 | `PredecessorNotFoundError` | class | `2db71afcf812` |
@@ -860,6 +875,7 @@ its row here even when its name and kind are unchanged.
 | `closeSession` | function | `0f12d1991868` |
 | `closerBackoffDelayMs` | function | `a90ec2357606` |
 | `commitments` | const | `e1f53c9e5f26` |
+| `commitmentsToCheck` | function | `8fd8c5939f97` |
 | `completeSessionTriage` | function | `3a3467b20029` |
 | `conflictPairs` | function | `4b3462ffbe92` |
 | `consolidationProposals` | const | `c87ade1c93dc` |
@@ -867,6 +883,7 @@ its row here even when its name and kind are unchanged.
 | `consumePasswordResetToken` | function | `577e6ea7d054` |
 | `countFactProposals` | function | `c7bbe5bd4f0e` |
 | `countMemories` | function | `c61756cb455f` |
+| `countPendingProposals` | function | `342948ca27fa` |
 | `countProposals` | function | `7c68fb735bcd` |
 | `countProposalsByStatus` | function | `0f90826616be` |
 | `countResolutionProposals` | function | `732fbcf08ef4` |
@@ -893,6 +910,8 @@ its row here even when its name and kind are unchanged.
 | `factProposals` | const | `5984725be2b2` |
 | `facts` | const | `31ef661a29f7` |
 | `fetchHitsByIds` | function | `567078eac51f` |
+| `findEvidenceProposal` | function | `3c64be24a2cd` |
+| `findPendingResolutionProposal` | function | `a8cb9a31d60c` |
 | `findSimilarPairs` | function | `1cce9d83df14` |
 | `finishSessionTriage` | function | `59f7c08fbb7f` |
 | `getBudgetAccounting` | function | `0ce3fa0f054e` |
@@ -917,12 +936,14 @@ its row here even when its name and kind are unchanged.
 | `getUserProfileAttributes` | function | `673f97623df1` |
 | `getWriteScopePolicy` | function | `c9edb51fecd6` |
 | `grantAccount` | function | `91b36e362e79` |
+| `guardEvidenceStaging` | function | `b02f17950264` |
 | `heartbeatSession` | function | `f792e4d2366f` |
 | `incrementWindowCounter` | function | `36c4508075c1` |
 | `insertApiKey` | function | `e0020f05cd8f` |
 | `insertAuditLog` | function | `5ab559d1a0ae` |
 | `insertEdge` | function | `5b307f86e993` |
 | `insertEmailVerificationToken` | function | `99496a4c2342` |
+| `insertEvidenceProposal` | function | `1c37afc99d0c` |
 | `insertFact` | function | `3065c864e73d` |
 | `insertFactProposals` | function | `c40d814e2c79` |
 | `insertFacts` | function | `7d9f241c95b7` |
@@ -969,7 +990,7 @@ its row here even when its name and kind are unchanged.
 | `oauthTokens` | const | `46581e12bcf4` |
 | `openCommitments` | function | `975f07cab2e4` |
 | `openSession` | function | `c072d7f13ab4` |
-| `overdueCommitments` | function | `5f5a8fb770ca` |
+| `overdueCommitments` | function | `22993fefb8d6` |
 | `passwordResetTokens` | const | `101cda488038` |
 | `peekEmailVerificationToken` | function | `12dd669b9f76` |
 | `peekResetToken` | function | `2536f5228240` |
@@ -979,7 +1000,9 @@ its row here even when its name and kind are unchanged.
 | `readAgentSession` | function | `6cbc302058a4` |
 | `readAgentSessionRun` | function | `be8d5c8a688e` |
 | `readCloserSession` | function | `1a19fa49b914` |
+| `readCommitmentForEvidence` | function | `0eae06e07ff1` |
 | `readForcedTenantTables` | function | `a78ad1adcdb7` |
+| `readMemoryReference` | function | `b613c6209329` |
 | `readUserDataExport` | function | `f6875e14f62d` |
 | `readWindowCounter` | function | `5a420ebce5e1` |
 | `reaffirmMemoryDisposition` | function | `04c47c7c6ccd` |
@@ -1162,6 +1185,7 @@ its row here even when its name and kind are unchanged.
 | `BriefingCommitmentV2Output` | type | `85ac492d217f` |
 | `BriefingMemoryItemOutput` | type | `be9d107f2260` |
 | `BriefingModeInput` | type | `d6489784d10d` |
+| `BriefingOverdueCommitmentOutput` | type | `3c4f314469c1` |
 | `BriefingSectionName` | type | `fa3371fd4626` |
 | `BriefingSelectorInput` | type | `a2ed5721c36c` |
 | `BriefingSelectorV2Input` | type | `734452432ac0` |
@@ -1175,6 +1199,7 @@ its row here even when its name and kind are unchanged.
 | `BriefingToolOutputV3` | type | `08bdf195cede` |
 | `BriefingToolOutputV4` | type | `ea1ff510eac1` |
 | `BriefingToolOutputV5` | type | `a147f049a4ed` |
+| `BriefingToolOutputV6` | type | `39b404211af5` |
 | `BudgetStatusResponse` | type | `5b053b218552` |
 | `CLOSER_BACKOFF_BASE_MS` | const | `b4a789a552bc` |
 | `CLOSER_BACKOFF_MAX_MS` | const | `33bfc84631be` |
@@ -1223,8 +1248,12 @@ its row here even when its name and kind are unchanged.
 | `DescribeEnvironmentOutputV5` | type | `9c31ff029673` |
 | `DescribeEnvironmentOutputWithWritePolicy` | type | `71c3fdf7a369` |
 | `DoneWhen` | type | `278dec6a2fcb` |
+| `DoneWhenCheckItem` | type | `5cc919f67578` |
+| `DoneWhenCheckQuery` | type | `1372bb46bd2e` |
+| `DoneWhenCheckResponse` | type | `a3a58d72b41c` |
 | `DoneWhenReference` | type | `e7710bf4ec71` |
 | `EDGE_TYPES` | const | `2123ce5046a8` |
+| `EVIDENCE_OBSERVED_AT_MAX_SKEW_MS` | const | `d35321a3b504` |
 | `EXCERPT_MARKER` | const | `c94c597ad8df` |
 | `EdgeInput` | type | `148a30e60bcc` |
 | `EdgeType` | type | `99757b68f729` |
@@ -1232,6 +1261,7 @@ its row here even when its name and kind are unchanged.
 | `EnvironmentFacets` | type | `f2453b92dd43` |
 | `EventKind` | type | `a4929c3215e8` |
 | `EvidenceDoneState` | type | `046720a79b7e` |
+| `EvidenceRefusal` | type | `1418094b74ae` |
 | `FactOutput` | type | `ad7be0e14e4f` |
 | `FactProposalRecordOutput` | type | `f160a87a7f23` |
 | `FactWriteInput` | type | `a0b3d3ca0ffe` |
@@ -1282,6 +1312,7 @@ its row here even when its name and kind are unchanged.
 | `MAX_BRIEFING_SECTION_CEILING` | const | `9cc0a36f612c` |
 | `MAX_CONTENT_LENGTH` | const | `acc5daa385ab` |
 | `MAX_DASHBOARD_SEARCH_LIMIT` | const | `627835e2debc` |
+| `MAX_DONE_WHEN_CHECK_BATCH` | const | `6ab19b1f4bf3` |
 | `MAX_DONE_WHEN_LENGTH` | const | `fe9d2996edd1` |
 | `MAX_EXCERPT_LENGTH` | const | `1b9f95d12bf5` |
 | `MAX_FACTS_PER_WRITE` | const | `8624f5b35d3a` |
@@ -1296,6 +1327,7 @@ its row here even when its name and kind are unchanged.
 | `MAX_INLINE_FACET_LABELS` | const | `bb30e1eba74d` |
 | `MAX_MEMORIES_LIMIT` | const | `fda0ccbd7f7b` |
 | `MAX_MEMORY_TYPES_FILTER` | const | `4c921eb7acd5` |
+| `MAX_PENDING_PROPOSAL_COUNT` | const | `9c08d5ecf3a1` |
 | `MAX_PROPOSALS_LIMIT` | const | `d40baef12d46` |
 | `MAX_PROVENANCE_EDGES` | const | `85f5163f57bf` |
 | `MAX_PROVENANCE_EVENTS` | const | `10f958ec070b` |
@@ -1347,6 +1379,8 @@ its row here even when its name and kind are unchanged.
 | `OAuthClientRegistrationMethod` | type | `27dcbcff235b` |
 | `PLAN_TIERS` | const | `6daec5a496ed` |
 | `PROBABILITY_BOUNDS` | const | `2bd397b4f7c4` |
+| `PendingProposalCounts` | type | `d48f81a8005a` |
+| `PendingResolution` | type | `5fa6a0ebf915` |
 | `PlanTier` | type | `bf3d518d14cd` |
 | `ProfileAiTool` | type | `78fd58fe03f6` |
 | `ProfileReferralSource` | type | `01fa2ba61c26` |
@@ -1451,6 +1485,8 @@ its row here even when its name and kind are unchanged.
 | `SetRetrievalDefaultInput` | type | `7bdf14e37d90` |
 | `SetWriteDefaultInput` | type | `bea6a3e4d01f` |
 | `SignupInput` | type | `27484a57f0f4` |
+| `StageEvidenceProposalBody` | type | `4424f0950b6b` |
+| `StageEvidenceProposalResponse` | type | `5b673fcf4136` |
 | `StatsResponse` | type | `b434990c3408` |
 | `SupersededBy` | type | `e8c33297c146` |
 | `Tag` | type | `106995a067ae` |
@@ -1496,6 +1532,7 @@ its row here even when its name and kind are unchanged.
 | `briefingCommitmentV2Schema` | const | `fdd5d8436ad8` |
 | `briefingMemoryItemSchema` | const | `72cd0b44c81f` |
 | `briefingModeSchema` | const | `4124f29d7a33` |
+| `briefingOverdueCommitmentSchema` | const | `4eda35194eb5` |
 | `briefingSectionNameSchema` | const | `077c3845a881` |
 | `briefingSelectorSchema` | const | `881c60ab84bd` |
 | `briefingSelectorV2Schema` | const | `44df5afbfc50` |
@@ -1507,6 +1544,7 @@ its row here even when its name and kind are unchanged.
 | `briefingToolOutputV3Schema` | const | `f83c4f934b86` |
 | `briefingToolOutputV4Schema` | const | `3792ea4457d5` |
 | `briefingToolOutputV5Schema` | const | `a59a63b8bc54` |
+| `briefingToolOutputV6Schema` | const | `2956aadfc6d6` |
 | `budgetStatusResponseSchema` | const | `350c20868744` |
 | `canTransition` | function | `753f70cf8b76` |
 | `capabilityDescriptorSchema` | const | `64ebc3cf1323` |
@@ -1546,6 +1584,10 @@ its row here even when its name and kind are unchanged.
 | `describeEnvironmentOutputV5Schema` | const | `1d189293d4da` |
 | `describeEnvironmentOutputWithWritePolicySchema` | const | `71c839521984` |
 | `describeEnvironmentWritePolicyFields` | const | `3b8caf59ecce` |
+| `doneWhenCheckCursorSchema` | const | `a2757b0cb11e` |
+| `doneWhenCheckItemSchema` | const | `fac537e42022` |
+| `doneWhenCheckQuerySchema` | const | `104b2e255ab1` |
+| `doneWhenCheckResponseSchema` | const | `37db09757e29` |
 | `doneWhenSchema` | const | `a80d05b40088` |
 | `edgeInputSchema` | const | `56912f6f68d8` |
 | `edgeTypeSchema` | const | `86414d0a3335` |
@@ -1553,6 +1595,8 @@ its row here even when its name and kind are unchanged.
 | `environmentFacetsSchema` | const | `90117e9b57d1` |
 | `eventKindSchema` | const | `fe5265ef1711` |
 | `evidenceDoneStateSchema` | const | `46c07917d5e0` |
+| `evidenceRefusalSchema` | const | `942f77e98995` |
+| `evidenceRefusalText` | function | `0979f22eecf2` |
 | `evidenceResolutionProposalRecordSchema` | const | `b3ca2f6ff316` |
 | `evidenceResolutionReason` | function | `43926db88618` |
 | `exceedsRecordedBoundPrecision` | function | `b6ca070a8ac1` |
@@ -1625,6 +1669,8 @@ its row here even when its name and kind are unchanged.
 | `oauthClientIdParamSchema` | const | `13dbe689b959` |
 | `oauthClientRegistrationMethodSchema` | const | `9fbe195ac6eb` |
 | `parseDoneWhen` | function | `5d31de9fdaff` |
+| `pendingProposalCountsSchema` | const | `941276576fc9` |
+| `pendingResolutionSchema` | const | `a8df2cbea526` |
 | `planTierSchema` | const | `6eb47fe4ea0c` |
 | `profileAiToolSchema` | const | `af28ef9d259d` |
 | `profileReferralSourceSchema` | const | `c961963c840c` |
@@ -1727,6 +1773,8 @@ its row here even when its name and kind are unchanged.
 | `setRetrievalDefaultInputSchema` | const | `ce278290c79f` |
 | `setWriteDefaultInputSchema` | const | `f3947532ae3a` |
 | `signupInputSchema` | const | `214207f9fd97` |
+| `stageEvidenceProposalBodySchema` | const | `e7512ffa83ce` |
+| `stageEvidenceProposalResponseSchema` | const | `2df2eb871b32` |
 | `statsResponseSchema` | const | `8bf52ea1e959` |
 | `supersededBySchema` | const | `1260eb422bd6` |
 | `tagSchema` | const | `d32d1e9837a9` |

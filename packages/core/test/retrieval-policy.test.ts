@@ -65,6 +65,8 @@ vi.mock('@3ngram/db', () => ({
   staleCandidates: (...a: unknown[]) => staleCandidates(...a),
   recentDecisions: (...a: unknown[]) => recentDecisions(...a),
   activePreferences: (...a: unknown[]) => activePreferences(...a),
+  // The briefing's pending-proposal counts (issue #662); policy-neutral here.
+  countPendingProposals: async () => ({ edge: 0, fact: 0, resolution: 0, retention: 0 }),
   getRetrievalPolicy: (...a: unknown[]) => getRetrievalPolicy(...a),
   getWriteScopePolicy: (...a: unknown[]) => getWriteScopePolicy(...a),
   upsertRetrievalPolicy: (...a: unknown[]) => upsertRetrievalPolicy(...a),

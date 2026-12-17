@@ -1,6 +1,6 @@
 # 3ngram for Claude Code
 
-A read-only commitment panel inside Claude Code, plus the 3ngram session hooks and the hosted 3ngram MCP server. It lists the current project's open, waiting and overdue commitments from your 3ngram memory, says where each came from, and shows related evidence that one may be done. It never changes a memory and never adds a backlog. Its Session tab shows the memories the agent was observed reading and changing through 3ngram's MCP tools during the session.
+A read-only commitment panel inside Claude Code, plus the 3ngram session hooks and the hosted 3ngram MCP server. It lists the current project's open, waiting and overdue commitments from your 3ngram memory, says where each came from, and shows related evidence that one may be done. The panel never changes a memory and never adds a backlog; only `/3ngram:debrief` writes memory, and only what you confirm. Its Session tab shows the memories the agent was observed reading and changing through 3ngram's MCP tools during the session.
 
 Needs Claude Code 2.1.287 or later in the terminal (2.1.286 or later in the Desktop app's Code tab), where mods are on by default; no feature flag is needed, and the early-access `CLAUDE_CODE_ENABLE_FUNCTION_HOOKS` is ignored from 2.1.287. Tested with 2.1.291 and 2.1.292. The plugin API (mods) is early access and can change between releases.
 
@@ -62,6 +62,17 @@ Before it reads, the brief follows the account rule above, then looks up this re
 ```
 
 `scripts/project-entry` reads this repository's entry and prints it. An entry in any other form is reported as unreadable, never guessed. The panel and the hooks do not read this file, so one machine with two accounts is a limit of this version.
+
+## `/3ngram:debrief`
+
+`/3ngram:debrief` closes a session. You run it; Claude never starts it on its own.
+
+1. It follows the same account rule and [mapping](#the-mapping-file) check as the brief.
+2. It lists the uncommitted work in each checkout of the repository (`git worktree list`, then `git status --short` in each), and changes none of it.
+3. From the conversation, it proposes numbered items: decisions, commitments and blockers to save, one handoff note for the current branch, and the open commitments the session finished, to resolve. It searches first, so it does not propose what is already saved.
+4. It asks which to save. It writes only the numbers you give (`all` is every one); `none`, or any other answer, writes nothing.
+
+The handoff note supersedes the branch's current note, or is the first one. It never commits, stashes, switches or creates a branch, or adds or removes a worktree.
 
 ## What it shows, and what it does not
 
