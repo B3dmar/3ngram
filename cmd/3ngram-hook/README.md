@@ -558,3 +558,10 @@ git push origin 3ngram-hook-v1.0.0
 ```
 
 `workflow_dispatch` runs the build + checksum steps without publishing.
+
+The Claude Code plugin installs a pinned release: `plugins/3ngram/hook-release.json`
+names one tag and the sha256 of each of its four archives, and `/3ngram:setup`
+compares the download with those digests, never with `checksums.txt`. After a
+release is published, run `scripts/check-hook-pin.sh --update` and commit the new
+pin. Until then the daily `hook-pin` workflow fails, as it does whenever a pinned
+digest differs from the release's archive.
