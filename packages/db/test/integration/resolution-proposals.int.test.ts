@@ -257,7 +257,8 @@ function evidence(reference = PR, evidenceState = 'merged'): RowWrite {
   return {
     source: 'evidence',
     evidenceReference: reference,
-    evidenceState,
+    // Callers pass out-of-enum states on purpose to hit the CHECK constraint.
+    evidenceState: evidenceState as RowWrite['evidenceState'],
     evidenceObservedAt: OBSERVED,
   }
 }
@@ -314,7 +315,7 @@ describe('evidence resolution proposals: storage (issue #662)', () => {
       'closer without a run': { source: 'closer', probability: 0.6 },
       'closer without a probability': { source: 'closer', sessionRunId: run },
       'closer with evidence': { sessionRunId: run, probability: 0.6, evidenceReference: PR },
-      'an unknown source': { ...evidence(), source: 'guess' },
+      'an unknown source': { ...evidence(), source: 'guess' as RowWrite['source'] },
       'an empty reference': evidence(''),
     }
     for (const [name, row] of Object.entries(refused)) {

@@ -1462,7 +1462,7 @@ describe('agent_sessions_closer_idx', () => {
       )
       await conn.query('ROLLBACK')
       const plan = explained.rows[0] as { 'QUERY PLAN': Array<{ Plan: PlanNode }> }
-      return plan['QUERY PLAN'][0].Plan
+      return plan['QUERY PLAN'][0]!.Plan
     } finally {
       conn.release()
     }
