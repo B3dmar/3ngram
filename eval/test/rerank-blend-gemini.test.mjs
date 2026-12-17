@@ -471,14 +471,15 @@ test('judge.mjs isolates per-question timeouts and gateway errors with content-f
       const gw = createJudgeGateway({
         [GATEWAY_API_KEY_ENV]: 'sk-test',
         LLM_GATEWAY_URL: origin,
-        // 1s, not tens of ms: the first question also pays for the process's
-        // first HTTP request, which took over 60ms on a loaded CI runner.
-        [JUDGE_TIMEOUT_ENV]: '1000',
+        // 2s, not tens of ms: the first question also pays for the process's
+        // first HTTP request, which took over 60ms on a loaded CI runner, and
+        // q_ok makes two requests inside one budget.
+        [JUDGE_TIMEOUT_ENV]: '2000',
       })
       const result = await runJudge(dataset, gw, {
         k: 5,
         fixture: 'unit',
-        timeoutMs: 1_000,
+        timeoutMs: 2_000,
         logError: (line) => logs.push(line),
       })
       assert.equal(result.questions, 3)
