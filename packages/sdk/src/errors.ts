@@ -6,6 +6,8 @@
 //   - ThreengramApiError      — the server replied with a non-2xx status; carries
 //     the HTTP `.status` and the `{ error }` `.reason` code (e.g. 'not_found',
 //     'invalid_transition', 'embedding_unavailable', 'invalid_input').
+//   - ThreengramValidationError — the request failed the shared input schema
+//     client-side; nothing was sent.
 //   - ThreengramNetworkError  — fetch itself rejected (DNS, connection refused,
 //     timeout, aborted): no HTTP exchange completed, so there is no status/reason.
 
@@ -36,5 +38,27 @@ export class ThreengramNetworkError extends Error {
     super(message)
     this.name = 'ThreengramNetworkError'
     this.cause = cause
+  }
+}
+
+/**
+ * The request was refused client-side, before any HTTP exchange, because it
+ * failed the shared input schema (today: a malformed `getFacts` `range` — empty,
+ * inverted, over-precise, or combined with `asOf`). `.issues` holds the schema's
+ * issue messages and paths; no request was made.
+ */
+export class ThreengramValidationError extends Error {
+  readonly issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>
+
+  constructor(issues: ReadonlyArray<{ path: ReadonlyArray<PropertyKey>; message: string }>) {
+    super(
+      `3ngram request rejected before sending: ${issues
+        .map((i) =>
+          i.path.length > 0 ? `${i.path.map(String).join('.')}: ${i.message}` : i.message,
+        )
+        .join('; ')}`,
+    )
+    this.name = 'ThreengramValidationError'
+    this.issues = issues
   }
 }
