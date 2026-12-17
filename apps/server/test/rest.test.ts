@@ -581,6 +581,41 @@ describe('POST /api/v1/memories (remember)', () => {
     expect(remember).not.toHaveBeenCalled()
   })
 
+  it('400s an over-cap content and says how far over the cap it is (#454)', async () => {
+    const res = await call('/api/v1/memories', {
+      method: 'POST',
+      key: VALID_KEY,
+      body: { memoryType: 'note', topic: 't', content: 'a'.repeat(2600) },
+    })
+    const body = await res.json()
+    expect(res.status).toBe(400)
+    expect(body).toEqual({
+      error: 'invalid_input',
+      detail:
+        'content is 2,600 characters, 600 over the 2,000 cap; trim it or split it into separate remember calls',
+    })
+    expect(remember).not.toHaveBeenCalled()
+  })
+
+  it('400s an over-cap fact value with fact-specific advice (#454)', async () => {
+    const res = await call('/api/v1/memories', {
+      method: 'POST',
+      key: VALID_KEY,
+      body: {
+        memoryType: 'fact',
+        topic: 't',
+        content: 'c',
+        facts: [{ subject: 's', predicate: 'p', value: 'v'.repeat(2137) }],
+      },
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'invalid_input',
+      detail:
+        'fact value is 2,137 characters, 137 over the 2,000 cap; shorten it, or move the detail into content',
+    })
+  })
+
   it('400s a payload missing required fields (schema boundary)', async () => {
     const res = await call('/api/v1/memories', {
       method: 'POST',

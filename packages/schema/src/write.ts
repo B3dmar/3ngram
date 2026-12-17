@@ -30,6 +30,45 @@ import { sessionRunIdSchema } from './session-run-id.js'
  * than one 10k transcript (issue #166). Import uses a separate, larger bound.
  */
 export const MAX_CONTENT_LENGTH = 2000
+
+/**
+ * The refusal for an over-cap `content` / `facts[].value` (#454): names the
+ * field, its length AFTER trim, the cap and the overshoot, so an agent that
+ * cannot count characters can trim or split once. Defined here once (hard rule
+ * 2) and shared by every transport; carries lengths only, never the content
+ * (hard rule 6). The cap and the generated JSON Schema (`maxLength`) are unchanged.
+ */
+const overCapMessage =
+  (field: string, advice: string) =>
+  (issue: { input?: unknown }): string => {
+    const cap = MAX_CONTENT_LENGTH.toLocaleString('en-US')
+    if (typeof issue.input !== 'string') return `${field} is over the ${cap} character cap`
+    // Zod's .max counts code points, so count the same unit (an emoji is 1, not 2).
+    const length = [...issue.input.trim()].length
+    const over = (length - MAX_CONTENT_LENGTH).toLocaleString('en-US')
+    return `${field} is ${length.toLocaleString('en-US')} characters, ${over} over the ${cap} cap; ${advice}`
+  }
+
+const CONTENT_ADVICE = 'trim it or split it into separate remember calls'
+const FACT_VALUE_ADVICE = 'shorten it, or move the detail into content'
+
+/**
+ * The over-cap refusal text carried by a ZodError, or undefined when no issue is
+ * an over-cap `content` / fact `value` one. Lets REST put the same message in
+ * `detail` without re-validating; the text holds lengths only, so it is safe to
+ * surface. Other 2,000-capped fields (e.g. a proposal rejection rationale) keep
+ * their bare 400.
+ */
+export function overCapDetail(error: { issues: readonly z.core.$ZodIssue[] }): string | undefined {
+  const hit = error.issues.find(
+    (i) =>
+      i.code === 'too_big' &&
+      i.origin === 'string' &&
+      Number(i.maximum) === MAX_CONTENT_LENGTH &&
+      (i.path.at(-1) === 'content' || i.path.at(-1) === 'value'),
+  )
+  return hit?.message
+}
 /** Topic is a short label, not a body — keep it scannable in lists. */
 export const MAX_TOPIC_LENGTH = 256
 /** Defensive ceiling on tag count; tags are categorisation, not payload. */
@@ -69,7 +108,11 @@ export const rememberInputSchema = z
   .object({
     memoryType: memoryTypeSchema,
     topic: z.string().trim().min(1).max(MAX_TOPIC_LENGTH),
-    content: z.string().trim().min(1).max(MAX_CONTENT_LENGTH),
+    content: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_CONTENT_LENGTH, { error: overCapMessage('content', CONTENT_ADVICE) }),
     /** Defaults to 'personal', matching the `memories.scope` column default. */
     scope: scopeSchema.default('personal'),
     project: projectSchema.optional(),
@@ -155,7 +198,11 @@ export const factWriteSchema = z
   .object({
     subject: z.string().trim().min(1).max(256),
     predicate: z.string().trim().min(1).max(256),
-    value: z.string().trim().min(1).max(MAX_CONTENT_LENGTH),
+    value: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_CONTENT_LENGTH, { error: overCapMessage('fact value', FACT_VALUE_ADVICE) }),
     confidence: z.number().min(0).max(1).optional(),
     validFrom: factTimestampSchema.describe(factBoundDescription('start')),
     validTo: factTimestampSchema.describe(factBoundDescription('end')),

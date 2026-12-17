@@ -734,6 +734,7 @@ export {
   nativeReviseMoveBodySchema,
   nativeReviseMoveInputSchema,
   nativeReviseRequestSchema,
+  overCapDetail,
   projectSchema,
   type ReviseMoveEventPayload,
   type ReviseMoveInput,

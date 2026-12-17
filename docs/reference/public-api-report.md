@@ -1668,6 +1668,7 @@ its row here even when its name and kind are unchanged.
 | `nativeReviseRequestSchema` | const | `05bcb68197be` |
 | `oauthClientIdParamSchema` | const | `13dbe689b959` |
 | `oauthClientRegistrationMethodSchema` | const | `9fbe195ac6eb` |
+| `overCapDetail` | function | `519e9e43fd01` |
 | `parseDoneWhen` | function | `5d31de9fdaff` |
 | `pendingProposalCountsSchema` | const | `941276576fc9` |
 | `pendingResolutionSchema` | const | `a8df2cbea526` |
