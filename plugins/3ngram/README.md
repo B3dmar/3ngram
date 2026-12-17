@@ -40,6 +40,19 @@ The plugin declares one MCP server, `3ngram`, at `https://mcp.3ngram.ai/mcp`, th
 
 **One account, stated.** The panel and the hooks read through `3ngram-hook` with your API key, never through an MCP server. [`procedures/account.md`](procedures/account.md) holds the account rule for the plugin's procedures that read or write memory through MCP: ask `scripts/key-account` which account the API key belongs to (the script never prints the key), call `describe_environment` on every 3ngram server you have, and use one signed in as that account; when none is, stop before any memory call and name both account ids.
 
+## `/3ngram:setup`
+
+`/3ngram:setup` sets up 3ngram for one repository, and for the machine the first time. You run it; Claude never starts it on its own. Before it downloads or writes anything, it shows every download and every file it will create or change, and waits for you to type `yes`:
+
+1. **The hook.** It downloads the `3ngram-hook` release pinned in `hook-release.json`, only the archive for this platform, checks it against the digest committed there, and installs it as `~/.local/bin/3ngram-hook`. A digest mismatch, an unsupported platform (Windows, or no archive) or no network stops setup with one line saying which, before anything is installed. A `3ngram-hook` found elsewhere on PATH is used where it is.
+2. **PATH.** When `~/.local/bin` is not on PATH, it adds one line to your shell profile: zsh `~/.zshrc`; bash `~/.bashrc` on Linux and, on macOS, `~/.bash_profile` when it exists, else `~/.profile`; fish `config.fish`, with `fish_add_path --path`. Any other shell gets the line printed and nothing written. A line already there is not added again.
+3. **The API key never enters the conversation.** When none is found, setup asks you to write it in your own terminal with `umask 077; cat > ~/.config/3ngram/api-key` (under `$XDG_CONFIG_HOME` when that is set), a paste and Ctrl-D, never `echo` or Claude Code's `!` prefix. It then checks it with `3ngram-hook verify`, which shows at most the key's first 8 characters. A key already in that file or in `THREENGRAM_API_KEY` is used as it is, and setup says which one wins.
+4. **The sign-in.** It uses the 3ngram server signed in as the key's account, by the account rule above, and asks you to sign in with `/mcp` when none is.
+5. **This repository's entry** in the [mapping file](#the-mapping-file): the project 3ngram names for the repository and a scope you pick. Setup shows the whole entry, account id included, and writes it only on a second `yes`.
+6. **Project files**, only the missing ones: `AGENTS.md` from a template whose placeholders you fill in, `CLAUDE.md` holding `@AGENTS.md`, `docs/README.md` and `docs/decisions/README.md`. Setup never changes a file that exists, and shows what it would have added. A repository with a `CLAUDE.md` and no `AGENTS.md` gets no `AGENTS.md`, and the template is shown instead.
+
+After your `yes`, Claude Code asks you to approve each step it runs, unless permission prompts are off: each is one of the plugin's scripts, run as the list said. Then quit Claude Code and start it again from a new terminal, so the new PATH applies; `/commitments` shows what is open. Setup makes no git write (it only reads which repository it is in) and writes nothing else.
+
 ## `/3ngram:brief`
 
 `/3ngram:brief` reads this repository's 3ngram memory and writes nothing.
@@ -68,9 +81,9 @@ Before it reads, the brief follows the account rule above, then looks up this re
 `/3ngram:debrief` closes a session. You run it; Claude never starts it on its own.
 
 1. It follows the same account rule and [mapping](#the-mapping-file) check as the brief.
-2. It lists the uncommitted work in each checkout of the repository (`git worktree list`, then `git status --short` in each), and changes none of it.
+2. It lists the uncommitted work in each checkout of the repository through `scripts/checkouts` (`git worktree list`, then `git status --short` in each, without refreshing the index), and changes none of it.
 3. From the conversation, it proposes numbered items: decisions, commitments and blockers to save, one handoff note for the current branch, and the open commitments the session finished, to resolve. It searches first, so it does not propose what is already saved.
-4. It asks which to save. It writes only the numbers you give (`all` is every one); `none`, or any other answer, writes nothing.
+4. It asks which to save. It writes only the numbers you give (`all` is every one); `none` writes nothing, and an unclear answer writes nothing and is asked again.
 
 The handoff note supersedes the branch's current note, or is the first one. It never commits, stashes, switches or creates a branch, or adds or removes a worktree.
 
