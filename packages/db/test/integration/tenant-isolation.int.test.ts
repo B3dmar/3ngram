@@ -35,8 +35,8 @@ async function seedTenantA() {
       sql`INSERT INTO memories (user_id, memory_type, topic, content, content_hash)
           VALUES (${a}, 'commitment', 'a-c', 'a-c', 'h2') RETURNING id`,
     )
-    const id1 = m1.rows[0].id as string
-    const id2 = m2.rows[0].id as string
+    const id1 = m1.rows[0]!.id as string
+    const id2 = m2.rows[0]!.id as string
     await tx.execute(
       sql`INSERT INTO memory_edges (user_id, from_id, to_id, edge_type, created_by)
           VALUES (${a}, ${id2}, ${id1}, 'extends', 'user_api')`,
@@ -111,7 +111,7 @@ describe('tenant isolation (runtime role, real withTenant)', () => {
         )
         await tx.execute(
           sql`INSERT INTO memory_edges (user_id, from_id, to_id, edge_type, created_by)
-              VALUES (${b}, ${own.rows[0].id as string}, ${id1}, 'extends', 'user_api')`,
+              VALUES (${b}, ${own.rows[0]!.id as string}, ${id1}, 'extends', 'user_api')`,
         )
       }),
     ).rejects.toSatisfy((e: Error) =>
@@ -155,8 +155,8 @@ async function seedTenantAAllForced(): Promise<void> {
       sql`INSERT INTO memories (user_id, memory_type, topic, content, content_hash)
           VALUES (${a}, 'commitment', 'a-c', 'a-c', 'gh2') RETURNING id`,
     )
-    const id1 = m1.rows[0].id as string
-    const id2 = m2.rows[0].id as string
+    const id1 = m1.rows[0]!.id as string
+    const id2 = m2.rows[0]!.id as string
     await tx.execute(
       sql`INSERT INTO memory_edges (user_id, from_id, to_id, edge_type, created_by)
           VALUES (${a}, ${id2}, ${id1}, 'extends', 'user_api')`,

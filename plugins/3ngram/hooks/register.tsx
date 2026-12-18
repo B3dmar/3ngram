@@ -3,6 +3,7 @@
 import type { Register } from 'claude-code'
 import { activityEpoch, readActivity, resetActivity, stopActivity, watchCall } from './activity.ts'
 import { initialActivity } from './lib/activity.ts'
+import { effectiveOptions } from './lib/options.ts'
 import { initialState, unconfirmed } from './lib/state.ts'
 import { hostZone } from './lib/time.ts'
 import { statusLine } from './lib/view.ts'
@@ -172,7 +173,11 @@ export const register: Register = (on, options) => {
         open: (memoryId) => fire($, openDetail($, options, memoryId)),
         tab: (selected) => fire($, selectTab($, selected)),
       },
-      { tab: generation === activityEpoch() ? tab : 'commitments', activity },
+      {
+        tab: generation === activityEpoch() ? tab : 'commitments',
+        activity,
+        options: effectiveOptions(options),
+      },
     )
   })
 }

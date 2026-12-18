@@ -259,9 +259,29 @@ test('the deterministic per-task totals match the committed fixtures (both cost 
       // Explicitly unattributed native writes: nullable sessionRunId plus its
       // description adds 120 surface tokens to MCP and REST; CLI is unchanged.
       // +6755/+54040/+13172: bounded provenance output schema and include (#431).
-      mcp: [42045, 338176, 83804],
+      // MCP +743/+5944/+1449, REST +743/+743/+743 (issue #662): `doneWhen` on
+      // remember, and `dueAt` plus `doneWhen` on revise, each with its
+      // description and its UUID / date-time / URL patterns. Tool descriptions
+      // unchanged (no embeddings regen); CLI unchanged. MEASURED on staging
+      // 4c25173 plus #672 and this change, not summed.
+      // MCP +88/+704/+171 (issue #662, reading doneWhen): briefing output V5
+      // (doneWhen on commitment and overdue items) and get_memories output V2
+      // (doneWhen beside commitmentStatus). Inputs and descriptions unchanged
+      // (no embeddings regen); CLI and REST request surfaces unchanged.
+      // MEASURED on pre-staging 0346c52 plus this change, not summed.
+      // MCP +2758/+22064/+5378 (issue #662, review_proposals V5): the
+      // resolution record becomes a union on `source` (closer | evidence) in
+      // the list and both resolution decisions. Input and description
+      // unchanged (no embeddings regen); CLI and REST unchanged. MEASURED on
+      // pre-staging 17a87f2 plus this change, not summed.
+      // MCP +350/+2800/+683 (issue #662, briefing V6): the briefing output
+      // gains the required `pendingProposals` counts and an overdue item
+      // `pendingResolution`. Input and description unchanged (no embeddings
+      // regen); CLI and REST unchanged. MEASURED on pre-staging b7808d2 plus
+      // this change, not summed.
+      mcp: [45984, 369688, 91485],
       cli: [333, 1236, 1236],
-      rest: [4823, 5840, 5840],
+      rest: [5566, 6583, 6583],
     },
   )
 })

@@ -12,10 +12,12 @@ import {
   nativeRememberInputSchema,
   nativeReviseInputSchema,
   nativeReviseRequestSchema,
+  overCapDetail,
   rememberInputSchema,
   rememberWithFactsInputSchema,
   reviseInputSchema,
   reviseRequestSchema,
+  reviseToolRequestSchema,
 } from '../src/index.js'
 
 const UUID_A = '01890b6e-0000-7000-8000-000000000001'
@@ -55,6 +57,38 @@ describe('rememberInput', () => {
     expect(rememberInputSchema.safeParse(tooLong).success).toBe(false)
     const atLimit = { ...validRemember, content: 'a'.repeat(MAX_CONTENT_LENGTH) }
     expect(rememberInputSchema.safeParse(atLimit).success).toBe(true)
+  })
+
+  it('names the length and overshoot of an over-cap content (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: 'a'.repeat(2167) })
+    expect(r.success).toBe(false)
+    if (r.success) return
+    expect(r.error.issues[0]?.message).toBe(
+      'content is 2,167 characters, 167 over the 2,000 cap; trim it or split it into separate remember calls',
+    )
+    expect(overCapDetail(r.error)).toBe(r.error.issues[0]?.message)
+  })
+
+  it('counts code points like the cap does, and ignores other 2,000-capped fields (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: '😀'.repeat(2001) })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(overCapDetail(r.error)).toContain('2,001 characters, 1 over')
+    const other = z.object({ rationale: z.string().max(MAX_CONTENT_LENGTH) }).safeParse({
+      rationale: 'a'.repeat(2001),
+    })
+    expect(other.success).toBe(false)
+    if (!other.success) expect(overCapDetail(other.error)).toBeUndefined()
+  })
+
+  it('accepts exactly the cap in code points, pinning the counting unit (#454)', () => {
+    const atLimit = { ...validRemember, content: '😀'.repeat(MAX_CONTENT_LENGTH) }
+    expect(rememberInputSchema.safeParse(atLimit).success).toBe(true)
+  })
+
+  it('has no over-cap detail for an unrelated rejection (#454)', () => {
+    const r = rememberInputSchema.safeParse({ ...validRemember, content: '' })
+    expect(r.success).toBe(false)
+    if (!r.success) expect(overCapDetail(r.error)).toBeUndefined()
   })
 
   it('rejects a legacy-system memory type', () => {
@@ -496,11 +530,79 @@ describe('nativeRememberInputSchema', () => {
       const dated = { ...commitment, dueAt: '2026-11-30T17:00:00Z' }
       expect(rememberInputSchema.safeParse(dated).success).toBe(false)
       expect(rememberWithFactsInputSchema.safeParse(dated).success).toBe(false)
+      // A native revise takes dueAt and doneWhen (issue #662), never owner.
       const revision = { ...dated, predecessorId: UUID_A }
-      expect(nativeReviseInputSchema.safeParse(revision).success).toBe(false)
+      expect(nativeReviseInputSchema.safeParse(revision).success).toBe(true)
       expect(
         nativeReviseInputSchema.safeParse({ ...revision, dueAt: undefined, owner: 'x' }).success,
       ).toBe(false)
+    })
+  })
+
+  describe('doneWhen (issue #662)', () => {
+    const commitment = { ...validRemember, memoryType: 'commitment' as const }
+    const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+
+    it('remember accepts each kind on a commitment', () => {
+      for (const doneWhen of [PR, 'https://github.com/B3dmar/3ngram/issues/166', UUID_A]) {
+        expect(nativeRememberInputSchema.parse({ ...commitment, doneWhen }).doneWhen).toBe(doneWhen)
+      }
+    })
+
+    it('remember treats null as none on any type, and rejects a value on a non-commitment', () => {
+      expect(nativeRememberInputSchema.parse({ ...commitment, doneWhen: null }).doneWhen).toBe(
+        undefined,
+      )
+      expect(nativeRememberInputSchema.parse({ ...validRemember, doneWhen: null }).doneWhen).toBe(
+        undefined,
+      )
+      const rejected = nativeRememberInputSchema.safeParse({ ...validRemember, doneWhen: PR })
+      expect(rejected.error?.issues.map((issue) => issue.path)).toEqual([['doneWhen']])
+    })
+
+    it('remember rejects a non-GitHub URL and a GitHub URL of another shape', () => {
+      for (const doneWhen of [
+        'https://gitlab.com/o/r/issues/1',
+        'https://github.com/o/r/commit/a',
+      ]) {
+        const rejected = nativeRememberInputSchema.safeParse({ ...commitment, doneWhen })
+        expect(rejected.error?.issues.map((issue) => issue.path)).toEqual([['doneWhen']])
+      }
+    })
+
+    describe.each([
+      ['nativeReviseRequestSchema', nativeReviseRequestSchema],
+      ['reviseToolRequestSchema', reviseToolRequestSchema],
+    ])('%s', (_name, schema) => {
+      const successor = { ...commitment, predecessorId: UUID_A }
+
+      it('keeps omitted, null and a value apart', () => {
+        expect(schema.parse(successor)).not.toHaveProperty('doneWhen')
+        expect(schema.parse(successor)).not.toHaveProperty('dueAt')
+        expect(schema.parse({ ...successor, doneWhen: null, dueAt: null })).toMatchObject({
+          doneWhen: null,
+          dueAt: null,
+        })
+        expect(
+          schema.parse({ ...successor, doneWhen: PR, dueAt: '2026-12-30T00:00:00Z' }),
+        ).toMatchObject({ doneWhen: PR, dueAt: '2026-12-30T00:00:00Z' })
+      })
+
+      it('rejects a value on a non-commitment successor, and accepts null there', () => {
+        const note = { ...validRemember, predecessorId: UUID_A }
+        for (const key of ['doneWhen', 'dueAt'] as const) {
+          const value = key === 'doneWhen' ? PR : '2026-12-30T00:00:00Z'
+          const rejected = schema.safeParse({ ...note, [key]: value })
+          expect(rejected.error?.issues.map((issue) => issue.path)).toEqual([[key]])
+          expect(schema.safeParse({ ...note, [key]: null }).success).toBe(true)
+        }
+      })
+
+      it('still parses a move', () => {
+        expect(
+          schema.safeParse({ predecessorId: UUID_A, kind: 'move', scope: 'work' }).success,
+        ).toBe(true)
+      })
     })
   })
 

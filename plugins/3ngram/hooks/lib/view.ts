@@ -2,6 +2,7 @@
 
 import type { CommitmentRow, Envelope, PartialPart } from './contract.ts'
 import { githubLabel, githubRowLabel } from './github.ts'
+import { DEGRADED_NOTICE } from './options.ts'
 import type { DetailState, PanelError, PanelState } from './state.ts'
 import { visibleRows } from './state.ts'
 import type { Clock } from './time.ts'
@@ -70,6 +71,10 @@ export function failureText(kind: string): string {
 export function hintText(error: PanelError | null | undefined): string | null {
   const hint = error?.hint?.trim()
   if (!hint) return null
+  // The binary's include-unscoped hint is what the friendly text says: one
+  // message, not two. Its other invalid-selector hints stay.
+  if (error?.kind === 'invalid_selector' && hint.includes('--include-unscoped requires --scope'))
+    return null
   const plain = (text: string) => text.toLowerCase().replaceAll('`', '')
   if (plain(failureText(error?.kind ?? '')).includes(plain(hint))) return null
   return `3ngram-hook: ${hint}`
@@ -214,7 +219,7 @@ function listNotes(envelope: Envelope): string[] {
 // clock is when and in which zone the view is drawn ($.clock.now(), the
 // host's zone): it decides whether a time needs its date, and how far a
 // deadline is.
-export function panelView(s: PanelState, clock: Clock): PanelView {
+export function panelView(s: PanelState, clock: Clock, degraded = false): PanelView {
   const rows = visibleRows(s)
   const envelope = rows ? s.record?.envelope : undefined
   const view: PanelView = {
@@ -222,7 +227,7 @@ export function panelView(s: PanelState, clock: Clock): PanelView {
     status: statusOf(s, clock),
     hint: s.status === 'error' ? hintText(s.error) : null,
     sections: rows ? sections(rows, clock) : [],
-    notes: envelope ? listNotes(envelope) : [],
+    notes: envelope ? [...(degraded ? [DEGRADED_NOTICE] : []), ...listNotes(envelope)] : [],
     footer: envelope && rows ? footerLine(envelope, rows) : null,
     empty: null,
     canCancel: s.status === 'loading' || s.status === 'refreshing',

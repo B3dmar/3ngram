@@ -28,16 +28,18 @@ export function charLengthCheckSql(column: PgColumn, min: number, max: number): 
 
 /**
  * CHECK generated from a schema-owned mode-to-nullability contract. Each mode
- * is paired with either a required or forbidden nullable value, so the DB does
- * not restate a Zod refinement with independently maintained literals.
+ * is paired with a required, forbidden or (unconstrained) allowed nullable
+ * value, so the DB does not restate a Zod refinement with independently
+ * maintained literals.
  */
 export function modeNullableValueCheckSql(
   modeColumn: PgColumn,
   valueColumn: PgColumn,
-  requirements: Readonly<Record<string, 'required' | 'forbidden'>>,
+  requirements: Readonly<Record<string, 'required' | 'forbidden' | 'allowed'>>,
 ): SQL {
   const clauses = Object.entries(requirements).map(([mode, requirement]) => {
     const modeLiteral = sql.raw(`'${mode.replaceAll("'", "''")}'`)
+    if (requirement === 'allowed') return sql`(${modeColumn} = ${modeLiteral})`
     const nullability = requirement === 'required' ? sql`IS NOT NULL` : sql`IS NULL`
     return sql`(${modeColumn} = ${modeLiteral} AND ${valueColumn} ${nullability})`
   })

@@ -15,6 +15,7 @@
 import type { ActorKind, EventKind } from '@3ngram/schema'
 import { and, count, eq, isNull, sql } from 'drizzle-orm'
 import { type TenantTx, withTenant } from './client.js'
+import { assertDoneWhenTarget } from './done-when.js'
 import { insertFacts, type MemoryFactWrite } from './facts-write.js'
 import { isUniqueViolation } from './pg-errors.js'
 import { ResourceLimitExceededError } from './resource-limits.js'
@@ -75,6 +76,8 @@ export interface MemoryWrite {
 export interface CommitmentWrite {
   dueAt?: Date | undefined
   owner?: string | undefined
+  /** The explicit done-condition (issue #662), already shape-checked by the schema. */
+  doneWhen?: string | undefined
 }
 
 /** Audit-event metadata for the row's insert event. Defaults model today's
@@ -279,10 +282,13 @@ export async function writeMemory(
       )
       const written: WrittenMemory = factIds.length > 0 ? { ...inserted, factIds } : inserted
       if (input.memoryType !== 'commitment') return written
+      // A memory-id doneWhen must name this tenant's commitment or blocker; a
+      // miss aborts the whole write, memory row included.
+      await assertDoneWhenTarget(tx, input.userId, input.commitment?.doneWhen)
       // Same-tx commitment auto-create: status 'open' plus the explicit
-      // deadline/owner when given (NULL otherwise). The composite FK to the
-      // just-inserted memory holds inside the tx; the unique index (one
-      // commitment per memory) cannot collide on a fresh memory id.
+      // deadline/owner/done-condition when given (NULL otherwise). The
+      // composite FK to the just-inserted memory holds inside the tx; the
+      // unique index (one commitment per memory) cannot collide on a fresh id.
       const [commitment] = await tx
         .insert(commitments)
         .values({
@@ -290,6 +296,7 @@ export async function writeMemory(
           memoryId: written.id,
           dueAt: input.commitment?.dueAt ?? null,
           owner: input.commitment?.owner ?? null,
+          doneWhen: input.commitment?.doneWhen ?? null,
         })
         .returning({ id: commitments.id })
       if (!commitment) throw new Error('writeMemory commitment auto-create returned no row')

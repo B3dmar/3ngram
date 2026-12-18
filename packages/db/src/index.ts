@@ -112,8 +112,10 @@ export {
   type BriefingMemoryRow,
   type BriefingPage,
   type BriefingSelector,
+  type OverdueCommitmentRow,
   openCommitments,
   overdueCommitments,
+  type PendingResolutionRow,
   recentDecisions,
   staleCandidates,
 } from './briefing-read.js'
@@ -186,6 +188,26 @@ export {
   readUserDataExport,
   type UserDataExport,
 } from './data-export.js'
+export { assertDoneWhenTarget, DoneWhenTargetNotFoundError } from './done-when.js'
+// --- the local evidence check's read (issue #662, criterion 8) ---
+export {
+  commitmentsToCheck,
+  type DoneWhenCheckPage,
+  type DoneWhenCheckPosition,
+  type DoneWhenCheckRow,
+} from './done-when-check.js'
+// --- the evidence staging route (issue #662) ---
+export {
+  type EvidenceCommitmentRow,
+  type EvidenceProposalKey,
+  findEvidenceProposal,
+  findPendingResolutionProposal,
+  guardEvidenceStaging,
+  insertEvidenceProposal,
+  type MemoryReferenceRow,
+  readCommitmentForEvidence,
+  readMemoryReference,
+} from './evidence-proposals.js'
 export {
   FACT_PROPOSAL_COLUMNS,
   type FactProposalRow,
@@ -307,6 +329,7 @@ export {
 export {
   archiveBlockerMemory,
   BlockerNotFoundError,
+  type CommitmentRevision,
   type MovedMemory,
   type MoveWrite,
   moveMemory,
@@ -327,6 +350,8 @@ export {
 } from './memory-write.js'
 // --- onboarding activation count — RLS-scoped ---
 export { countUserMemories } from './onboarding-read.js'
+// --- the briefing's pending-proposal counts (issue #662) ---
+export { countPendingProposals, type PendingProposalCountsRow } from './pending-proposals.js'
 // --- account deletion PII erasure — RLS-scoped redact ---
 // --- review_proposals ACCEPT/apply — appended block ---
 export {
