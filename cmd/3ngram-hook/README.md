@@ -25,7 +25,7 @@ The nudge does not change that: it asks the *model* to call `remember` /
 | Command | Hook Event | Description |
 |---------|-----------|-------------|
 | `3ngram-hook briefing` | SessionStart | Fetch `GET /api/v1/briefing?mode=full`, render + locally truncate the markdown briefing, open/refresh the session row, and inject the `sessionRunId` |
-| `3ngram-hook stop` | Stop | Refresh the session lease and snapshot a bounded `last_assistant_message` (`POST /api/v1/agent-sessions/heartbeat`). With `THREENGRAM_STOP_NUDGE=1` it additionally runs the [debrief nudge](#stop-nudge-default-off); without it, never blocks, never prints, always exits 0 |
+| `3ngram-hook stop` | Stop | Refresh the session lease (`POST /api/v1/agent-sessions/heartbeat`). With `THREENGRAM_STOP_NUDGE=1` it additionally runs the [debrief nudge](#stop-nudge-default-off); without it, never blocks, never prints, always exits 0 |
 | `3ngram-hook heartbeat` | Stop | **Alias for `stop`** — identical behavior. Kept so existing registrations keep working; the nudge is gated by the flag, not by the subcommand name. **Register one or the other, never both** (see below) |
 | `3ngram-hook close` | SessionEnd | Stamp `closed_at` by natural key (`POST /api/v1/agent-sessions/close`). One POST with a 1 s timeout, fire-and-forget |
 | `3ngram-hook precheck` | PreToolUse | Surface related memories before Write/Edit/apply_patch (`POST /api/v1/search`) |
@@ -134,8 +134,8 @@ and — only if the server says yes — continue the turn with the debrief promp
 It implements layer 4 of
 [`session-continuity.mdx`](../../docs/concepts/session-continuity.mdx) and is
 **off unless you set `THREENGRAM_STOP_NUDGE=1`**. With the flag unset the Stop
-hook is byte-for-byte the heartbeat it has always been and never calls a triage
-route at all.
+hook is only the lease heartbeat (the natural key, no message content) and never
+calls a triage route at all.
 
 **3ngram owns the words, the hook owns the trigger.** Each Stop:
 
@@ -248,8 +248,9 @@ the bare sha. In a tarball with no `.git`, `git describe` fails and the
 empty and `3ngram-hook version` would print no version at all.
 
 `contract_gen.go` is generated and committed, so a source build needs no Node
-toolchain. It carries the two bounds the hook must honour before it builds a
-request body (`MAX_SESSION_EXCERPT_LENGTH`, `MAX_BRIEFED_MEMORIES`), mirrored
+toolchain. It carries the bounds the hook must honour before it builds a
+request body (`MAX_BRIEFED_MEMORIES`, and `MAX_SESSION_EXCERPT_LENGTH`, unused
+since the Stop hook stopped sending the message), mirrored
 from `packages/schema` by `scripts/gen-hook-contract.mjs`. Regenerate with
 `pnpm run docs:generate` from the repo root; CI's `docs-reference` lane diffs it
 byte for byte, so a schema change that is not regenerated goes red. Nothing else

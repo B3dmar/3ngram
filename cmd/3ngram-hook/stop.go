@@ -28,8 +28,12 @@ type stopInput struct {
 	// Codex has no cap at all, Claude's is configurable, and the field can fail
 	// to propagate (anthropics/claude-code#54360). The cap is
 	// maxInjectionsPerAttempt, which does not depend on this field.
-	StopHookActive       bool   `json:"stop_hook_active"`
-	LastAssistantMessage string `json:"last_assistant_message"`
+	StopHookActive bool `json:"stop_hook_active"`
+
+	// `last_assistant_message` is deliberately not decoded here: closer
+	// deprecation step 2 stopped sending it to the server, and a decoded copy
+	// would only keep the message in memory for nothing.
+
 	// BackgroundTasks is Claude Code's list of in-flight background work: shell
 	// commands, subagents, monitors and the like, each one entry. Absent on
 	// Codex and on older Claude Code. Kept RAW on purpose: a typed slice would
@@ -88,12 +92,11 @@ func rawList(raw json.RawMessage) []json.RawMessage {
 // runStop is the main-agent Stop hook. It does two jobs, and the split between
 // them is the whole shape of this file:
 //
-//  1. UNCONDITIONALLY, exactly as step 5b shipped it: refresh `last_seen_at` so
-//     the lease stays live across completed turns, and snapshot the turn's
-//     bounded `last_assistant_message` for the closer — SessionEnd has no
-//     final-message field, so without this path the closer sees null in the
-//     common case (docs/concepts/session-continuity.mdx layer 1 "Lease" and
-//     "PreCompact and Stop excerpt").
+//  1. UNCONDITIONALLY: refresh `last_seen_at` so the lease stays live across
+//     completed turns (docs/concepts/session-continuity.mdx layer 1 "Lease").
+//     It used to also snapshot the turn's `last_assistant_message` for the
+//     closer; closer deprecation step 2 stopped that, and the heartbeat body is
+//     now the natural key alone.
 //
 //  2. Behind THREENGRAM_STOP_NUDGE=1 only: the layer-4 triage handshake, which
 //     may emit a continuation envelope (nudge.go).
@@ -136,7 +139,7 @@ func runStop(args []string) int {
 	// A 404 here is ordinary: the binary may have been installed mid-session, so
 	// Stop can fire for a conversation SessionStart never opened. sessionHeartbeat
 	// logs and returns; there is nothing to create from Stop.
-	sessionHeartbeat(key, boundExcerpt(input.LastAssistantMessage), stopHeartbeatTimeout)
+	sessionHeartbeat(key, stopHeartbeatTimeout)
 
 	if !stopNudgeEnabled() {
 		return 0
