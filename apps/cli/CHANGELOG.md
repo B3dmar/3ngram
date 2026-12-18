@@ -1,5 +1,27 @@
 # @3ngram/cli
 
+## 1.18.0
+
+### Minor Changes
+
+- 1c1b6f1: `getFacts` in the SDK takes `range: { from, to }` and the CLI gains `3ngram facts --from/--to`, exposing the valid-time window REST and MCP already accept (#145). A malformed range (empty, inverted, or combined with `asOf`) rejects before any request instead of answering live-only with a 200: the SDK throws the new exported `ThreengramValidationError` (carrying `.issues`) before sending, and the CLI exits 2 with one stderr line.
+
+### Patch Changes
+
+- Updated dependencies [8db62af]
+- Updated dependencies [3bbe17f]
+- Updated dependencies [477b3be]
+- Updated dependencies [c876eb1]
+- Updated dependencies [0df1b35]
+- Updated dependencies [fa8158b]
+- Updated dependencies [a406dc8]
+- Updated dependencies [5d09455]
+- Updated dependencies [4821682]
+- Updated dependencies [0240c51]
+- Updated dependencies [1c1b6f1]
+  - @3ngram/schema@0.19.0
+  - @3ngram/sdk@1.18.0
+
 ## 1.17.0
 
 ### Patch Changes
