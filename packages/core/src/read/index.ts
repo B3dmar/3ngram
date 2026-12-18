@@ -19,6 +19,8 @@ export {
   STALE_CANDIDATE_TYPES,
   STALE_WINDOW_DAYS,
 } from './briefing.js'
+// --- the local evidence check's read (issue #662, criterion 8) ---
+export { listCommitmentsToCheck } from './done-when-check.js'
 export {
   type ExportAccountRow,
   type ExportAgentSessionRow,

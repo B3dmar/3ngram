@@ -19,7 +19,7 @@
 // this runtime-role function and is recorded as a known gap.
 //
 // Observability (hard rule 6): logs NOTHING; callers log the id hash + counts only.
-import { and, asc, eq, isNull, sql } from 'drizzle-orm'
+import { and, asc, eq, isNotNull, isNull, sql } from 'drizzle-orm'
 import {
   lockAccountLifecycle,
   lockEmailVerification,
@@ -46,6 +46,7 @@ import {
   factProposals,
   facts,
   memories,
+  resolutionProposals,
 } from './schema/memory.js'
 
 /** Redaction sentinel written into erased text PII columns. */
@@ -177,9 +178,10 @@ export async function eraseAccountData(
     .returning({ id: facts.id })
   const erasedCommitments = await tx
     .update(commitments)
-    // last_resolution_reason (issue #234) is user-written evidence text: redact
-    // it with the owner, the same in-place treatment as memories.content.
-    .set({ owner: null, lastResolutionReason: null, updatedAt: now })
+    // last_resolution_reason (issue #234) is user-written evidence text and
+    // done_when (issue #662) a user-declared reference: redact both with the
+    // owner, the same in-place treatment as memories.content.
+    .set({ owner: null, lastResolutionReason: null, doneWhen: null, updatedAt: now })
     .where(eq(commitments.userId, userId))
     .returning({ id: commitments.id })
   const erasedProposals = await tx
@@ -209,16 +211,17 @@ export async function eraseAccountData(
   // one-way, one-time mutation for lock-order convergence — any new writer of
   // project must revisit that locking first.
   //
-  // INVARIANT: erasure is the FINAL content write for this account. Both other
-  // writers of user content on this table live in session-lifecycle.ts and take
-  // lockAccountLifecycleShared, then re-check the deletion tombstone, before
-  // writing: the heartbeat, which DROPS `last_message_excerpt` and lets the
-  // structural lease refresh land, and `open`, which REFUSES outright
-  // (AccountDeletedError) because its INSERT carries the selector and briefing
-  // rows and a reopening startup restamps them. This tx holds the same key
-  // EXCLUSIVELY (line ~119), so neither can write content back after this
-  // redaction commits. Any new writer of user content on this table must take
-  // that shared lock and re-check too, or the redaction below stops being final.
+  // INVARIANT: erasure is the FINAL content write for this account. The one
+  // other writer of user content on this table lives in session-lifecycle.ts:
+  // `open`, which takes lockAccountLifecycleShared, then re-checks the deletion
+  // tombstone, and REFUSES outright (AccountDeletedError) because its INSERT
+  // carries the selector and briefing rows and a reopening startup restamps them.
+  // This tx holds the same key EXCLUSIVELY (`lockAccountLifecycle`, taken first), so it cannot write content
+  // back after this redaction commits. The heartbeat used to be a second writer
+  // (it stored `last_message_excerpt` and dropped it on a tombstone); since closer
+  // deprecation step 2 it ignores the field and writes no content, so it takes no
+  // lock. Any new writer of user content on this table must take that shared lock
+  // and re-check too, or the redaction below stops being final.
   //
   // INVARIANT (issue #185): this UPDATE also increments `activation_epoch` on
   // EVERY row, in the SAME statement as the content redaction above. The closer
@@ -301,13 +304,24 @@ export async function eraseAccountData(
     })
     .where(eq(agentSessions.userId, userId))
     .returning({ id: agentSessions.id })
-  // resolution_proposals (issue #229) are deliberately NOT touched: the table
-  // has no text columns (ids, a probability, status, timestamps), so there is
-  // nothing to redact, and with no DELETE grant the rows stay as the skeleton
-  // the other proposal tables keep. retention_proposals (the forgetting pass)
-  // are left alone for the same reason: ids, an action, probabilities keyed by
-  // action names and item refs, the judge's model name, status and timestamps,
-  // and no user text.
+  // resolution_proposals: an evidence proposal (issue #662) copies the
+  // commitment's done_when into evidence_reference, its one text column, so it
+  // is cleared the same way. NULL, not a sentinel: resolution_proposals_evidence_uq
+  // keys on the reference and NULLs are distinct, so redacting two rows of one
+  // commitment can never collide. The rest of the row (ids, source, the observed
+  // state and time, a probability, status, timestamps) stays as the skeleton the
+  // other proposal tables keep, with no DELETE grant. The one writer of the
+  // reference, the evidence staging route, takes guardEvidenceStaging first
+  // (evidence-proposals.ts), so it cannot write one back after this commits.
+  // retention_proposals (the forgetting pass) are left alone: ids, an action,
+  // probabilities keyed by action names and item refs, the judge's model name,
+  // status and timestamps, and no user text.
+  await tx
+    .update(resolutionProposals)
+    .set({ evidenceReference: null })
+    .where(
+      and(eq(resolutionProposals.userId, userId), isNotNull(resolutionProposals.evidenceReference)),
+    )
 
   // Revoke credentials. Sessions are deletable (not append-only memory); api keys
   // and oauth tokens are revoked in place (revoked_at) — only the still-live ones.

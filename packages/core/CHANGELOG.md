@@ -1,5 +1,44 @@
 # @3ngram/core
 
+## 0.25.0
+
+### Minor Changes
+
+- 8db62af: Closer deprecation, step 2, shipped as two pull requests in one release. The Stop hook (`3ngram-hook stop`, #679) no longer sends the turn's `last_assistant_message`: the heartbeat body is the session's natural key and nothing else. The heartbeat route (#678) (`POST /api/v1/agent-sessions/heartbeat`) now ignores `lastMessageExcerpt` and never writes `agent_sessions.last_message_excerpt`, so a new session carries no excerpt. The key is still accepted, with no length bound and no minimum, because a hook installed before this release keeps sending it and a rejection would cost that turn its lease refresh. Rows written earlier keep their excerpt until the sweep or the closer clears it. The heartbeat also stops taking the shared account-lifecycle lock, since it writes no user content. Operators: deploy this only once `SESSION_CLOSER_ENABLED` is off, because with the closer on, sessions opened afterwards reach it with no excerpt. Step 3 removes the closer, the Stop nudge, the triage routes and the column. The plan is in `docs/concepts/session-continuity.mdx`, under Deprecation.
+- 3bbe17f: `briefing` output V6 (MCP and REST, issue #662) adds `pendingProposals`: the proposals `review_proposals` lists as pending, counted by kind (`edge`, `fact`, `resolution`, `retention`) for the whole account in one bounded statement, each count saturating at 1,000. An overdue commitment whose `doneWhen` evidence has a pending resolution proposal carries `pendingResolution` (`reference`, `observedState`, `observedAt`), and the expiry sweep no longer expires such a commitment, so it waits in the overdue section for review. The shipped V5 output schema is unchanged.
+- 477b3be: `GET /api/v1/commitments/done-when` (issue #662) lists the caller's open and waiting commitments that have a `doneWhen`, oldest `updatedAt` first, at most 25 per page, with a `nextCursor` to continue on the next read. It returns ids, statuses and the stored reference, never content, and is what the local evidence check reads.
+- c876eb1: A commitment's `doneWhen` is now readable (issue #662).
+  - `briefing` commitment and overdue items carry it, as stored or `null`, through the new briefing output V5.
+  - `get_memories` items with a commitment row carry it beside `commitmentStatus`, through output V2.
+  - The shipped V4 and V1 schemas are unchanged.
+  - REST `GET /api/v1/briefing` and `GET /api/v1/memories/{id}` return it on the same terms, and the OpenAPI document moves to the composed schemas.
+  - `3ngram-hook commitments show` includes `doneWhen` in the commitment detail. When the server does not send it, the field is `null` and is also listed under `missing`.
+- 0df1b35: `review_proposals` lists evidence resolution proposals (issue #662) through the new output V5.
+  - A resolution record is now a union on `source`. A `closer` record is the shipped record plus `source`. An `evidence` record carries the `doneWhen` reference checked, the done state observed and when it was observed, and has no run or probability.
+  - Accepting an evidence proposal resolves the commitment with the evidence as its resolution reason, for example `PR B3dmar/3ngram#660 merged 2026-12-16` (`evidenceResolutionReason` in `@3ngram/schema`).
+  - Rejecting one marks it rejected and leaves the commitment open.
+  - The input, the tool description and the shipped V4 schema are unchanged.
+  - `resolveCommitmentByMemoryId` takes an optional resolution reason.
+  - The `resolution_proposals` row types its `source` and `evidenceState`.
+- fa8158b: Add `POST /api/v1/resolution-proposals/evidence`, which stages a resolution proposal from a commitment's `doneWhen` evidence (issue #662). The server refuses unless the commitment is open or waiting, its `doneWhen` equals the reference, the state is the reference kind's done state (a PR merged, an issue completed, a memory resolved) and the observation is at most five minutes ahead of the server clock. A memory reference is read by the server, which ignores the claimed state: a resolved commitment or a blocker that `resolve` archived is done, and a superseded memory is refused with its successor's id. A pending proposal of either source is returned instead of staging another, and a decided (commitment, reference, state) is never staged again. The owner accepts or rejects the proposal in `review_proposals`; nothing resolves automatically.
+- 5d09455: `remember` and `revise` accept a commitment's `doneWhen` (issue #662): a GitHub issue or pull request URL of one exact shape, or the memory id of a commitment or blocker in the same account. A memory id that names nothing of the caller's is rejected as invalid input with one fixed message, the same for another account's id as for a missing one, and the whole write rolls back. `revise` now also accepts `dueAt`. On a commitment successor, an omitted `dueAt` or `doneWhen` keeps the carried value, `null` clears it, and a value replaces it. Promoting a memory into a commitment sets both. A value on a non-commitment is rejected on both tools, and `null` is accepted on any type. REST takes the same fields on `POST /api/v1/memories` and `POST /api/v1/memories/{id}/revise`.
+
+### Patch Changes
+
+- Updated dependencies [8db62af]
+- Updated dependencies [3bbe17f]
+- Updated dependencies [477b3be]
+- Updated dependencies [c876eb1]
+- Updated dependencies [0df1b35]
+- Updated dependencies [fa8158b]
+- Updated dependencies [a406dc8]
+- Updated dependencies [5d09455]
+- Updated dependencies [6385b65]
+- Updated dependencies [4821682]
+- Updated dependencies [0240c51]
+  - @3ngram/schema@0.19.0
+  - @3ngram/db@0.22.0
+
 ## 0.24.0
 
 ### Minor Changes

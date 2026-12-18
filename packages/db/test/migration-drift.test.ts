@@ -166,13 +166,15 @@ const rolesSql = readFileSync(join(import.meta.dirname, '../provision-roles.sql'
 /** Tables named in `ALTER TABLE "x" <verb> ROW LEVEL SECURITY` across all migrations. */
 function tablesWith(verb: 'ENABLE' | 'FORCE'): Set<string> {
   const re = new RegExp(`ALTER TABLE "([^"]+)" ${verb} ROW LEVEL SECURITY`, 'g')
-  return new Set([...allMigrations.matchAll(re)].map((m) => m[1]))
+  return new Set([...allMigrations.matchAll(re)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])))
 }
 
 /** Tables carrying a `CREATE POLICY "tenant_isolation" ON "x"` across all migrations. */
 function tablesWithTenantPolicy(): Set<string> {
   return new Set(
-    [...allMigrations.matchAll(/CREATE POLICY "tenant_isolation" ON "([^"]+)"/g)].map((m) => m[1]),
+    [...allMigrations.matchAll(/CREATE POLICY "tenant_isolation" ON "([^"]+)"/g)].flatMap((m) =>
+      m[1] === undefined ? [] : [m[1]],
+    ),
   )
 }
 

@@ -6,7 +6,7 @@
 // @3ngram/sdk + @3ngram/schema ONLY — never @3ngram/core or @3ngram/db (layering).
 
 import { parseArgs } from 'node:util'
-import type { AsOfInput, FactsQueryArgs, RememberToolArgsV2 } from '@3ngram/schema'
+import type { AsOfInput, FactsQueryArgsV2, RememberToolArgsV2 } from '@3ngram/schema'
 import type { SearchOptions, ThreengramClient } from '@3ngram/sdk'
 import { type ConfigFlags, resolveConfig } from './config.js'
 import { formatFacts, formatRemember, formatSearch } from './format.js'
@@ -172,7 +172,7 @@ function searchOptions(values: Record<string, unknown>): SearchOptions {
   return opts
 }
 
-/** `3ngram facts` — optional subject/predicate/valid-at/as-known-at/limit. */
+/** `3ngram facts` — optional subject/predicate/valid-at/as-known-at/from/to/limit. */
 async function runFacts(argv: string[], io: Io): Promise<void> {
   const { values } = parseArgs({
     args: argv,
@@ -182,6 +182,8 @@ async function runFacts(argv: string[], io: Io): Promise<void> {
       predicate: { type: 'string' },
       'valid-at': { type: 'string' },
       'as-known-at': { type: 'string' },
+      from: { type: 'string' },
+      to: { type: 'string' },
       limit: { type: 'string' },
     },
     allowPositionals: false,
@@ -190,15 +192,18 @@ async function runFacts(argv: string[], io: Io): Promise<void> {
   emit(io, values.json === true, result, formatFacts(result))
 }
 
-/** Assemble FactsQueryArgs, mapping --valid-at/--as-known-at into the asOf shape. */
-function factsFilters(values: Record<string, unknown>): FactsQueryArgs {
-  const filters: FactsQueryArgs = {}
+/** Assemble FactsQueryArgsV2: --valid-at/--as-known-at into asOf, --from/--to into range. */
+function factsFilters(values: Record<string, unknown>): FactsQueryArgsV2 {
+  const filters: FactsQueryArgsV2 = {}
   if (typeof values.subject === 'string') filters.subject = values.subject
   if (typeof values.predicate === 'string') filters.predicate = values.predicate
   const limit = parseLimit(values.limit)
   if (limit !== undefined) filters.limit = limit
   const asOf = factsAsOf(values)
   if (asOf !== undefined) filters.asOf = asOf
+  const range = factsRange(values)
+  // --from/--to with --valid-at/--as-known-at is refused by the shared schema (SDK).
+  if (range !== undefined) filters.range = range
   return filters
 }
 
@@ -211,6 +216,17 @@ function factsAsOf(values: Record<string, unknown>): AsOfInput | undefined {
   if (validAt !== undefined) asOf.validAt = validAt
   if (asKnownAt !== undefined) asOf.asKnownAt = asKnownAt
   return asOf as AsOfInput
+}
+
+/** Map --from/--to to a valid-time range; undefined when neither is supplied. */
+function factsRange(values: Record<string, unknown>): { from?: string; to?: string } | undefined {
+  const from = typeof values.from === 'string' ? values.from : undefined
+  const to = typeof values.to === 'string' ? values.to : undefined
+  if (from === undefined && to === undefined) return undefined
+  const range: { from?: string; to?: string } = {}
+  if (from !== undefined) range.from = from
+  if (to !== undefined) range.to = to
+  return range
 }
 
 /** A required string flag; throws UsageError naming the flag when absent/empty. */

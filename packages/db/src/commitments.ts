@@ -19,7 +19,7 @@
 //
 // Observability (hard rule 6): ids/status only — never memory content.
 import type { ActorKind, CommitmentStatus, ProposalProvenancePayload } from '@3ngram/schema'
-import { and, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
 import { withTenant } from './client.js'
 import {
@@ -28,7 +28,7 @@ import {
   isUniqueViolation,
 } from './pg-errors.js'
 import { agentSessions } from './schema/agent-sessions.js'
-import { commitments, memories, memoryEvents } from './schema/memory.js'
+import { commitments, memories, memoryEvents, resolutionProposals } from './schema/memory.js'
 import { resolveSessionProvenance, sessionPayload } from './session-provenance.js'
 
 /**
@@ -472,8 +472,8 @@ export async function transitionCommitment(
       // would re-check its own qual against the post-erasure commitment row
       // yet evaluate the `agent_sessions` sub-select as of BEFORE erasure
       // committed — seeing the stale epoch, passing the guard, and landing the
-      // resolve after all. This is the exact pitfall `excerptPatch`
-      // (session-lifecycle.ts) and `settleNeedsLook` (session-closer.ts)
+      // resolve after all. This is the exact pitfall `guardSessionMutation`
+      // (credential-guard.ts) and `settleNeedsLook` (session-closer.ts)
       // already document: a sub-SELECT needs its own fresh statement, not a
       // shared one with the write it guards.
       const locked =
@@ -655,6 +655,10 @@ const LIVE_COMMITMENT_STATES = ['open', 'waiting'] as const
  *      compatible for existing callers. Each fires an 'archive' audit event against its
  *      memory's event stream so the lifecycle stays auditable, exactly as
  *      {@link transitionCommitment} does for a single row.
+ *      EVIDENCE-AWARE (issue #662): a commitment with a PENDING evidence
+ *      resolution proposal is not expired. Its `doneWhen` evidence says done and
+ *      the owner has not reviewed it yet, so it stays overdue, visible in the
+ *      briefing with its `pendingResolution`, until the proposal is decided.
  *
  *   2. SURFACING: live commitments whose `next_surfacing_at` is in the PAST have
  *      surfaced this tick. Their `next_surfacing_at` is CLEARED (set NULL): the
@@ -683,6 +687,19 @@ export async function sweepCommitments(
         inArray(commitments.status, [...LIVE_COMMITMENT_STATES]),
         isNotNull(commitments.dueAt),
         lt(commitments.dueAt, expireBefore),
+        notExists(
+          tx
+            .select({ one: sql`1` })
+            .from(resolutionProposals)
+            .where(
+              and(
+                eq(resolutionProposals.userId, commitments.userId),
+                eq(resolutionProposals.memoryId, commitments.memoryId),
+                eq(resolutionProposals.source, 'evidence'),
+                eq(resolutionProposals.status, 'proposed'),
+              ),
+            ),
+        ),
       ),
     )
     .returning({ id: commitments.id, memoryId: commitments.memoryId })

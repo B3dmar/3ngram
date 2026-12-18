@@ -58,6 +58,7 @@ import type { ActorKind, EdgeType, ReviseMoveEventPayload } from '@3ngram/schema
 import { and, eq, inArray, isNull, sql } from 'drizzle-orm'
 import { type TenantTx, withTenant } from './client.js'
 import { guardSessionMutation } from './credential-guard.js'
+import { assertDoneWhenTarget } from './done-when.js'
 import { EdgeConflictError, insertEdge } from './memory-edges.js'
 import {
   DuplicateMemoryError,
@@ -109,12 +110,32 @@ export class PredecessorAlreadySupersededError extends Error {
  * an omitted value is inherited from the predecessor inside the transaction
  * (issue #222), so a revise never re-files a memory by accident.
  */
-export interface ReviseWrite extends Omit<MemoryWrite, 'scope' | 'tags'> {
+export interface ReviseWrite extends Omit<MemoryWrite, 'scope' | 'tags' | 'commitment'> {
   scope?: string | undefined
   tags?: string[] | undefined
   predecessorId: string
   /** Edge type from successor -> predecessor ('supersedes' | 'updates'). */
   edgeType: EdgeType
+  /** A commitment successor's lifecycle changes; ignored for any other type. */
+  commitment?: CommitmentRevision | undefined
+}
+
+/**
+ * Lifecycle values a commitment successor may change (issue #662). Undefined
+ * keeps the value the commitment row carries across the revision, `null`
+ * clears it, a value replaces it. Already shape-checked by the schema.
+ */
+export interface CommitmentRevision {
+  dueAt?: Date | null | undefined
+  doneWhen?: string | null | undefined
+}
+
+/** The columns a revision sets: only the keys the caller gave. */
+function commitmentChanges(revision: CommitmentRevision | undefined) {
+  return {
+    ...(revision?.dueAt === undefined ? {} : { dueAt: revision.dueAt }),
+    ...(revision?.doneWhen === undefined ? {} : { doneWhen: revision.doneWhen }),
+  }
 }
 
 /** The written successor plus the filing metadata it ended up with. */
@@ -282,6 +303,9 @@ async function carryCommitment(
   payload: ReturnType<typeof sessionPayload>,
 ): Promise<void> {
   const successorIsCommitment = input.memoryType === 'commitment'
+  if (successorIsCommitment) {
+    await assertDoneWhenTarget(tx, input.userId, input.commitment?.doneWhen)
+  }
 
   const [predecessorCommitment] = await tx
     .select({ id: commitments.id, status: commitments.status })
@@ -339,11 +363,16 @@ async function carryCommitment(
       return
     }
     // (a) carry: move the obligation onto the live successor. FSM
-    // status/resolved_at/due/surfacing and last_resolution_reason (issue #234)
-    // all survive — only the memory pointer changes.
+    // status/resolved_at/surfacing and last_resolution_reason (issue #234)
+    // all survive; due and done_when survive unless the revise set them
+    // (issue #662).
     await tx
       .update(commitments)
-      .set({ memoryId: successorId, updatedAt: sql`now()` })
+      .set({
+        memoryId: successorId,
+        ...commitmentChanges(input.commitment),
+        updatedAt: sql`now()`,
+      })
       .where(
         and(eq(commitments.userId, input.userId), eq(commitments.id, predecessorCommitment.id)),
       )
@@ -353,9 +382,14 @@ async function carryCommitment(
   // (c) no predecessor row + non-commitment successor: nothing to do.
   if (!successorIsCommitment) return
 
-  // (d) promote: auto-create a fresh obligation for the successor (defaults only,
-  // status 'open') — same shape as writeMemory's remember-path auto-create.
-  await tx.insert(commitments).values({ userId: input.userId, memoryId: successorId })
+  // (d) promote: auto-create a fresh obligation for the successor (status
+  // 'open', with the deadline and done-condition the revise gave, NULL
+  // otherwise) — same shape as writeMemory's remember-path auto-create.
+  await tx.insert(commitments).values({
+    userId: input.userId,
+    memoryId: successorId,
+    ...commitmentChanges(input.commitment),
+  })
 }
 
 /**
@@ -397,8 +431,10 @@ export async function reviseMemory(input: ReviseWrite): Promise<RevisedMemory> {
       // The successor's filing: explicit input wins, otherwise the predecessor's.
       // Resolved BEFORE provenance so a project-attached session run sees the
       // project the successor will actually carry.
+      // The commitment changes go to carryCommitment, never to the memory row.
+      const { commitment: _commitment, ...memoryInput } = input
       const successorWrite: MemoryWrite = {
-        ...input,
+        ...memoryInput,
         scope: input.scope ?? predecessor.scope,
         project: input.project ?? predecessor.project ?? undefined,
         tags: input.tags ?? predecessor.tags,

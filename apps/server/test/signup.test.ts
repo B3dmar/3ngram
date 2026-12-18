@@ -70,7 +70,7 @@ async function startApp(): Promise<Harness> {
     mcpLimiter: passThrough,
     oauthLimiter: passThrough,
     registerLimiter: passThrough,
-  }).listen(0)
+  }).listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')

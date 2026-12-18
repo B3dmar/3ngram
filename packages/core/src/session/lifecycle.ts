@@ -109,9 +109,8 @@ export async function closeAgentSession(
 
 /**
  * Stop. Refreshes the lease monotonically, resurrecting a closed or
- * lease-expired row, and snapshots the turn's bounded `last_assistant_message`
- * when the hook carries one — SessionEnd has no final-message field, so this is
- * the only path that fills the closer's excerpt in the common case.
+ * lease-expired row. The deprecated `lastMessageExcerpt` an older hook may still
+ * send is accepted and ignored (closer deprecation step 2).
  */
 export async function heartbeatAgentSession(
   userId: string,

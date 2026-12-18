@@ -352,6 +352,30 @@ describe('the read-only data path', () => {
   )
 })
 
+describe('include_unscoped without a scope', () => {
+  const NOTICE = 'Unscoped records need a scope; showing project records only.'
+
+  test(
+    'reads strictly and shows a notice, not an error',
+    { options: { include_unscoped: true } },
+    async ($, on) => {
+      const w = world(on, (argv) =>
+        argv[2] === 'list' ? { stdout: listEnvelope(FP_A) } : { stdout: contextEnvelope(FP_A) },
+      )
+      await start($, w.clock)
+      const ui = await mountPane($)
+      const text = await textOf(ui)
+      expect(text).toContain(NOTICE)
+      expect(text).toContain(TOPIC)
+      expect(text).not.toContain('ERROR')
+      expect(w.spawned.some((a) => a.includes('--include-unscoped'))).toBe(false)
+      await ui.press({ key: 'tab-session' })
+      await w.clock.advance(1)
+      expect(await textOf(ui)).toContain('include_unscoped on, ignored without a scope')
+    },
+  )
+})
+
 describe('rows keep their address', () => {
   test('a long title is drawn whole, cut at the pane edge rather than wrapped', async ($, on) => {
     const long = 'Ship '.repeat(51).trim()

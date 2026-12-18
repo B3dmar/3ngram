@@ -36,12 +36,15 @@ import {
   briefingModeSchema,
   briefingSelectorV2Schema,
   briefingToolInputV3Schema,
-  briefingToolOutputV4Schema,
+  briefingToolOutputV6Schema,
   budgetStatusResponseSchema,
   dashboardSearchQuerySchema,
   dashboardSearchResponseV2Schema,
   debriefPromptQuerySchema,
   debriefPromptResponseSchema,
+  doneWhenCheckQuerySchema,
+  doneWhenCheckResponseSchema,
+  evidenceDoneStateSchema,
   factsQueryInputV2Schema,
   factsRangeSchema,
   factsToolOutputSchema,
@@ -53,7 +56,7 @@ import {
   memoriesFacetsResponseSchema,
   memoriesListQuerySchema,
   memoriesListResponseSchema,
-  memoryDetailSchema,
+  memoryDetailV2Schema,
   memoryHistoryResponseSchema,
   memoryStatusSchema,
   meResponseSchema,
@@ -65,6 +68,7 @@ import {
   proposalsListResponseSchema,
   rememberToolInputV2Schema,
   rememberToolOutputV2Schema,
+  resolutionProposalSourceSchema,
   resolveToolInputSchema,
   resolveToolOutputSchema,
   retentionActionSchema,
@@ -78,6 +82,8 @@ import {
   sessionEventsQuerySchema,
   sessionEventsResponseSchema,
   sessionTriageAttemptsResponseSchema,
+  stageEvidenceProposalBodySchema,
+  stageEvidenceProposalResponseSchema,
   statsResponseSchema,
   triageAttemptLogEntrySchema,
   versionResponseSchema,
@@ -87,7 +93,9 @@ import { z } from 'zod'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const ROUTER_SOURCES = [
+  resolve(HERE, '../src/rest/done-when-router.ts'),
   resolve(HERE, '../src/rest/router.ts'),
+  resolve(HERE, '../src/rest/evidence-router.ts'),
   resolve(HERE, '../src/rest/search-router.ts'),
   resolve(HERE, '../src/rest/session-router.ts'),
   resolve(HERE, '../src/rest/settings-router.ts'),
@@ -214,6 +222,7 @@ const exportCommitment = z
     nextSurfacingAt: isoDateTime().nullable(),
     resolvedAt: isoDateTime().nullable(),
     lastResolutionReason: z.string().nullable(),
+    doneWhen: z.string().nullable(),
     createdAt: isoDateTime(),
     updatedAt: isoDateTime(),
   })
@@ -275,13 +284,18 @@ const exportFactProposal = z
     createdAt: isoDateTime(),
   })
   .strict()
-// Resolution proposals in the archive (issue #229): ids, probability, lifecycle.
+// Resolution proposals in the archive: the source, then the closer's run and
+// probability (issue #229) or the evidence checked (issue #662), and lifecycle.
 const exportResolutionProposal = z
   .object({
     id: z.uuid(),
     memoryId: z.uuid(),
-    sessionRunId: z.uuid(),
-    probability: z.number(),
+    source: resolutionProposalSourceSchema,
+    sessionRunId: z.uuid().nullable(),
+    probability: z.number().nullable(),
+    evidenceReference: z.string().nullable(),
+    evidenceState: evidenceDoneStateSchema.nullable(),
+    evidenceObservedAt: isoDateTime().nullable(),
     status: z.string(),
     decidedAt: isoDateTime().nullable(),
     createdAt: isoDateTime(),
@@ -427,6 +441,9 @@ const accountExport = z
     writeScopePolicy: exportWriteScopePolicy.nullable(),
     judgmentPolicy: exportJudgmentPolicy.nullable(),
     accountGrants: z.array(exportAccountGrant),
+    // Rows a hosted deployment adds through its export hook, keyed by the name it
+    // gave each set. Open on purpose: the engine does not know their shape.
+    extensions: z.record(z.string(), z.unknown()).optional(),
     counts: z
       .object({
         memories: z.number().int().min(0),
@@ -499,24 +516,26 @@ const ROUTES: readonly RouteDoc[] = [
   { method: 'post', path: '/api/v1/memories', operationId: 'remember', summary: 'Append a new memory (mirrors the MCP remember tool)', body: rememberToolInputV2Schema, status: 201, response: rememberToolOutputV2Schema, errors: [{ status: 409, description: 'The content is already live or the live-memory resource limit has been reached', reasons: ['duplicate_memory', 'resource_limit_exceeded'] }] },
   { method: 'get', path: '/api/v1/memories', operationId: 'listMemories', summary: 'List memories (bounded; identity fields only, never content)', query: memoriesListQuerySchema, status: 200, response: memoriesListResponseSchema },
   { method: 'get', path: '/api/v1/memories/facets', operationId: 'getMemoryFacets', summary: 'Distinct scope and project values for the tenant (filter population)', status: 200, response: memoriesFacetsResponseSchema },
-  { method: 'get', path: '/api/v1/memories/:id', operationId: 'getMemory', summary: 'Inspect a single memory, including content', status: 200, response: memoryDetailSchema },
+  { method: 'get', path: '/api/v1/memories/:id', operationId: 'getMemory', summary: 'Inspect a single memory, including content', status: 200, response: memoryDetailV2Schema },
   { method: 'get', path: '/api/v1/memories/:id/history', operationId: 'getMemoryHistory', summary: 'Inspect memory lineage, direct relationships, and audit metadata', status: 200, response: memoryHistoryResponseSchema },
   { method: 'post', path: '/api/v1/search', operationId: 'search', summary: 'Unified semantic + keyword retrieval (mirrors the MCP search tool)', body: searchQuerySchema, status: 200, response: searchRestResponseV2Schema, errors: [{ status: 400, description: 'Invalid search input; detail names retryable scopes when retrieval policy requires one', response: invalidInputRestErrorResponseSchema }] },
   { method: 'post', path: '/api/v1/dashboard/search', operationId: 'dashboardSearch', summary: 'Dashboard search continuation with identity-only hits', body: dashboardSearchQuerySchema, status: 200, response: dashboardSearchResponseV2Schema, errors: [{ status: 400, description: 'Invalid search input or continuation cursor; detail names retryable scopes when retrieval policy requires one', response: invalidInputRestErrorResponseSchema }] },
   { method: 'get', path: '/api/v1/facts', operationId: 'getFacts', summary: 'Currently-valid facts, with optional bi-temporal time travel (mirrors the MCP get_facts tool)', query: factsQuery, status: 200, response: factsToolOutputSchema },
-  { method: 'get', path: '/api/v1/briefing', operationId: 'briefing', summary: 'Session briefing over an explicit selector (mirrors the MCP briefing tool)', query: z.object(briefingQueryShape), status: 200, response: briefingToolOutputV4Schema, errors: [{ status: 400, description: 'Invalid briefing input; detail names retryable scopes when retrieval policy requires one', response: invalidInputRestErrorResponseSchema }] },
+  { method: 'get', path: '/api/v1/briefing', operationId: 'briefing', summary: 'Session briefing over an explicit selector (mirrors the MCP briefing tool)', query: z.object(briefingQueryShape), status: 200, response: briefingToolOutputV6Schema, errors: [{ status: 400, description: 'Invalid briefing input; detail names retryable scopes when retrieval policy requires one', response: invalidInputRestErrorResponseSchema }] },
   { method: 'post', path: '/api/v1/memories/:id/revise', operationId: 'revise', summary: 'Supersede a memory with a corrected successor, refile it in place with kind: move, or archive it with kind: archive (mirrors the MCP revise tool)', body: z.union([nativeReviseDispositionBodySchema, nativeReviseMoveBodySchema, reviseToolInputSchema.omit({ predecessorId: true })]), status: 200, response: reviseToolOutputV2Schema },
   { method: 'post', path: '/api/v1/memories/:id/resolve', operationId: 'resolve', summary: 'Transition the commitment riding a memory (mirrors the MCP resolve tool)', body: resolveToolInputSchema.omit({ memoryId: true }), status: 200, response: resolveToolOutputSchema },
   { method: 'post', path: '/api/v1/memories/:id/archive', operationId: 'archiveMemory', summary: 'Archive an active memory of any type (operator form; the guarded agent form is revise kind: archive)', body: archiveMemoryBodySchema, optionalBody: true, status: 200, response: archiveResult },
   { method: 'get', path: '/api/v1/proposals', operationId: 'listProposals', summary: 'List consolidation proposals (bounded, cursor-paginated)', query: proposalsListQuerySchema, status: 200, response: proposalsListResponseSchema },
   { method: 'post', path: '/api/v1/proposals/:id/apply', operationId: 'applyProposal', summary: 'Accept a consolidation proposal', status: 200, response: proposalDecision },
   { method: 'post', path: '/api/v1/proposals/:id/reject', operationId: 'rejectProposal', summary: 'Reject a consolidation proposal', body: proposalRejectBodySchema, optionalBody: true, status: 200, response: proposalDecision },
+  { method: 'post', path: '/api/v1/resolution-proposals/evidence', operationId: 'stageEvidenceProposal', summary: 'Stage a resolution proposal from a commitment\'s doneWhen evidence: a local checker observed the PR merged, the issue completed or the memory resolved. The owner accepts or rejects it in review_proposals; nothing resolves automatically. A memory reference is read by the server, which ignores the claimed state. outcome is staged, pending (a proposal of either source was already waiting, so nothing was staged) or decided (this commitment, reference and state were proposed and decided before, so it is never staged again).', body: stageEvidenceProposalBodySchema, status: 200, response: stageEvidenceProposalResponseSchema, errors: [{ status: 400, description: 'A malformed body, a state that is not the reference kind\'s done state, or an observation more than five minutes after the server clock', response: invalidInputRestErrorResponseSchema }, { status: 404, description: 'The memory id carries no commitment in this account', reasons: ['not_found'] }, { status: 409, description: 'The commitment is not open or waiting, its doneWhen is not the reference, or the memory reference is not done or was superseded', reasons: ['evidence_refused'] }, { status: 410, description: 'The account was erased while the request was in flight', reasons: ['account_deleted'] }] },
   { method: 'post', path: '/api/v1/agent-sessions/open', operationId: 'openAgentSession', summary: 'Open or re-activate an agent session by its natural key (SessionStart). Idempotent: startup inserts, resume reuses the row and advances activation_epoch, and neither restamps the briefing.', body: agentSessionOpenBodySchema, status: 200, response: agentSessionOpenResponseSchema, errors: [{ status: 409, description: 'A startup open reused a natural key already opened with different project, scope or selector', reasons: ['conflict'] }, { status: 410, description: 'The account was erased while the request was in flight', reasons: ['account_deleted'] }] },
   { method: 'post', path: '/api/v1/agent-sessions/close', operationId: 'closeAgentSession', summary: 'Close an agent session by natural key (SessionEnd). Carries no activation_epoch and is idempotent — a repeat close echoes the first close timestamp.', body: agentSessionCloseBodySchema, status: 200, response: agentSessionCloseResponseSchema, errors: [{ status: 404, description: 'This tenant owns no session with that natural key', reasons: ['not_found'] }] },
-  { method: 'post', path: '/api/v1/agent-sessions/heartbeat', operationId: 'heartbeatAgentSession', summary: 'Refresh an agent session lease by natural key (Stop), resurrecting a closed or lease-expired row and optionally snapshotting the turn\'s bounded last assistant message.', body: agentSessionHeartbeatBodySchema, status: 200, response: agentSessionHeartbeatResponseSchema, errors: [{ status: 404, description: 'This tenant owns no session with that natural key', reasons: ['not_found'] }] },
+  { method: 'post', path: '/api/v1/agent-sessions/heartbeat', operationId: 'heartbeatAgentSession', summary: 'Refresh an agent session lease by natural key (Stop), resurrecting a closed or lease-expired row. The deprecated `lastMessageExcerpt` that a hook installed before closer deprecation step 2 still sends is accepted and ignored.', body: agentSessionHeartbeatBodySchema, status: 200, response: agentSessionHeartbeatResponseSchema, errors: [{ status: 404, description: 'This tenant owns no session with that natural key', reasons: ['not_found'] }] },
   { method: 'post', path: '/api/v1/agent-sessions/triage/begin', operationId: 'beginAgentSessionTriage', summary: 'Ask whether a Stop should inject the debrief nudge for this run (natural key). The server evaluates the entry rule and the debounce and answers `armed`; a decline is a 200 carrying a content-free reason, and only an unknown natural key is a 404.', body: agentSessionTriageBeginBodySchema, status: 200, response: agentSessionTriageBeginResponseSchema, errors: [{ status: 404, description: 'This tenant owns no session with that natural key', reasons: ['not_found'] }] },
   { method: 'post', path: '/api/v1/agent-sessions/triage/complete', operationId: 'completeAgentSessionTriage', summary: 'Finish a triage attempt: absorb whatever the continuation wrote and stamp the outcome — completed with provenance, expired on a zero-write continuation so the closer still runs, overflowed past the per-run ceiling — plus the cumulative event-id watermark. defensive: true (no debrief was shown) lands expired and keeps the begin watermark.', body: agentSessionTriageCompleteBodySchema, status: 200, response: agentSessionTriageCompleteResponseSchema, errors: [{ status: 404, description: 'This tenant owns no session with that natural key', reasons: ['not_found'] }, { status: 409, description: 'The attempt named is no longer the current one — a stale hook delivery, a second Stop, or a closer that re-claimed the row', reasons: ['conflict'] }] },
   { method: 'get', path: '/api/v1/prompts/debrief', operationId: 'getDebriefPrompt', summary: 'Render the debrief prompt the MCP debrief registrar serves, so a Stop hook can inject it. Instructions are server-authored; the scope and project facets and the run\'s briefed commitments render as delimited data, never as imperative sentences.', query: debriefPromptQuerySchema, status: 200, response: debriefPromptResponseSchema, errors: [{ status: 404, description: 'A natural key was supplied but this tenant owns no session with it', reasons: ['not_found'] }] },
+  { method: 'get', path: '/api/v1/commitments/done-when', operationId: 'listCommitmentsToCheck', summary: "List the caller's open and waiting commitments that have a doneWhen, oldest updatedAt first, at most 25 per page (issue #662). The local evidence check reads one page per run and passes nextCursor, a position (updatedAt to the microsecond, then the id), on the next run. Ids, statuses, the stored reference and a time only.", query: doneWhenCheckQuerySchema, status: 200, response: doneWhenCheckResponseSchema, errors: [{ status: 400, description: 'Malformed cursor or limit, or an unknown query key', response: invalidInputRestErrorResponseSchema }] },
   { method: 'get', path: '/api/v1/agent-sessions/:sessionRunId/events', operationId: 'listSessionEvents', summary: 'List the audit events one agent-session run produced (bounded, keyset-paginated). Each page is its own read-committed snapshot, so a write that commits after a page was read may be absent from that walk even if its id sorts earlier; treat one walk as a bounded observation, not the complete record of a run.', query: sessionEventsQuerySchema, status: 200, response: sessionEventsResponseSchema, errors: [{ status: 400, description: 'Malformed run id, cursor or limit, or a run id this tenant does not own', response: invalidInputRestErrorResponseSchema }] },
   { method: 'get', path: '/api/v1/agent-sessions/:sessionRunId', operationId: 'getAgentSessionRun', summary: 'The bookkeeping row for one run, addressed by sessionRunId: identity, lifecycle timestamps, activation_epoch, triage status and the briefed memories the run was shown. Read-only — the read never refreshes the lease or resurrects a closed row. The last assistant-message excerpt and the watermark ids are not projected.', status: 200, response: agentSessionRunResponseSchema, errors: [{ status: 400, description: 'Malformed run id, or a run id this tenant does not own', response: invalidInputRestErrorResponseSchema }] },
   { method: 'get', path: '/api/v1/agent-sessions/:sessionRunId/triage-attempts', operationId: 'listSessionTriageAttempts', summary: 'The run\'s interactive nudge attempts, oldest first: when each was armed and how it finished (completed with provenance, expired on a zero-write continuation, overflowed past the ceiling). An entry with no outcome was never finalized — in flight while the row is pending, abandoned otherwise. The log keeps the newest entries up to a bound; count is the true total and truncated says when they disagree.', status: 200, response: sessionTriageAttemptsResponseSchema, errors: [{ status: 400, description: 'Malformed run id, or a run id this tenant does not own', response: invalidInputRestErrorResponseSchema }] },

@@ -170,7 +170,7 @@ export interface LockWaitQuery {
   /** `pg_locks.locktype` of the ungranted request, e.g. 'advisory' or {@link ROW_LOCK}. */
   locktype: string | readonly string[]
   /** Only count waiters this backend blocks (`pg_blocking_pids`). */
-  blockedBy?: number
+  blockedBy?: number | undefined
   /** How many distinct waiting backends to wait for (default 1). */
   count?: number
 }

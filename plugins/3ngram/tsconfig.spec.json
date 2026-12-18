@@ -8,5 +8,5 @@
     "erasableSyntaxOnly": true,
     "types": ["node"]
   },
-  "include": ["hooks/lib/**/*.ts", "spec/**/*.ts"]
+  "include": ["hooks/lib/**/*.ts", "spec/**/*.ts", "tests/fixture/**/*.ts"]
 }
