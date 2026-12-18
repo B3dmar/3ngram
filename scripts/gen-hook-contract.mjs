@@ -4,7 +4,7 @@
 //
 // `cmd/3ngram-hook` is a separate Go binary that speaks to the REST surface, so
 // it cannot import `packages/schema`. The bounds it must honour BEFORE it
-// sends a request (the excerpt truncation length, the briefed-row list cap,
+// sends a request (the briefed-row list cap,
 // the largest page sizes it asks for) and the history read's window sizes it
 // reports were hand-copied into Go, which is a second copy of a number another
 // package owns (AGENTS.md hard rule 2). This emits them instead.
@@ -61,10 +61,9 @@ const CONSTANTS = [
     go: 'maxSessionExcerptLength',
     zod: 'MAX_SESSION_EXCERPT_LENGTH',
     why: [
-      'Upper bound on `lastMessageExcerpt`. The server 400s a longer excerpt',
-      "rather than deciding which half of an agent's message matters, and a 400",
-      'on Stop would cost the turn its lease refresh — so the hook truncates to',
-      'this before sending.',
+      'Former upper bound on `lastMessageExcerpt`. Closer deprecation step 2',
+      'stops the Stop hook sending an excerpt and makes the heartbeat route',
+      'ignore one, so nothing should use this. Removed with the column in step 3.',
     ],
   },
   {

@@ -623,90 +623,45 @@ describe('heartbeatSession', () => {
     expect(result.resurrected).toBe(true)
   })
 
-  it('snapshots the turn excerpt when the hook carries one', async () => {
+  it('IGNORES a deprecated excerpt from an older hook: never written, no lock', async () => {
+    // Closer deprecation step 2: the key is still accepted (a hook installed
+    // before step 2 keeps sending it) but nothing reads it, so the heartbeat
+    // writes no content and has nothing to order against account erasure.
     const { tx, sets } = makeTx({ reads: [row()], updates: [row()] })
 
     await heartbeatSession(tx, USER, { ...KEY, lastMessageExcerpt: 'shipped' }, NOW)
-
-    expect(sets[0]).toMatchObject({ lastMessageExcerpt: 'shipped' })
-  })
-
-  it('leaves the stored excerpt alone when the hook carries none', async () => {
-    const { tx, sets } = makeTx({ reads: [row()], updates: [row()] })
-
-    await heartbeatSession(tx, USER, KEY, NOW)
 
     expect(sets[0]).not.toHaveProperty('lastMessageExcerpt')
-    // No content write means nothing to order against erasure.
+    expectMonotonicLastSeen(sets[0] as Record<string, unknown>)
     expect(lockAccountLifecycleShared).not.toHaveBeenCalled()
   })
 
-  it('takes the shared account-lifecycle lock before writing an excerpt', async () => {
-    // Account erasure must be the FINAL content write. The shared lock is what
-    // makes the tombstone check below trustworthy: erasure's exclusive
-    // acquisition waits for us, then locks every heartbeat out.
-    const { tx } = makeTx({ reads: [row()], updates: [row()] })
-
-    await heartbeatSession(tx, USER, { ...KEY, lastMessageExcerpt: 'shipped' }, NOW)
-
-    expect(lockAccountLifecycleShared).toHaveBeenCalledTimes(1)
-    expect(lockAccountLifecycleShared.mock.calls[0]?.[1]).toBe(USER)
-  })
-
-  it('takes it BEFORE the attach lock on the resurrect path, not below it', async () => {
-    // openSession holds account-lifecycle SHARED while it waits for the attach
-    // lock. A heartbeat that requested them the other way round would close a
-    // cycle once an erasure queues exclusively in between, so the excerpt guard's
-    // acquisition is hoisted above lockSessionAttach here.
-    const { tx } = makeTx({ reads: [stale(), stale()], updates: [row({ activationEpoch: 2 })] })
-
-    await heartbeatSession(tx, USER, { ...KEY, lastMessageExcerpt: 'shipped' }, NOW)
-
-    expect(lockAccountLifecycleShared.mock.invocationCallOrder[0]).toBeLessThan(
-      lockSessionAttach.mock.invocationCallOrder[0] as number,
-    )
-  })
-
-  it('takes NO account-lifecycle lock on an excerpt-free resurrect', async () => {
-    // The hoist is conditional: a heartbeat writing only structural skeleton has
-    // nothing to order against erasure and must not pay for the lock.
-    const { tx } = makeTx({ reads: [stale(), stale()], updates: [row({ activationEpoch: 2 })] })
-
-    await heartbeatSession(tx, USER, KEY, NOW)
-
-    expect(lockAccountLifecycleShared).not.toHaveBeenCalled()
-  })
-
-  it('DROPS the excerpt when the account is a deletion tombstone', async () => {
-    // The in-flight heartbeat that blocked on the row erasure was updating: it
-    // resumes after erasure commits and must not write the agent's message back
-    // onto an erased account.
+  it('IGNORES the excerpt on the resurrect path and takes no account-lifecycle lock', async () => {
+    // The excerpt-conditional lockAccountLifecycleShared hoist is gone: only the
+    // attach lock remains, so the order account-lifecycle -> attach -> row that
+    // openSession relies on cannot be inverted by a heartbeat.
     const { tx, sets } = makeTx({
-      reads: [row()],
-      updates: [row()],
-      user: TOMBSTONED_USER,
+      reads: [stale(), stale()],
+      updates: [row({ activationEpoch: 2 })],
     })
 
-    const result = await heartbeatSession(
-      tx,
-      USER,
-      { ...KEY, lastMessageExcerpt: 'user content' },
-      NOW,
-    )
+    const result = await heartbeatSession(tx, USER, { ...KEY, lastMessageExcerpt: 'shipped' }, NOW)
 
+    expect(result.resurrected).toBe(true)
     expect(sets[0]).not.toHaveProperty('lastMessageExcerpt')
-    // The lease is structural skeleton erasure deliberately preserves, so the
-    // rest of the heartbeat still lands.
-    expectMonotonicLastSeen(sets[0] as Record<string, unknown>)
-    expect(result.resurrected).toBe(false)
+    expect(lockAccountLifecycleShared).not.toHaveBeenCalled()
+    expect(lockSessionAttach).toHaveBeenCalledTimes(1)
   })
 
-  it('DROPS the excerpt when the users row is gone entirely', async () => {
-    const { tx, sets } = makeTx({ reads: [row()], updates: [row()], userAbsent: true })
+  it('writes the same lease refresh whatever the excerpt, even empty or oversized', async () => {
+    const bare = makeTx({ reads: [row()], updates: [row()] })
+    await heartbeatSession(bare.tx, USER, KEY, NOW)
 
-    await heartbeatSession(tx, USER, { ...KEY, lastMessageExcerpt: 'x' }, NOW)
-
-    expect(sets[0]).not.toHaveProperty('lastMessageExcerpt')
+    for (const lastMessageExcerpt of ['', 'x'.repeat(5000)]) {
+      const sent = makeTx({ reads: [row()], updates: [row()] })
+      await heartbeatSession(sent.tx, USER, { ...KEY, lastMessageExcerpt }, NOW)
+      expect(sent.sets).toEqual(bare.sets)
+    }
   })
 
   it('resurrects a lease-expired row under the attach lock and a row-locked re-read', async () => {

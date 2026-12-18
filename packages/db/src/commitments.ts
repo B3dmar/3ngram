@@ -472,8 +472,8 @@ export async function transitionCommitment(
       // would re-check its own qual against the post-erasure commitment row
       // yet evaluate the `agent_sessions` sub-select as of BEFORE erasure
       // committed — seeing the stale epoch, passing the guard, and landing the
-      // resolve after all. This is the exact pitfall `excerptPatch`
-      // (session-lifecycle.ts) and `settleNeedsLook` (session-closer.ts)
+      // resolve after all. This is the exact pitfall `guardSessionMutation`
+      // (credential-guard.ts) and `settleNeedsLook` (session-closer.ts)
       // already document: a sub-SELECT needs its own fresh statement, not a
       // shared one with the write it guards.
       const locked =

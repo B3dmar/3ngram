@@ -84,9 +84,11 @@ export async function lockAccountLifecycle(tx: TenantTx, userId: string): Promis
  *
  * For paths that must not interleave with an erasure but do not exclude each
  * other: many can hold it at once, and erasure's exclusive acquisition waits for
- * all of them, then locks every one of them out. Used by the session heartbeat,
- * whose `last_message_excerpt` write is user CONTENT and must never land after
- * erasure has run (session-lifecycle.ts, account-delete.ts).
+ * all of them, then locks every one of them out. Its one call site is
+ * credential-guard.ts `guardSessionMutation`, for writers of user CONTENT that
+ * must never land after erasure has run: session `open`, memory revise and
+ * disposition, proposal and fact-proposal apply, and retention-proposal accept. Account erasure takes the
+ * same key exclusively ({@link lockAccountLifecycle}).
  *
  * A tombstone re-check AFTER acquiring this is still required — the lock orders
  * the two transactions, it does not tell you which side you are on.

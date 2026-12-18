@@ -364,8 +364,13 @@ describe('closeSession', () => {
   })
 
   it('does not clear the excerpt the closer has not consumed yet', async () => {
-    await open(uid, { ...KEY, source: 'startup' })
-    await beat(uid, { ...KEY, lastMessageExcerpt: 'shipped the router' })
+    const opened = await open(uid, { ...KEY, source: 'startup' })
+    // Seeded directly: since closer deprecation step 2 nothing writes the column
+    // on the heartbeat path, so this stands for a row an older heartbeat filled.
+    await ownerPool.query('UPDATE agent_sessions SET last_message_excerpt = $2 WHERE id = $1', [
+      opened.row.id,
+      'shipped the router',
+    ])
 
     const closed = await close(uid)
 
@@ -403,14 +408,34 @@ describe('heartbeatSession', () => {
     expect(behind.row.lastSeenAt.toISOString()).toBe(LATER.toISOString())
   })
 
-  it('stores the bounded excerpt and leaves it alone when none is sent', async () => {
-    await open(uid, { ...KEY, source: 'startup' })
+  it('ignores a deprecated excerpt and leaves a stored one alone', async () => {
+    // Step 2 of the closer deprecation: an older hook may still send the key. It
+    // is accepted and dropped, whatever its length, and what an earlier heartbeat
+    // stored stays until the sweep or the closer clears it.
+    const opened = await open(uid, { ...KEY, source: 'startup' })
     await beat(uid, { ...KEY, lastMessageExcerpt: 'turn one' })
+    expect((await rawRow(opened.row.id)).last_message_excerpt).toBeNull()
 
+    await ownerPool.query('UPDATE agent_sessions SET last_message_excerpt = $2 WHERE id = $1', [
+      opened.row.id,
+      'stored before step 2',
+    ])
+    await beat(uid, { ...KEY, lastMessageExcerpt: 'x'.repeat(5000) }, LATER)
     await beat(uid, KEY, LATER)
 
-    const row = await read(uid)
-    expect((await rawRow(row?.id as string)).last_message_excerpt).toBe('turn one')
+    expect((await rawRow(opened.row.id)).last_message_excerpt).toBe('stored before step 2')
+  })
+
+  it('ignores the excerpt on the resurrect path too, and still reopens the row', async () => {
+    const opened = await open(uid, { ...KEY, source: 'startup' })
+    await close(uid)
+
+    const result = await beat(uid, { ...KEY, lastMessageExcerpt: 'sent by an old hook' }, LATER)
+
+    expect(result.resurrected).toBe(true)
+    expect(result.row.activationEpoch).toBe(2)
+    expect((await rawRow(opened.row.id)).last_message_excerpt).toBeNull()
+    expect((await rawRow(opened.row.id)).closed_at).toBeNull()
   })
 
   it('resurrects an explicitly closed row — a stale close is transient', async () => {
@@ -451,12 +476,13 @@ describe('heartbeatSession', () => {
     await expect(beat(uid)).rejects.toBeInstanceOf(AgentSessionNotFoundError)
   })
 
-  it('refuses to write an excerpt back onto an ERASED account', async () => {
+  it('cannot write an excerpt back onto an ERASED account', async () => {
     // Erasure must be the FINAL content write (account-delete.ts). A heartbeat
     // that arrives after it — the in-flight request whose credentials were
     // revoked mid-flight — must not restore user content onto the tombstone.
+    // It holds because the heartbeat writes no content at all, not because it
+    // checks for a tombstone.
     const opened = await open(uid, { ...KEY, source: 'startup' })
-    await beat(uid, { ...KEY, lastMessageExcerpt: 'before erasure' })
     await withTenant(uid, (tx) => eraseAccountData(tx, uid, NOW))
     const erased = (await rawRow(opened.row.id)).last_message_excerpt
 
@@ -466,14 +492,6 @@ describe('heartbeatSession', () => {
     expect((await rawRow(opened.row.id)).last_message_excerpt).not.toBe('after erasure')
     // The lease is structural skeleton erasure preserves, so the rest still lands.
     expect(after.row.lastSeenAt.toISOString()).toBe(LATER.toISOString())
-  })
-
-  it('still stores the excerpt for a live account (the guard is not a blanket refusal)', async () => {
-    const opened = await open(uid, { ...KEY, source: 'startup' })
-
-    await beat(uid, { ...KEY, lastMessageExcerpt: 'live account' })
-
-    expect((await rawRow(opened.row.id)).last_message_excerpt).toBe('live account')
   })
 
   it('cannot heartbeat another tenant row carrying the same natural key', async () => {

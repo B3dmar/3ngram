@@ -94,8 +94,8 @@ export function sessionRouter(options: SessionRouterOptions): Router {
   })
 
   // POST /api/v1/agent-sessions/heartbeat — Stop. Monotonic lease refresh that
-  // resurrects a closed or lease-expired row, optionally snapshotting the turn's
-  // bounded `last_assistant_message` for the closer.
+  // resurrects a closed or lease-expired row. A deprecated `lastMessageExcerpt`
+  // from an older hook is accepted and ignored (closer deprecation step 2).
   router.post('/api/v1/agent-sessions/heartbeat', (req, res) => {
     void guard('agent-sessions.heartbeat', res, async () => {
       const input = agentSessionHeartbeatBodySchema.parse(req.body)

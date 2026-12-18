@@ -262,19 +262,23 @@ export const agentSessionCloseResponseSchema = z
 export type AgentSessionCloseResponse = z.infer<typeof agentSessionCloseResponseSchema>
 
 /**
- * `POST /api/v1/agent-sessions/heartbeat` — lease refresh by natural key,
- * optionally carrying the turn's `last_assistant_message`.
+ * `POST /api/v1/agent-sessions/heartbeat` — lease refresh by natural key.
  *
- * The excerpt is CLOSER INPUT, not a transcript: it is bounded here and the
- * hook must truncate locally to fit, the same contract the briefing rows ride.
- * A too-long excerpt is a 400 rather than a silent truncation — the server does
- * not get to decide which half of an agent's message matters.
+ * `lastMessageExcerpt` is DEPRECATED (closer deprecation step 2,
+ * docs/concepts/session-continuity.mdx). The hook no longer sends it and the
+ * server ignores it. The body stays `.strict()`, so the key is still ACCEPTED,
+ * unbounded and unread, for hooks installed before step 2 that keep sending it:
+ * rejecting it would turn their lease refresh into a 400. Step 3 removes it.
  */
 export const agentSessionHeartbeatBodySchema = z
   .object({
     agent: agentNameSchema,
     sessionId: harnessSessionIdSchema,
-    lastMessageExcerpt: z.string().min(1).max(MAX_SESSION_EXCERPT_LENGTH).optional(),
+    /** @deprecated Accepted and ignored; see above. */
+    lastMessageExcerpt: z
+      .string()
+      .optional()
+      .describe('Deprecated: accepted and ignored. The Stop hook no longer sends it.'),
   })
   .strict()
 export type AgentSessionHeartbeatInput = z.infer<typeof agentSessionHeartbeatBodySchema>

@@ -3645,7 +3645,10 @@ describe('agent-session lifecycle routes', () => {
       })
     })
 
-    it('passes the bounded excerpt through and reports a resurrection', async () => {
+    it('accepts the deprecated excerpt and reports a resurrection', async () => {
+      // Closer deprecation step 2: a hook installed before it keeps sending the
+      // key. The route still parses it (the body is strict) and hands it to core,
+      // which ignores it; the response never echoes it.
       heartbeatAgentSession.mockResolvedValue({
         row: row({ activationEpoch: 2 }),
         resurrected: true,
@@ -3656,29 +3659,38 @@ describe('agent-session lifecycle routes', () => {
         key: VALID_KEY,
         body,
       })
-      expect(await res.json()).toMatchObject({ resurrected: true, activationEpoch: 2 })
+      expect(res.status).toBe(200)
+      const echoed = await res.json()
+      expect(echoed).toMatchObject({ resurrected: true, activationEpoch: 2 })
+      expect(echoed).not.toHaveProperty('lastMessageExcerpt')
       expect(heartbeatAgentSession).toHaveBeenCalledWith(TENANT, body)
     })
 
-    it('400s an excerpt past the cap — the hook truncates locally, the server does not', async () => {
+    it.each([
+      ['empty', ''],
+      ['past the old cap', 'x'.repeat(4001)],
+    ])(
+      'does not 400 an excerpt that is %s — it is ignored, not validated',
+      async (_name, excerpt) => {
+        heartbeatAgentSession.mockResolvedValue({ row: row(), resurrected: false })
+        const res = await call('/api/v1/agent-sessions/heartbeat', {
+          method: 'POST',
+          key: VALID_KEY,
+          body: { ...KEY, lastMessageExcerpt: excerpt },
+        })
+        expect(res.status).toBe(200)
+      },
+    )
+
+    it('still 400s an unknown key — the body stays strict', async () => {
       const res = await call('/api/v1/agent-sessions/heartbeat', {
         method: 'POST',
         key: VALID_KEY,
-        body: { ...KEY, lastMessageExcerpt: 'x'.repeat(4001) },
+        body: { ...KEY, transcript: 'x' },
       })
       expect(res.status).toBe(400)
       expect(await res.json()).toEqual({ error: 'invalid_input' })
       expect(heartbeatAgentSession).not.toHaveBeenCalled()
-    })
-
-    it('accepts an excerpt exactly at the cap', async () => {
-      heartbeatAgentSession.mockResolvedValue({ row: row(), resurrected: false })
-      const res = await call('/api/v1/agent-sessions/heartbeat', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: { ...KEY, lastMessageExcerpt: 'x'.repeat(4000) },
-      })
-      expect(res.status).toBe(200)
     })
 
     it('404s an unknown natural key', async () => {

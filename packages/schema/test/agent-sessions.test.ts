@@ -395,22 +395,18 @@ describe('agentSessionCloseBodySchema', () => {
 })
 
 describe('agentSessionHeartbeatBodySchema', () => {
-  it('bounds the excerpt at MAX_SESSION_EXCERPT_LENGTH', () => {
-    const atCap = 'x'.repeat(MAX_SESSION_EXCERPT_LENGTH)
-    expect(
-      agentSessionHeartbeatBodySchema.parse({ ...KEY, lastMessageExcerpt: atCap })
-        .lastMessageExcerpt,
-    ).toHaveLength(MAX_SESSION_EXCERPT_LENGTH)
-    expect(
-      agentSessionHeartbeatBodySchema.safeParse({ ...KEY, lastMessageExcerpt: `${atCap}x` })
-        .success,
-    ).toBe(false)
-  })
-
-  it('rejects an empty excerpt rather than storing a meaningless snapshot', () => {
-    expect(
-      agentSessionHeartbeatBodySchema.safeParse({ ...KEY, lastMessageExcerpt: '' }).success,
-    ).toBe(false)
+  it('still ACCEPTS a deprecated excerpt, unbounded, for hooks from before step 2', () => {
+    // Closer deprecation step 2: the server ignores the field, so it must not
+    // 400 a heartbeat (and cost the turn its lease refresh) over a value nothing
+    // reads. The body stays strict for every other key.
+    for (const lastMessageExcerpt of ['', 'x'.repeat(MAX_SESSION_EXCERPT_LENGTH + 1), 'ok']) {
+      expect(
+        agentSessionHeartbeatBodySchema.parse({ ...KEY, lastMessageExcerpt }).lastMessageExcerpt,
+      ).toBe(lastMessageExcerpt)
+    }
+    expect(agentSessionHeartbeatBodySchema.safeParse({ ...KEY, transcript: 'x' }).success).toBe(
+      false,
+    )
   })
 
   it('takes the natural key with no excerpt at all', () => {
