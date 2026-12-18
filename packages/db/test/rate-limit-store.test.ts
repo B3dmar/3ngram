@@ -16,6 +16,7 @@ interface PgLimiterInternals {
   clearExpiredByTimeout: boolean
   tableCreated: boolean
   tableName: string
+  insuranceLimiter?: unknown
   clientType: string
   _clearExpiredTimeoutId?: ReturnType<typeof setTimeout>
 }
@@ -75,6 +76,6 @@ describe('createPostgresRateLimiter', () => {
   })
 
   it('has no in-memory insurance fallback', () => {
-    expect(make('a').insuranceLimiter).toBeUndefined()
+    expect(internals(make('a')).insuranceLimiter).toBeUndefined()
   })
 })

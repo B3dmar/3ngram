@@ -40,7 +40,7 @@ let server: Server
 let baseUrl: string
 
 beforeAll(async () => {
-  server = createTestApp().listen(0)
+  server = createTestApp().listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')

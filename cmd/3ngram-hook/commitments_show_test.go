@@ -4,6 +4,7 @@ package main
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -101,6 +102,7 @@ func commitmentMemory(scope string, project *string) string {
 	return mustJSON(map[string]any{
 		"id": commitmentID, "memoryType": "commitment", "topic": "Ship the panel", "content": "Full commitment text",
 		"scope": scope, "project": project, "status": "active", "commitmentStatus": "open", "tags": []string{"panel"},
+		"doneWhen":  "https://github.com/B3dmar/3ngram/pull/660",
 		"validFrom": "2026-10-01T00:00:00.000Z", "validTo": nil,
 		"recordedAt": "2026-10-01T00:00:00.000Z", "createdAt": "2026-10-01T00:00:00.000Z",
 	})
@@ -807,6 +809,51 @@ func TestCommitmentsShowRejectsAnIncompleteMemory(t *testing.T) {
 
 			if r.code != 2 || r.env.Error.Kind != kindBadResponse || len(s.recorded()) != 1 {
 				t.Fatalf("code=%d requests=%d env=%s", r.code, len(s.recorded()), r.stdout)
+			}
+		})
+	}
+}
+
+// doneWhen (issue #662) is shown as stored. A server that does not send it
+// leaves it unknown, listed under missing, never reported as "none".
+func TestCommitmentsShowDoneWhen(t *testing.T) {
+	const pr = `"doneWhen":"https://github.com/B3dmar/3ngram/pull/660"`
+	for _, tc := range []struct {
+		name, replace string
+		want          *string
+		missing       bool
+	}{
+		{name: "set", replace: pr, want: strPtr("https://github.com/B3dmar/3ngram/pull/660")},
+		{name: "none", replace: `"doneWhen":null`},
+		{name: "not sent", missing: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := commitmentMemory("work", strPtr("demo"))
+			if !strings.Contains(body, pr+",") {
+				t.Fatalf("fixture lacks %s: %s", pr, body)
+			}
+			if tc.missing {
+				body = strings.Replace(body, pr+",", "", 1)
+			} else {
+				body = strings.Replace(body, pr, tc.replace, 1)
+			}
+			s := showServer(t, richHistory(), []any{})
+			s.json("/api/v1/memories/"+commitmentID, 200, body)
+
+			r := runCommitmentsForTest(t, projectDir(t, "demo"), "show", commitmentID, "--scope", "work")
+
+			if r.code != 0 || !r.env.OK || r.env.Commitment == nil {
+				t.Fatalf("code=%d env=%+v", r.code, r.env)
+			}
+			got := r.env.Commitment.DoneWhen
+			if (got == nil) != (tc.want == nil) || (got != nil && *got != *tc.want) {
+				t.Fatalf("doneWhen = %v, want %v", got, tc.want)
+			}
+			if !strings.Contains(r.stdout, `"doneWhen":`) {
+				t.Fatalf("doneWhen key not emitted: %s", r.stdout)
+			}
+			if listed := slices.Contains(r.env.Missing, "doneWhen"); listed != tc.missing {
+				t.Fatalf("missing = %v, want doneWhen listed %v", r.env.Missing, tc.missing)
 			}
 		})
 	}

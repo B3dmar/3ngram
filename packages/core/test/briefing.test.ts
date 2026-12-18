@@ -19,6 +19,7 @@ const activeBlockers = vi.fn()
 const staleCandidates = vi.fn()
 const recentDecisions = vi.fn()
 const activePreferences = vi.fn()
+const countPendingProposals = vi.fn()
 const withTenant = vi.fn(async (_userId: string, fn: (tx: unknown) => Promise<unknown>) =>
   fn({} as unknown),
 )
@@ -30,6 +31,7 @@ vi.mock('@3ngram/db', () => ({
   staleCandidates: (...a: unknown[]) => staleCandidates(...a),
   recentDecisions: (...a: unknown[]) => recentDecisions(...a),
   activePreferences: (...a: unknown[]) => activePreferences(...a),
+  countPendingProposals: (...a: unknown[]) => countPendingProposals(...a),
   withTenant: (userId: string, fn: (tx: unknown) => Promise<unknown>) => withTenant(userId, fn),
 }))
 
@@ -43,11 +45,17 @@ const {
   STALE_WINDOW_DAYS,
   MAX_BRIEFING_SECTION,
 } = await import('../src/read/briefing.js')
-const { MAX_BRIEFING_SECTION_CEILING, MEMORY_TYPES, briefingToolOutputV4Schema } = await import(
-  '@3ngram/schema'
-)
+const {
+  MAX_BRIEFING_SECTION_CEILING,
+  MEMORY_TYPES,
+  briefingToolOutputV4Schema,
+  briefingToolOutputV5Schema,
+  briefingToolOutputV6Schema,
+  MAX_PENDING_PROPOSAL_COUNT,
+} = await import('@3ngram/schema')
 
 const NOW = new Date('2026-06-06T12:00:00.000Z')
+const NO_PENDING = { edge: 0, fact: 0, resolution: 0, retention: 0 }
 
 /** A {items, totalCount} page — the single-statement window-count return shape. */
 function page<T>(items: T[], totalCount: number = items.length) {
@@ -63,8 +71,12 @@ function commitmentRow(overrides: Record<string, unknown> = {}) {
     dueAt: null,
     nextSurfacingAt: null,
     owner: null,
+    doneWhen: null,
     scope: 'work',
     project: null,
+    // Overdue rows carry their pending evidence proposal (issue #662); open rows
+    // carry none and core ignores the key there.
+    pendingResolution: null,
     ...overrides,
   }
 }
@@ -95,6 +107,8 @@ function resetAll() {
     fn.mockReset()
     fn.mockResolvedValue(page([]))
   }
+  countPendingProposals.mockReset()
+  countPendingProposals.mockResolvedValue(NO_PENDING)
   withTenant.mockClear()
 }
 
@@ -189,6 +203,7 @@ describe('briefing — commitment owner and filing (issue #261)', () => {
       owner: 'release-captain',
       project: 'p1',
       dueAt: new Date(NOW.getTime() - 1000),
+      doneWhen: 'https://github.com/B3dmar/3ngram/pull/660',
     })
     const unscoped = commitmentRow({ scope: 'personal' })
     openCommitments.mockResolvedValue(page([owned, unscoped]))
@@ -201,7 +216,16 @@ describe('briefing — commitment owner and filing (issue #261)', () => {
       expect.objectContaining({ owner: null, scope: 'personal', project: null }),
     ])
     expect(result.overdue.items[0]).toMatchObject({ owner: 'release-captain', overdue: true })
-    expect(briefingToolOutputV4Schema.safeParse(result).success).toBe(true)
+    // doneWhen (issue #662) rides both sections as stored, null when none was set.
+    expect(result.commitments.items.map((item) => item.doneWhen)).toEqual([
+      'https://github.com/B3dmar/3ngram/pull/660',
+      null,
+    ])
+    expect(result.overdue.items[0]?.doneWhen).toBe('https://github.com/B3dmar/3ngram/pull/660')
+    expect(briefingToolOutputV6Schema.safeParse(result).success).toBe(true)
+    // The shipped V5 and V4 stay byte-identical: neither admits the new fields.
+    expect(briefingToolOutputV5Schema.safeParse(result).success).toBe(false)
+    expect(briefingToolOutputV4Schema.safeParse(result).success).toBe(false)
   })
 })
 
@@ -567,5 +591,53 @@ describe('briefing — stale-candidate type allowlist (issue #44)', () => {
     expect(MEMORY_TYPES).toHaveLength(8)
     for (const t of STALE_CANDIDATE_TYPES) expect(MEMORY_TYPES).toContain(t)
     expect(STALE_CANDIDATE_TYPES).toEqual(EXPECTED_IN)
+  })
+})
+
+describe('briefing — pending proposals and evidence-aware aging (issue #662)', () => {
+  it('returns the pending counts from one bounded read, whatever sections were asked', async () => {
+    countPendingProposals.mockResolvedValue({ edge: 2, fact: 1, resolution: 1, retention: 0 })
+    const result = await briefing('u1', {
+      selector: { kind: 'all' },
+      sections: ['blockers'],
+      now: NOW,
+    })
+    expect(result.pendingProposals).toEqual({ edge: 2, fact: 1, resolution: 1, retention: 0 })
+    expect(countPendingProposals).toHaveBeenCalledOnce()
+    expect(countPendingProposals.mock.calls[0]?.slice(1)).toEqual([
+      'u1',
+      MAX_PENDING_PROPOSAL_COUNT,
+    ])
+    // Read in the briefing's own transaction.
+    expect(withTenant).toHaveBeenCalledOnce()
+  })
+
+  it('carries pendingResolution on an overdue item that has one, and only there', async () => {
+    const waiting = commitmentRow({
+      dueAt: new Date('2026-06-01T00:00:00.000Z'),
+      doneWhen: 'https://github.com/B3dmar/3ngram/pull/660',
+      pendingResolution: {
+        reference: 'https://github.com/B3dmar/3ngram/pull/660',
+        observedState: 'merged',
+        observedAt: new Date('2026-06-05T18:22:15.000Z'),
+      },
+    })
+    const plain = commitmentRow({ dueAt: new Date('2026-06-02T00:00:00.000Z') })
+    overdueCommitments.mockResolvedValue(page([waiting, plain]))
+    openCommitments.mockResolvedValue(page([waiting]))
+    const result = await briefing('u1', { selector: { kind: 'all' }, mode: 'full', now: NOW })
+    expect(result.overdue.items[0]?.pendingResolution).toEqual({
+      reference: 'https://github.com/B3dmar/3ngram/pull/660',
+      observedState: 'merged',
+      observedAt: '2026-06-05T18:22:15.000Z',
+    })
+    expect(result.overdue.items[1]).not.toHaveProperty('pendingResolution')
+    // The open list maps the same commitment without it.
+    expect(result.commitments.items[0]).not.toHaveProperty('pendingResolution')
+    expect(briefingToolOutputV6Schema.safeParse(result).success).toBe(true)
+  })
+
+  it('keeps commitments out of the stale candidates: overdue and the expiry sweep age them', () => {
+    expect(STALE_CANDIDATE_TYPES).not.toContain('commitment')
   })
 })

@@ -13,18 +13,20 @@ import { runWithContext } from '@3ngram/config'
 import { MEMORY_READ_SCOPE } from '@3ngram/core/auth'
 import { fakeEmbedding } from '@3ngram/llm'
 import {
-  briefingToolOutputV2Schema,
-  briefingToolOutputV3Schema,
+  briefingToolOutputV5Schema,
+  briefingToolOutputV6Schema,
   configureScopeOutputV3Schema,
   describeEnvironmentOutputV5Schema,
   factsToolOutputSchema,
   getMemoriesOutputSchema,
+  getMemoriesOutputV2Schema,
   handoffToolOutputV2Schema,
   handoffToolOutputV3Schema,
   rememberToolOutputSchema,
   rememberToolOutputV2Schema,
   resolveToolOutputSchema,
   reviewProposalsOutputV4Schema,
+  reviewProposalsOutputV5Schema,
   reviseToolOutputSchema,
   reviseToolOutputV2Schema,
   searchQueryV3Schema,
@@ -233,6 +235,12 @@ class UnscopedWriteError extends Error {
     this.name = 'UnscopedWriteError'
   }
 }
+class DoneWhenTargetNotFoundError extends Error {
+  constructor() {
+    super('doneWhen must be the memory id of a commitment or blocker in this account')
+    this.name = 'DoneWhenTargetNotFoundError'
+  }
+}
 class ResolveReasonNotSupportedError extends Error {
   readonly memoryId: string
   constructor(memoryId: string) {
@@ -343,6 +351,7 @@ vi.mock('@3ngram/core', () => ({
   formatUnscopedRetrievalDetail,
   UnscopedRetrievalError,
   UnscopedWriteError,
+  DoneWhenTargetNotFoundError,
   ResolveReasonNotSupportedError,
   // D3 admin tools
   listScopes,
@@ -1884,6 +1893,7 @@ describe('briefing tool (D2 orientation)', () => {
     selector: { kind: 'all' },
     mode: 'brief',
     generatedAt: '2026-06-06T00:00:00.000Z',
+    pendingProposals: { edge: 0, fact: 0, resolution: 0, retention: 0 },
     commitments: briefSection(),
     overdue: briefSection(),
     blockers: briefSection(),
@@ -1891,6 +1901,40 @@ describe('briefing tool (D2 orientation)', () => {
     recentDecisions: briefSection(),
     preferences: briefSection(),
     ...overrides,
+  })
+
+  it('returns pendingProposals and an overdue item pendingResolution as V6 (issue #662)', async () => {
+    const memoryId = crypto.randomUUID()
+    const overdueItem = {
+      id: crypto.randomUUID(),
+      memoryId,
+      topic: 'ship the evidence check',
+      status: 'open',
+      dueAt: '2026-06-01T00:00:00.000Z',
+      overdue: true,
+      owner: null,
+      doneWhen: 'https://github.com/B3dmar/3ngram/pull/660',
+      scope: 'work',
+      project: null,
+      pendingResolution: {
+        reference: 'https://github.com/B3dmar/3ngram/pull/660',
+        observedState: 'merged',
+        observedAt: '2026-06-05T18:22:15.000Z',
+      },
+    }
+    briefing.mockResolvedValue(
+      fakeBriefing({
+        pendingProposals: { edge: 2, fact: 0, resolution: 1, retention: 0 },
+        overdue: { count: 1, items: [overdueItem], hasMore: false },
+      }),
+    )
+    const result = await call('briefing', { selector: { kind: 'all' } }, ctx())
+    expect(result.isError).toBeFalsy()
+    const parsed = briefingToolOutputV6Schema.parse(result.structuredContent)
+    expect(parsed.pendingProposals).toEqual({ edge: 2, fact: 0, resolution: 1, retention: 0 })
+    expect(parsed.overdue?.items[0]).toEqual(overdueItem)
+    // The shipped V5 stays byte-identical, so it rejects the new keys.
+    expect(briefingToolOutputV5Schema.safeParse(result.structuredContent).success).toBe(false)
   })
 
   it('requires a selector: a missing selector is a schema rejection, never core', async () => {
@@ -1907,7 +1951,7 @@ describe('briefing tool (D2 orientation)', () => {
       ctx(),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = briefingToolOutputV2Schema.parse(result.structuredContent)
+    const parsed = briefingToolOutputV6Schema.parse(result.structuredContent)
     expect(parsed.mode).toBe('brief')
     // The tool forwards the selector to core (no-firehose discipline).
     expect(briefing.mock.calls[0]?.[1]).toMatchObject({
@@ -1936,6 +1980,7 @@ describe('briefing tool (D2 orientation)', () => {
       selector: { kind: 'all' },
       mode: 'full',
       generatedAt: '2026-06-06T00:00:00.000Z',
+      pendingProposals: { edge: 0, fact: 0, resolution: 0, retention: 0 },
       overdue: { count: 9, items: [], hasMore: true },
     })
     const result = await call(
@@ -1944,7 +1989,7 @@ describe('briefing tool (D2 orientation)', () => {
       ctx(),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = briefingToolOutputV2Schema.parse(result.structuredContent)
+    const parsed = briefingToolOutputV6Schema.parse(result.structuredContent)
     expect(parsed.overdue?.hasMore).toBe(true)
     expect(parsed.commitments).toBeUndefined()
   })
@@ -2009,7 +2054,7 @@ describe('briefing tool (D2 orientation)', () => {
     // The schema default rides into core: past the boundary includeUnscoped is
     // ALWAYS explicit, and the echoed selector round-trips the V3 output parse.
     expect(briefing.mock.calls[0]?.[1]).toMatchObject({ selector })
-    const parsed = briefingToolOutputV3Schema.parse(result.structuredContent)
+    const parsed = briefingToolOutputV6Schema.parse(result.structuredContent)
     expect(parsed.selector).toEqual(selector)
   })
 
@@ -2214,6 +2259,7 @@ describe('per-tool OAuth scope enforcement (fail-closed)', () => {
       selector: { kind: 'all' },
       mode: 'brief',
       generatedAt: '2026-06-06T00:00:00.000Z',
+      pendingProposals: { edge: 0, fact: 0, resolution: 0, retention: 0 },
       commitments: { count: 0, items: [], hasMore: false },
       overdue: { count: 0, items: [], hasMore: false },
       blockers: { count: 0, items: [], hasMore: false },
@@ -2451,7 +2497,7 @@ describe('configure_scope tool', () => {
     )
 
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('list')
     if (parsed.action === 'list') {
       expect(parsed.factProposals?.[0]?.subject).toBe('lift.back_squat')
@@ -2475,7 +2521,7 @@ describe('configure_scope tool', () => {
     )
 
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     // A DISTINCT literal: a client matching on `rejected` keeps getting the
     // edge payload it was written against.
     expect(parsed.action).toBe('rejected_fact')
@@ -2499,7 +2545,7 @@ describe('configure_scope tool', () => {
     )
 
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('applied_fact')
     if (parsed.action === 'applied_fact') {
       // The reviewer learns what was written without a second call.
@@ -2737,7 +2783,7 @@ describe('review_proposals tool', () => {
       ctx({ scopes: ['memory:read'] }),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('list')
     if (parsed.action === 'list') {
       expect(parsed.count).toBe(1)
@@ -2779,7 +2825,7 @@ describe('review_proposals tool', () => {
         totals: { edge: 140, fact: 120, resolution: 3, retention: 7 },
       })
       const result = await call('review_proposals', { action: 'list', limit: 2 }, readCtx())
-      const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+      const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
       if (parsed.action !== 'list') throw new Error('expected list')
       // `count` keeps its shipped meaning: EDGE rows on this page, not a total.
       expect(parsed.count).toBe(1)
@@ -2864,7 +2910,7 @@ describe('review_proposals tool', () => {
       ctx(),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('rejected')
     if (parsed.action === 'rejected') expect(parsed.proposal.status).toBe('rejected')
     expect(rejectProposalAnyKind).toHaveBeenCalledWith(UID, PROPOSAL_ID)
@@ -2881,7 +2927,7 @@ describe('review_proposals tool', () => {
       ctx(),
     )
     expect(result.isError).toBeFalsy()
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     expect(parsed.action).toBe('applied')
     if (parsed.action === 'applied') expect(parsed.proposal.status).toBe('applied')
     // The MCP transport stamps its actor class on the apply.
@@ -3006,6 +3052,7 @@ describe('get_memories tool (batched full-content follow-up read)', () => {
     project: null,
     status: 'active',
     commitmentStatus: null,
+    doneWhen: null,
     supersededBy: null,
     tags: ['ops'],
     validFrom: new Date('2026-01-01T00:00:00.000Z'),
@@ -3027,7 +3074,7 @@ describe('get_memories tool (batched full-content follow-up read)', () => {
       notFound: [],
     })
     const result = await call('get_memories', { ids: [rowId] }, ctx())
-    const parsed = getMemoriesOutputSchema.parse(result.structuredContent)
+    const parsed = getMemoriesOutputV2Schema.parse(result.structuredContent)
     expect(parsed.memories[0]?.supersededBy).toEqual({ id: successor, edgeType: 'supersedes' })
   })
 
@@ -3042,12 +3089,14 @@ describe('get_memories tool (batched full-content follow-up read)', () => {
     expect(getMemoriesByIds).toHaveBeenCalledWith(UID, [rowId, MEMO_ID], {
       maxContentChars: 4096,
     })
-    const parsed = getMemoriesOutputSchema.parse(result.structuredContent)
+    const parsed = getMemoriesOutputV2Schema.parse(result.structuredContent)
     expect(parsed.count).toBe(1)
     expect(parsed.memories[0]?.id).toBe(rowId)
     expect(parsed.memories[0]?.validFrom).toBe('2026-01-01T00:00:00.000Z')
-    // A null LEFT-JOIN commitment status is OMITTED (schema optional), never null.
+    // A null LEFT-JOIN commitment status is OMITTED (schema optional), never null,
+    // and doneWhen with it (issue #662).
     expect(parsed.memories[0]).not.toHaveProperty('commitmentStatus')
+    expect(parsed.memories[0]).not.toHaveProperty('doneWhen')
     // notFound is DATA: the miss rides in the envelope, the call still succeeds.
     expect(parsed.notFound).toEqual([MEMO_ID])
   })
@@ -3058,8 +3107,23 @@ describe('get_memories tool (batched full-content follow-up read)', () => {
       notFound: [],
     })
     const result = await call('get_memories', { ids: [rowId] }, ctx())
-    const parsed = getMemoriesOutputSchema.parse(result.structuredContent)
+    const parsed = getMemoriesOutputV2Schema.parse(result.structuredContent)
     expect(parsed.memories[0]?.commitmentStatus).toBe('open')
+    // A commitment row carries doneWhen, null when none was set (issue #662).
+    expect(parsed.memories[0]?.doneWhen).toBeNull()
+  })
+
+  it('carries a commitment row doneWhen as stored, and the shipped V1 output rejects it (#662)', async () => {
+    const doneWhen = 'https://github.com/B3dmar/3ngram/issues/166'
+    getMemoriesByIds.mockResolvedValue({
+      memories: [coreRow({ memoryType: 'commitment', commitmentStatus: 'waiting', doneWhen })],
+      notFound: [],
+    })
+    const result = await call('get_memories', { ids: [rowId] }, ctx())
+    expect(getMemoriesOutputV2Schema.parse(result.structuredContent).memories[0]?.doneWhen).toBe(
+      doneWhen,
+    )
+    expect(getMemoriesOutputSchema.safeParse(result.structuredContent).success).toBe(false)
   })
 
   it('applies the schema default maxContentChars when omitted', async () => {
@@ -3387,6 +3451,7 @@ describe('retrieval-scope policy wiring', () => {
       selector: { kind: 'scope', scope: 'work' },
       mode: 'brief',
       generatedAt: '2026-08-04T00:00:00.000Z',
+      pendingProposals: { edge: 0, fact: 0, resolution: 0, retention: 0 },
       appliedScope: 'work',
       commitments: emptySection,
       overdue: emptySection,
@@ -3427,6 +3492,108 @@ describe('retrieval-scope policy wiring', () => {
   })
 })
 
+describe('review_proposals: resolution records of both sources (issue #662)', () => {
+  const CLOSER_ID = '019fecaa-0000-7000-8000-0000000000c1'
+  const EVIDENCE_ID = '019fecaa-0000-7000-8000-0000000000c2'
+  const decided = (status: string) =>
+    status === 'proposed' ? null : new Date('2026-12-16T10:00:00.000Z')
+  // Core rows carry every column; the source decides which ones reach the output.
+  const closerRow = (status = 'proposed') => ({
+    id: CLOSER_ID,
+    memoryId: MEMO_ID,
+    source: 'closer',
+    sessionRunId: '019fecaa-0000-7000-8000-0000000000d1',
+    probability: 0.6,
+    evidenceReference: null,
+    evidenceState: null,
+    evidenceObservedAt: null,
+    status,
+    decidedAt: decided(status),
+    createdAt: new Date('2026-12-16T00:00:00.000Z'),
+  })
+  const evidenceRow = (status = 'proposed') => ({
+    id: EVIDENCE_ID,
+    memoryId: MEMO_ID,
+    source: 'evidence',
+    sessionRunId: null,
+    probability: null,
+    evidenceReference: 'https://github.com/B3dmar/3ngram/pull/660',
+    evidenceState: 'merged',
+    evidenceObservedAt: new Date('2026-12-16T09:30:00.000Z'),
+    status,
+    decidedAt: decided(status),
+    createdAt: new Date('2026-12-16T09:31:00.000Z'),
+  })
+
+  it("list: each source carries its own fields and none of the other's", async () => {
+    listProposalsPage.mockResolvedValue(proposalsPage([], [], {}, [closerRow(), evidenceRow()]))
+    const result = await call(
+      'review_proposals',
+      { action: 'list' },
+      ctx({ scopes: ['memory:read'] }),
+    )
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
+    if (parsed.action !== 'list') throw new Error('expected list')
+    const [closer, evidence] = parsed.resolutionProposals ?? []
+    expect(closer).toEqual({
+      id: CLOSER_ID,
+      memoryId: MEMO_ID,
+      source: 'closer',
+      sessionRunId: '019fecaa-0000-7000-8000-0000000000d1',
+      probability: 0.6,
+      status: 'proposed',
+      decidedAt: null,
+      createdAt: '2026-12-16T00:00:00.000Z',
+    })
+    expect(evidence).toEqual({
+      id: EVIDENCE_ID,
+      memoryId: MEMO_ID,
+      source: 'evidence',
+      evidenceReference: 'https://github.com/B3dmar/3ngram/pull/660',
+      evidenceState: 'merged',
+      evidenceObservedAt: '2026-12-16T09:30:00.000Z',
+      status: 'proposed',
+      decidedAt: null,
+      createdAt: '2026-12-16T09:31:00.000Z',
+    })
+    expect(parsed.counts.resolution).toBe(2)
+    // The shipped V4 output cannot carry either record now.
+    expect(reviewProposalsOutputV4Schema.safeParse(result.structuredContent).success).toBe(false)
+  })
+
+  it('accept and reject return the resolution decisions with the evidence record', async () => {
+    const commitmentId = '019fecaa-0000-7000-8000-0000000000e9'
+    acceptProposalAnyKind.mockResolvedValue({
+      kind: 'resolution_applied',
+      proposal: evidenceRow('applied'),
+      commitmentId,
+      commitmentStatus: 'resolved',
+    })
+    const accepted = reviewProposalsOutputV5Schema.parse(
+      (await call('review_proposals', { action: 'accept', proposalId: EVIDENCE_ID }, ctx()))
+        .structuredContent,
+    )
+    expect(accepted).toMatchObject({
+      action: 'applied_resolution',
+      proposal: { source: 'evidence', status: 'applied', evidenceState: 'merged' },
+      commitmentId,
+      commitmentStatus: 'resolved',
+    })
+    rejectProposalAnyKind.mockResolvedValue({
+      kind: 'resolution',
+      proposal: evidenceRow('rejected'),
+    })
+    const rejected = reviewProposalsOutputV5Schema.parse(
+      (await call('review_proposals', { action: 'reject', proposalId: EVIDENCE_ID }, ctx()))
+        .structuredContent,
+    )
+    expect(rejected).toMatchObject({
+      action: 'rejected_resolution',
+      proposal: { source: 'evidence', status: 'rejected' },
+    })
+  })
+})
+
 describe('review_proposals: the retention kind (forgetting pass)', () => {
   const RETENTION_ID = '019fecaa-0000-7000-8000-0000000000e1'
   const retentionRecord = (status = 'proposed') => ({
@@ -3449,7 +3616,7 @@ describe('review_proposals: the retention kind (forgetting pass)', () => {
       { action: 'list' },
       ctx({ scopes: ['memory:read'] }),
     )
-    const parsed = reviewProposalsOutputV4Schema.parse(result.structuredContent)
+    const parsed = reviewProposalsOutputV5Schema.parse(result.structuredContent)
     if (parsed.action !== 'list') throw new Error('expected list')
     expect(parsed.retentionProposals?.map((p) => [p.id, p.action, p.probability])).toEqual([
       [RETENTION_ID, 'supersede', 0.92],
@@ -3464,7 +3631,7 @@ describe('review_proposals: the retention kind (forgetting pass)', () => {
       kind: 'retention_applied',
       proposal: retentionRecord('applied'),
     })
-    const accepted = reviewProposalsOutputV4Schema.parse(
+    const accepted = reviewProposalsOutputV5Schema.parse(
       (await call('review_proposals', { action: 'accept', proposalId: RETENTION_ID }, ctx()))
         .structuredContent,
     )
@@ -3473,7 +3640,7 @@ describe('review_proposals: the retention kind (forgetting pass)', () => {
       kind: 'retention',
       proposal: retentionRecord('rejected'),
     })
-    const rejected = reviewProposalsOutputV4Schema.parse(
+    const rejected = reviewProposalsOutputV5Schema.parse(
       (await call('review_proposals', { action: 'reject', proposalId: RETENTION_ID }, ctx()))
         .structuredContent,
     )

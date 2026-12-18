@@ -6,7 +6,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  factsQueryInputSchema,
+  factsQueryInputV2Schema,
   factsToolOutputSchema,
   nativeReviseDispositionBodySchema,
   nativeReviseMoveBodySchema,
@@ -29,7 +29,7 @@ const OUT_FILE = resolve(HERE, '../../../docs/reference/sdk.mdx')
 const SCHEMAS = {
   remember: { input: rememberToolInputV2Schema, output: rememberToolOutputV2Schema },
   search: { input: searchQuerySchema, output: searchRestResponseV2Schema },
-  facts: { input: factsQueryInputSchema, output: factsToolOutputSchema },
+  facts: { input: factsQueryInputV2Schema, output: factsToolOutputSchema },
   revise: {
     input: z.union([
       nativeReviseDispositionBodySchema,

@@ -33,8 +33,8 @@
 // all three; export is read-only, so the append-only grant is irrelevant here.
 // Also includes the user-owned COST/USAGE rows — `user_budgets` and `llm_usage` —
 // both RLS-scoped (tenantPolicy) so they share the same caller-only guarantee. An
-// optional {@link ExportEnricher} (injected by a platform extension) can merge
-// additional user-owned rows into the archive; self-host adds none.
+// optional {@link ExportEnricher} (injected by a platform extension) can add
+// user-owned rows to the archive under `extensions`; self-host adds none.
 //
 // Content discipline (hard rule 6): this layer returns content/topic/subject/
 // value to assemble the OWNER's own export (its JTBD, like getMemoryById) but
@@ -130,6 +130,8 @@ export interface ExportCommitmentRow {
   resolvedAt: Date | null
   /** Reason given with the latest transition (issue #234); user content. */
   lastResolutionReason: string | null
+  /** The explicit done-condition (issue #662); user content. */
+  doneWhen: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -333,13 +335,21 @@ export interface UserDataExport {
    * self-host, which writes no grant.
    */
   accountGrants: ExportAccountGrantRow[]
+  /**
+   * What an {@link ExportEnricher} returned, keyed by the name the deployment
+   * gave each set of rows. Namespaced so an extra key can never overwrite an
+   * engine field. Absent when no enricher is injected (self-host).
+   */
+  extensions?: Record<string, unknown>
 }
 
 /**
- * Injected hook that returns ADDITIONAL user-owned rows to merge into the export
- * (e.g. platform-specific records), keyed by field name. Runs inside the SAME
- * withTenant snapshot transaction. Self-host injects none, so the base archive is
- * returned unchanged.
+ * Injected hook that returns ADDITIONAL user-owned rows for the export (e.g.
+ * platform-specific records), keyed by name. The archive carries them under
+ * `extensions`, and the route serializes them with `JSON.stringify`, so every
+ * value must be JSON-serializable (a bigint makes the export fail). Runs inside
+ * the SAME withTenant snapshot transaction. Self-host injects none, so the base
+ * archive is returned unchanged.
  */
 export type ExportEnricher = (tx: TenantTx, userId: string) => Promise<Record<string, unknown>>
 
@@ -351,8 +361,8 @@ export type ExportEnricher = (tx: TenantTx, userId: string) => Promise<Record<st
  * row is an INVARIANT (the caller just authenticated as this id) — its absence is
  * thrown by the core wrapper, not handled here.
  *
- * When `enrich` is supplied, its extra fields are merged over the base archive in
- * the same transaction (self-host passes none, so the base is returned unchanged).
+ * When `enrich` is supplied, its result is returned as `extensions` on the archive,
+ * read in the same transaction (self-host passes none, so the base is returned unchanged).
  *
  * @param tx      The withTenant transaction (RLS context already established).
  * @param userId  The authenticated tenant whose `users` row is keyed by id.
@@ -426,6 +436,7 @@ export async function readUserDataExport(
       nextSurfacingAt: commitments.nextSurfacingAt,
       resolvedAt: commitments.resolvedAt,
       lastResolutionReason: commitments.lastResolutionReason,
+      doneWhen: commitments.doneWhen,
       createdAt: commitments.createdAt,
       updatedAt: commitments.updatedAt,
     })
@@ -653,7 +664,7 @@ export async function readUserDataExport(
     })),
   }
   if (enrich === undefined) return base
-  // Merge the platform hook's extra user-owned rows over the base archive in the
-  // same snapshot. The extras are runtime-only (self-host adds none).
-  return { ...base, ...(await enrich(tx, userId)) } as UserDataExport
+  // The platform hook's extra user-owned rows ride under `extensions`, read in the
+  // same snapshot. Namespaced so a hook key can never replace an engine field.
+  return { ...base, extensions: await enrich(tx, userId) }
 }

@@ -452,8 +452,13 @@ jobs:
       - name: Build release runner
         if: ${{ needs.changes.result == 'success' && needs.changes.outputs.container == 'true' }}
         run: |
+          # The Dockerfile's own NODE_IMAGE pin, pulled through mirror.gcr.io
+          # instead of anonymous Docker Hub; the published image keeps the default.
+          node_image=$(sed -n 's/^ARG NODE_IMAGE=//p' apps/server/Dockerfile)
+          test -n "$node_image"
           docker build \
             --pull \
+            --build-arg "NODE_IMAGE=mirror.gcr.io/library/${node_image}" \
             --platform linux/amd64 \
             --target runner \
             --file apps/server/Dockerfile \
@@ -506,8 +511,13 @@ jobs:
       - name: Build worker runner
         if: ${{ needs.changes.result == 'success' && needs.changes.outputs.container == 'true' }}
         run: |
+          # The Dockerfile's own NODE_IMAGE pin, pulled through mirror.gcr.io
+          # instead of anonymous Docker Hub; the published image keeps the default.
+          node_image=$(sed -n 's/^ARG NODE_IMAGE=//p' apps/worker/Dockerfile)
+          test -n "$node_image"
           docker build \
             --pull \
+            --build-arg "NODE_IMAGE=mirror.gcr.io/library/${node_image}" \
             --platform linux/amd64 \
             --target runner \
             --file apps/worker/Dockerfile \
@@ -582,9 +592,11 @@ jobs:
       I_AM_AN_EPHEMERAL_DB: '1'
     # pgvector-capable Postgres, health-checked; a disposable service DB (no
     # hosted-branch secrets) so any fork can run the integration suite.
+    # Pulled through mirror.gcr.io, Google's public Docker Hub mirror: anonymous
+    # Docker Hub pulls failed CI on 2026-12-16. The digest pins the same bytes.
     services:
       postgres:
-        image: pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
+        image: mirror.gcr.io/pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres

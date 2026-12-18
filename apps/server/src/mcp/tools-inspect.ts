@@ -28,7 +28,7 @@ import { MEMORY_READ_SCOPE } from '@3ngram/core/auth'
 import {
   DEFAULT_GET_CONTENT_CHARS,
   getMemoriesInputSchema,
-  getMemoriesOutputSchema,
+  getMemoriesOutputV2Schema,
   MAX_GET_CONTENT_CHARS,
   MAX_GET_MEMORIES_IDS,
   MAX_GET_TOTAL_CHARS,
@@ -68,7 +68,7 @@ const getMemoriesTool: ToolDefinition = {
     title: 'Get Memories',
     description: `Fetch the full content of memories by id — use this after search or handoff returns an item with truncated: true to read the complete body. Accepts up to ${MAX_GET_MEMORIES_IDS} ids plus an optional maxContentChars per-item bound (default ${DEFAULT_GET_CONTENT_CHARS}, max ${MAX_GET_CONTENT_CHARS}; ids × maxContentChars may not exceed ${MAX_GET_TOTAL_CHARS} per call); an item still truncated at the cap reports truncated: true with its full contentLength. Ids that do not resolve for you are listed in notFound — never an error. To trace where cited memories came from, add include: ["provenance"] (at most ${MAX_PROVENANCE_IDS} ids): bounded origin, revision lineage, audit events, accepted proposals and fact identities, with truncation flags. The origin run.agent is reported by the session opener, not verified attribution.`,
     inputSchema: getMemoriesInputSchema,
-    outputSchema: getMemoriesOutputSchema,
+    outputSchema: getMemoriesOutputV2Schema,
     annotations: READ_ONLY_ANNOTATIONS,
   },
   async handler(args: unknown, ctx: ToolContext): Promise<CallToolResult> {
@@ -81,7 +81,7 @@ const getMemoriesTool: ToolDefinition = {
       maxContentChars: input.maxContentChars,
       ...(input.include ? { include: input.include } : {}),
     })
-    const output = parseOutput('get_memories', getMemoriesOutputSchema, {
+    const output = parseOutput('get_memories', getMemoriesOutputV2Schema, {
       memories: result.memories.map((memory) => ({
         id: memory.id,
         memoryType: memory.memoryType,
@@ -98,6 +98,9 @@ const getMemoriesTool: ToolDefinition = {
         // Optional in the output schema: present only for a commitment-type
         // memory (REST detail parity); a null LEFT-JOIN miss is omitted.
         ...(memory.commitmentStatus != null ? { commitmentStatus: memory.commitmentStatus } : {}),
+        // The done-condition rides with the commitment row (issue #662): null
+        // when none was set, absent exactly when commitmentStatus is.
+        ...(memory.commitmentStatus != null ? { doneWhen: memory.doneWhen ?? null } : {}),
         tags: memory.tags,
         validFrom: memory.validFrom.toISOString(),
         validTo: memory.validTo?.toISOString() ?? null,

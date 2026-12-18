@@ -1,0 +1,211 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Installs the pinned 3ngram-hook release for /3ngram:setup.
+#
+#   install-hook plan              what would be downloaded and installed; changes nothing
+#   install-hook install           download, verify, install to ~/.local/bin/3ngram-hook
+#   install-hook install --replace the same, over an installed binary older than the pin
+#
+# Setup writes only ~/.local/bin/3ngram-hook. A 3ngram-hook found elsewhere on
+# PATH, with none in ~/.local/bin, is reported by plan (action=keep-elsewhere),
+# and install refuses to add a second copy beside it (exit 6): the user
+# upgrades that one where they installed it.
+#
+# The release is the one hook-release.json (beside this folder) pins: a tag and
+# the sha256 of each of its four archives. Only that tag's archive for this
+# platform is downloaded, and it is compared with the committed digest, never
+# with a file from the release. Any failure stops with one line saying which,
+# before anything is installed. Needs curl, tar and a sha256 tool.
+
+set -eu
+
+stop() {
+  printf '3ngram setup stopped: %s. Nothing was installed.\n' "$1" >&2
+  exit "${2:-1}"
+}
+
+[ -n "${HOME:-}" ] || stop "HOME is not set"
+REPO_URL=https://github.com/B3dmar/3ngram
+ROOT=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
+RELEASE_FILE="$ROOT/hook-release.json"
+BIN_DIR="$HOME/.local/bin"
+TARGET="$BIN_DIR/3ngram-hook"
+
+pinned_tag() {
+  tag=$(sed -n 's/^[[:space:]]*"tag":[[:space:]]*"\([^"]*\)".*/\1/p' "$RELEASE_FILE")
+  case $tag in
+    3ngram-hook-v[0-9]*.[0-9]*.[0-9]*) printf '%s\n' "$tag" ;;
+    *) stop "hook-release.json names no valid tag" ;;
+  esac
+}
+
+pinned_digest() {
+  digest=$(sed -n "s/^[[:space:]]*\"$1\":[[:space:]]*\"\\([0-9a-f]*\\)\".*/\\1/p" "$RELEASE_FILE")
+  [ "${#digest}" -eq 64 ] || stop "no archive for $1 in the pinned release" 3
+  printf '%s\n' "$digest"
+}
+
+platform() {
+  case $(uname -s) in
+    Darwin) os=darwin ;;
+    Linux) os=linux ;;
+    MINGW* | MSYS* | CYGWIN* | Windows*) stop "unsupported platform (Windows)" 3 ;;
+    *) stop "unsupported platform ($(uname -s))" 3 ;;
+  esac
+  case $(uname -m) in
+    x86_64 | amd64) arch=amd64 ;;
+    arm64 | aarch64) arch=arm64 ;;
+    *) stop "no archive for $os-$(uname -m) in the pinned release" 3 ;;
+  esac
+  printf '%s-%s\n' "$os" "$arch"
+}
+
+sha256_of() {
+  if command -v sha256sum >/dev/null 2>&1; then
+    sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then
+    shasum -a 256 "$1" | cut -d' ' -f1
+  elif command -v openssl >/dev/null 2>&1; then
+    openssl dgst -sha256 "$1" | sed 's/^.*= //'
+  else
+    stop "no sha256 tool (sha256sum, shasum or openssl) found"
+  fi
+}
+
+# version_of <binary>: the release version a binary reports, as X.Y.Z, with
+# `+` appended for a build past or changed from that tag (a source build);
+# empty when it names no release (`dev`, a bare commit).
+version_of() {
+  reported=$("$1" version 2>/dev/null | head -n 1 | awk '{print $2}')
+  case $reported in
+    3ngram-hook-v[0-9]*) rest=${reported#3ngram-hook-v} ;;
+    *) return 0 ;;
+  esac
+  base=$(printf '%s\n' "$rest" | sed -n 's/^\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\).*$/\1/p')
+  [ -n "$base" ] || return 0
+  if [ "$base" = "$rest" ]; then printf '%s\n' "$base"; else printf '%s+\n' "$base"; fi
+}
+
+# compare <installed> <pinned>: older, same, newer, source or unknown. A source
+# build (`+`) is `source` whatever tag it was built after: the nearest tag says
+# nothing about what the build holds, so it is never replaced.
+compare() {
+  case $1 in
+    '') echo unknown; return ;;
+    *+) echo source; return ;;
+  esac
+  awk -v a="$1" -v b="$2" 'BEGIN {
+    split(a, x, "."); split(b, y, ".")
+    for (i = 1; i <= 3; i++) {
+      if (x[i] + 0 < y[i] + 0) { print "older"; exit }
+      if (x[i] + 0 > y[i] + 0) { print "newer"; exit }
+    }
+    print "same"
+  }'
+}
+
+state_of() {
+  compare "$(version_of "$1")" "$(pinned_tag | sed 's/^3ngram-hook-v//')"
+}
+
+on_path() {
+  case ":$PATH:" in
+    *":$BIN_DIR:"*) echo yes ;;
+    *) echo no ;;
+  esac
+}
+
+plan() {
+  tag=$(pinned_tag)
+  target=$(platform)
+  digest=$(pinned_digest "$target")
+  echo "tag=$tag"
+  echo "platform=$target"
+  echo "url=$REPO_URL/releases/download/$tag/3ngram-hook-$target.tar.gz"
+  echo "sha256=$digest"
+  echo "install_path=$TARGET"
+  echo "bin_dir_on_path=$(on_path)"
+  found=$(command -v 3ngram-hook 2>/dev/null || true)
+  if [ -x "$TARGET" ]; then
+    echo "installed=$TARGET"
+    echo "installed_version=$(version_of "$TARGET")"
+    state=$(state_of "$TARGET")
+    echo "installed_state=$state"
+    case $state in
+      older) echo "action=replace-on-yes" ;;
+      *) echo "action=keep" ;;
+    esac
+  elif [ -n "$found" ]; then
+    echo "installed=$found"
+    echo "installed_version=$(version_of "$found")"
+    echo "installed_state=$(state_of "$found")"
+    echo "action=keep-elsewhere"
+  else
+    echo "installed=none"
+    echo "action=install"
+  fi
+  if [ -n "$found" ] && [ "$found" != "$TARGET" ]; then
+    echo "first_on_path=$found"
+  fi
+}
+
+# download <url> <file>: the one line setup prints comes from curl's exit code
+# and the final HTTP status, never from curl's own diagnostic, which is dropped.
+# The status decides "no archive": over HTTP/2 some curl builds report a 404
+# under --fail as exit 56, which reads like a network fault.
+download() {
+  set +e
+  status=$(curl -sL --proto '=https' --proto-redir '=https' --tlsv1.2 --connect-timeout 15 --max-time 120 \
+    -w '%{http_code}' -o "$2" "$1" 2>/dev/null)
+  code=$?
+  set -e
+  case $code in
+    0) ;;
+    6 | 7 | 28 | 35 | 56) stop "no network (could not download from github.com)" 4 ;;
+    127) stop "curl not found" ;;
+    *) stop "download failed (curl exit $code)" ;;
+  esac
+  case $status in
+    200) ;;
+    404) stop "no archive at $1" 3 ;;
+    *) stop "download failed (HTTP $status from $1)" ;;
+  esac
+}
+
+install_hook() {
+  replace=${1:-}
+  tag=$(pinned_tag)
+  target=$(platform)
+  digest=$(pinned_digest "$target")
+  if [ -e "$TARGET" ]; then
+    [ "$replace" = --replace ] || stop "$TARGET already exists; setup replaces it only when it is older than $tag"
+    [ "$(state_of "$TARGET")" = older ] || stop "$TARGET is not older than $tag, so it is kept"
+  else
+    found=$(command -v 3ngram-hook 2>/dev/null || true)
+    [ -z "$found" ] || stop "3ngram-hook is already installed at $found; setup changes only $TARGET, so it is kept" 6
+  fi
+  command -v curl >/dev/null 2>&1 || stop "curl not found"
+  new="$BIN_DIR/.3ngram-hook.new.$$"
+  work=$(mktemp -d "${TMPDIR:-/tmp}/3ngram-hook.XXXXXX") || stop "could not create a temporary directory"
+  trap 'rm -rf "$work"; rm -f "$new" 2>/dev/null' EXIT
+  trap 'exit 130' INT TERM
+  url="$REPO_URL/releases/download/$tag/3ngram-hook-$target.tar.gz"
+  download "$url" "$work/archive.tar.gz"
+  actual=$(sha256_of "$work/archive.tar.gz")
+  [ "$actual" = "$digest" ] || stop "the download does not match the pinned digest (expected $digest, got $actual)" 5
+  tar -xzf "$work/archive.tar.gz" -C "$work" 3ngram-hook 2>/dev/null || stop "the archive holds no 3ngram-hook"
+  [ -f "$work/3ngram-hook" ] || stop "the archive holds no 3ngram-hook"
+  { mkdir -p "$BIN_DIR" && cp "$work/3ngram-hook" "$new" && chmod 0755 "$new" && mv -f "$new" "$TARGET"; } 2>/dev/null ||
+    stop "could not write $TARGET"
+  echo "installed $TARGET ($tag), digest matches"
+}
+
+case ${1:-} in
+  plan) plan ;;
+  install) install_hook "${2:-}" ;;
+  *)
+    echo "usage: install-hook plan | install [--replace]" >&2
+    exit 64
+    ;;
+esac

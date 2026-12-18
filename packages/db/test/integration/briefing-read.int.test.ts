@@ -284,7 +284,7 @@ describe('commitment owner and filing (runtime role, issue #261)', () => {
     return { owned, unscoped, otherScope, otherUnscoped, resolved }
   }
 
-  const byMemory = (items: { memoryId: string }[], id: string) =>
+  const byMemory = <T extends { memoryId: string }>(items: T[], id: string) =>
     items.find((r) => r.memoryId === id)
 
   it('returns owner (null when unrecorded), scope and nullable project on open and overdue rows', async () => {

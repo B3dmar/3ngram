@@ -33,6 +33,7 @@ type memoryDetail struct {
 	Project          jsonNullable `json:"project"`
 	Status           string       `json:"status"`
 	CommitmentStatus string       `json:"commitmentStatus"`
+	DoneWhen         jsonNullable `json:"doneWhen"`
 	Tags             []string     `json:"tags"`
 	ValidFrom        string       `json:"validFrom"`
 	ValidTo          jsonNullable `json:"validTo"`
@@ -99,20 +100,24 @@ type historyResponse struct {
 // commitmentDetail is the commitment as the detail view shows it. It is only
 // ever built for a memory inside the selector.
 type commitmentDetail struct {
-	MemoryID         string   `json:"memoryId"`
-	MemoryType       string   `json:"memoryType"`
-	Topic            string   `json:"topic"`
-	Content          string   `json:"content"`
-	Scope            string   `json:"scope"`
-	Project          *string  `json:"project"`
-	Filing           string   `json:"filing"`
-	Status           string   `json:"status"`
-	CommitmentStatus string   `json:"commitmentStatus,omitempty"`
-	Current          bool     `json:"current"`
-	Tags             []string `json:"tags"`
-	ValidFrom        string   `json:"validFrom"`
-	ValidTo          *string  `json:"validTo"`
-	RecordedAt       string   `json:"recordedAt"`
+	MemoryID         string  `json:"memoryId"`
+	MemoryType       string  `json:"memoryType"`
+	Topic            string  `json:"topic"`
+	Content          string  `json:"content"`
+	Scope            string  `json:"scope"`
+	Project          *string `json:"project"`
+	Filing           string  `json:"filing"`
+	Status           string  `json:"status"`
+	CommitmentStatus string  `json:"commitmentStatus,omitempty"`
+	// DoneWhen is the commitment's explicit done-condition as stored, null
+	// when none was set or when the server did not say (then `missing` lists
+	// it).
+	DoneWhen   *string  `json:"doneWhen"`
+	Current    bool     `json:"current"`
+	Tags       []string `json:"tags"`
+	ValidFrom  string   `json:"validFrom"`
+	ValidTo    *string  `json:"validTo"`
+	RecordedAt string   `json:"recordedAt"`
 }
 
 // commitmentSource says what is known about where the commitment came from.
@@ -175,6 +180,11 @@ func showCommitment(ctx context.Context, cfg readConfig, env commitmentsEnvelope
 	}
 	env.Partial = append(env.Partial, env.Evidence.partial...)
 	env.Missing = []string{"owner", "sourceSession", "resolveReason"}
+	// A server older than issue #662, or a memory without a commitment row,
+	// does not say: that is unknown, not "none".
+	if !memory.DoneWhen.Present {
+		env.Missing = append(env.Missing, "doneWhen")
+	}
 	env.OK = true
 	return env
 }
@@ -259,8 +269,9 @@ func buildCommitmentDetail(memory memoryDetail, filing string) *commitmentDetail
 	return &commitmentDetail{
 		MemoryID: memory.ID, MemoryType: memory.MemoryType, Topic: memory.Topic, Content: memory.Content,
 		Scope: memory.Scope, Project: memory.Project.Value, Filing: filing, Status: memory.Status,
-		CommitmentStatus: memory.CommitmentStatus, Current: memory.ValidTo.Value == nil && memory.Status == "active",
-		Tags: memory.Tags, ValidFrom: memory.ValidFrom, ValidTo: memory.ValidTo.Value, RecordedAt: memory.RecordedAt,
+		CommitmentStatus: memory.CommitmentStatus, DoneWhen: memory.DoneWhen.Value,
+		Current: memory.ValidTo.Value == nil && memory.Status == "active",
+		Tags:    memory.Tags, ValidFrom: memory.ValidFrom, ValidTo: memory.ValidTo.Value, RecordedAt: memory.RecordedAt,
 	}
 }
 

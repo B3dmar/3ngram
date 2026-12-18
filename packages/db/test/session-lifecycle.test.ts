@@ -14,9 +14,9 @@
 import { SESSION_LEASE_MS } from '@3ngram/schema'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const lockSessionAttach = vi.fn(async () => undefined)
-const lockAccountLifecycleShared = vi.fn(async () => undefined)
-const lockAccountLifecycle = vi.fn(async () => undefined)
+const lockSessionAttach = vi.fn(async (..._a: unknown[]) => undefined)
+const lockAccountLifecycleShared = vi.fn(async (..._a: unknown[]) => undefined)
+const lockAccountLifecycle = vi.fn(async (..._a: unknown[]) => undefined)
 vi.mock('../src/client.js', () => ({
   lockSessionAttach: (...a: unknown[]) => lockSessionAttach(...a),
   lockAccountLifecycleShared: (...a: unknown[]) => lockAccountLifecycleShared(...a),
@@ -276,7 +276,12 @@ describe('openSession — idempotency by natural key', () => {
     // identity, so comparing here would 409 every resume of a live session.
     const { tx, sets } = makeTx({ reads: [row(), row()], updates: [row({ activationEpoch: 2 })] })
 
-    const result = await openSession(tx, USER, { ...KEY, source: 'resume' }, NOW)
+    const result = await openSession(
+      tx,
+      USER,
+      { ...KEY, source: 'resume', selector: { kind: 'all' } },
+      NOW,
+    )
 
     expect(result.row.activationEpoch).toBe(2)
     expect(isResurrect(sets[0] as Record<string, unknown>)).toBe(true)

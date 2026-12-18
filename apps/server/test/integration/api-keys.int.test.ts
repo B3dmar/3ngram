@@ -64,7 +64,7 @@ beforeAll(async () => {
   tokenA = grantA.token
   tokenB = grantB.token
 
-  server = buildApp().listen(0)
+  server = buildApp().listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')

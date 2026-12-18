@@ -1,0 +1,62 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Prints the account the 3ngram API key belongs to, and this repository's
+# project name, as 3ngram-hook reports them:
+#
+#   key_source=env|file|none   which key the hook uses: THREENGRAM_API_KEY wins over the files
+#   key_file=<path>            the key file the hook reads, or where to put one when there is none
+#   project=<name>             what `3ngram-hook commitments context` reports
+#   account_id=<uuid>          context.account.id from `3ngram-hook commitments list`
+#   error=<kind>               instead of account_id, when the hook could not say: its own
+#                              error kind (no_key, unauthorized, ...), or `unreadable` when the
+#                              answer named no account (no answer, or the account read failed)
+#
+# It never reads the key file or prints the key: it checks only whether the
+# variable holds more than blanks and whether a file is non-empty, and leaves
+# the key to the hook. The hook's order: THREENGRAM_API_KEY, then
+# $XDG_CONFIG_HOME/3ngram/api-key, then ~/.config/3ngram/api-key, each skipped
+# when empty. (A file holding only blanks counts here and not for the hook,
+# which then answers no_key.)
+
+set -eu
+
+hook=$(command -v 3ngram-hook 2>/dev/null) || hook="${HOME:-}/.local/bin/3ngram-hook"
+key_file=""
+for candidate in ${XDG_CONFIG_HOME:+"$XDG_CONFIG_HOME/3ngram/api-key"} "${HOME:-}/.config/3ngram/api-key"; do
+  [ -n "$key_file" ] || key_file=$candidate
+  if [ -f "$candidate" ] && [ -r "$candidate" ] && [ -s "$candidate" ]; then
+    found=$candidate
+    break
+  fi
+done
+key_file=${found:-$key_file}
+
+case "${THREENGRAM_API_KEY:-}" in
+  *[![:space:]]*) echo "key_source=env" ;;
+  *) if [ -n "${found:-}" ]; then echo "key_source=file"; else echo "key_source=none"; fi ;;
+esac
+echo "key_file=$key_file"
+
+if [ ! -x "$hook" ]; then
+  echo "error=no_hook"
+  exit 0
+fi
+
+field() {
+  # $1: the JSON envelope (one line); $2: a sed pattern capturing one value.
+  printf '%s\n' "$1" | sed -n "s/$2/\\1/p" | head -n 1
+}
+
+context=$("$hook" commitments context </dev/null 2>/dev/null || true)
+project=$(field "$context" '.*"project":{"name":"\([^"]*\)".*')
+[ -z "$project" ] || echo "project=$project"
+
+list=$("$hook" commitments list </dev/null 2>/dev/null || true)
+account=$(field "$list" '.*"account":{"id":"\([0-9a-f-]*\)".*')
+if [ -n "$account" ]; then
+  echo "account_id=$account"
+else
+  kind=$(field "$list" '.*"error":{"kind":"\([a-z_]*\)".*')
+  echo "error=${kind:-unreadable}"
+fi

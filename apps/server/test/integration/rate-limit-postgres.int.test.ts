@@ -17,7 +17,10 @@ const servers: Server[] = []
 const testPrefix = `t-${randomUUID()}`
 
 async function listen(options: AppOptions): Promise<string> {
-  const server = createApp({ gateway, rateLimitStore: { kind: 'postgres' }, ...options }).listen(0)
+  const server = createApp({ gateway, rateLimitStore: { kind: 'postgres' }, ...options }).listen(
+    0,
+    '127.0.0.1',
+  )
   servers.push(server)
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()

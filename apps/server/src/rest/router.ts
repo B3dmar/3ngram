@@ -73,6 +73,8 @@ import { apiOrSessionAuth } from '../middleware/api-or-session.js'
 import type { RateLimiterMiddleware } from '../middleware/rate-limit.js'
 import { parseOutput } from '../output-validation.js'
 import { SERVER_VERSION } from '../version.js'
+import { doneWhenRouter } from './done-when-router.js'
+import { evidenceRouter } from './evidence-router.js'
 import { defined, guard, mergeReviseTarget, tenant, toAsOf, toRange } from './route-helpers.js'
 import { searchRouter } from './search-router.js'
 import { sessionRouter } from './session-router.js'
@@ -193,6 +195,10 @@ export function restRouter(options: RestRouterOptions): Router {
   router.use(sessionRouter(options))
   // Tenant settings (the judgment opt-in, issue #225).
   router.use(settingsRouter())
+  // The evidence staging route a local doneWhen checker calls (issue #662).
+  router.use(evidenceRouter(options))
+  // The local evidence check's read (issue #662, criterion 8).
+  router.use(doneWhenRouter(options))
 
   // POST /api/v1/memories — remember (mirrors the MCP remember tool). Core
   // remember() is THE validation boundary; we re-parse here only to echo the
@@ -542,7 +548,7 @@ export function restRouter(options: RestRouterOptions): Router {
         status: memory.status,
         ...(memory.commitmentStatus === undefined || memory.commitmentStatus === null
           ? {}
-          : { commitmentStatus: memory.commitmentStatus }),
+          : { commitmentStatus: memory.commitmentStatus, doneWhen: memory.doneWhen ?? null }),
         tags: memory.tags,
         validFrom: memory.validFrom.toISOString(),
         validTo: memory.validTo?.toISOString() ?? null,
@@ -1016,6 +1022,7 @@ export function restRouter(options: RestRouterOptions): Router {
           nextSurfacingAt: commitment.nextSurfacingAt?.toISOString() ?? null,
           resolvedAt: commitment.resolvedAt?.toISOString() ?? null,
           lastResolutionReason: commitment.lastResolutionReason ?? null,
+          doneWhen: commitment.doneWhen ?? null,
           createdAt: commitment.createdAt.toISOString(),
           updatedAt: commitment.updatedAt.toISOString(),
         })),
@@ -1073,8 +1080,12 @@ export function restRouter(options: RestRouterOptions): Router {
         resolutionProposals: data.resolutionProposals.map((proposal) => ({
           id: proposal.id,
           memoryId: proposal.memoryId,
+          source: proposal.source,
           sessionRunId: proposal.sessionRunId,
           probability: proposal.probability,
+          evidenceReference: proposal.evidenceReference,
+          evidenceState: proposal.evidenceState,
+          evidenceObservedAt: proposal.evidenceObservedAt?.toISOString() ?? null,
           status: proposal.status,
           decidedAt: proposal.decidedAt?.toISOString() ?? null,
           createdAt: proposal.createdAt.toISOString(),
@@ -1166,6 +1177,9 @@ export function restRouter(options: RestRouterOptions): Router {
           accountUserId: grant.accountUserId,
           label: grant.label,
         })),
+        // Rows a deployment's ExportEnricher added, under their own key so they
+        // cannot collide with engine fields. Omitted when no hook is injected.
+        ...(data.extensions === undefined ? {} : { extensions: data.extensions }),
         counts: {
           memories: data.memories.length,
           facts: data.facts.length,

@@ -71,7 +71,7 @@ describe('dashboard memory reads', () => {
     expect(byId.get(commitmentId)?.status).toBe('active')
     expect(byId.get(commitmentId)?.commitmentStatus).toBe('resolved')
     expect(byId.get(noteId)?.commitmentStatus).toBeNull()
-    expect(byId.get(commitmentId) as Record<string, unknown>).not.toHaveProperty('content')
+    expect(byId.get(commitmentId)).not.toHaveProperty('content')
 
     const detail = await withTenant(userA, (tx) => getMemoryById(tx, userA, commitmentId))
     expect(detail?.status).toBe('active')

@@ -1,5 +1,17 @@
 # @3ngram/worker
 
+## 1.17.0
+
+### Minor Changes
+
+- cdd2643: The session closer is deprecated. Its validation bar was measured and not met (issue #166), so `SESSION_CLOSER_ENABLED` stays default-off and the closer will be removed in a later release, together with the Stop nudge (`THREENGRAM_STOP_NUDGE`) and the triage routes only they use. While the flag is on, the worker now logs a deprecation warning: the resident worker once at boot, and the one-shot mode in each `session-sweep` run. Nothing else changes: the session sweep keeps closing crashed sessions and clearing excerpts whatever the flag says. The removal plan is in `docs/concepts/session-continuity.mdx`, under Deprecation.
+- 3f794bd: The session lease-expiry sweep now runs whether or not `SESSION_CLOSER_ENABLED` is set. The Stop heartbeat stores the last assistant message on the session row either way, and before this change nothing cleared it while the closer was off (the default), so the excerpt of every session stayed stored. With the closer off the sweep closes crashed sessions, clears the excerpt of every closed session at its next run (at most 100 per tenant per run, so a backlog clears over several runs) and enqueues no closer. With the closer on nothing changes: excerpts still wait out the seven-day TTL. Operators: the resident worker now always registers the `session-sweep` scheduler, and the one-shot `node dist/once.js session-sweep` sweeps instead of exiting at once when the flag is off. `sweepSessions` in `@3ngram/core` gains an optional `closerEnabled` (default `true`), and `dbSessionSweepRepo` takes its enqueue port as optional; built without one, it refuses an enqueue.
+
+### Patch Changes
+
+- Updated dependencies [3f794bd]
+  - @3ngram/core@0.24.0
+
 ## 1.16.1
 
 ### Patch Changes
