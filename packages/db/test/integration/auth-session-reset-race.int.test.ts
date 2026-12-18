@@ -170,7 +170,7 @@ describe('a password sign-in session against a password operation (issue #575)',
       const minting = track(insertSession(user, hash, hour(), verified))
       const [mintPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: holder.pid })
       // The password operation stops on the users row the insert holds.
-      const running = track(
+      const running = track<unknown>(
         pending === undefined
           ? rotatePasswordAndRevokeOthers(user, verified.passwordHash, `new-${randomUUID()}`, kept)
           : resetPasswordAtomic(pending, `new-${randomUUID()}`),

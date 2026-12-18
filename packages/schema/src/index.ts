@@ -164,6 +164,20 @@ export {
   MAX_HANDOFF_SECTION_CEILING,
   scopeProjectSelectorSchema,
 } from './briefing-bounds.js'
+// --- pending proposals and evidence-aware aging in briefing (issue #662) ---
+export type {
+  BriefingOverdueCommitmentOutput,
+  BriefingToolOutputV6,
+  PendingProposalCounts,
+  PendingResolution,
+} from './briefing-pending.js'
+export {
+  briefingOverdueCommitmentSchema,
+  briefingToolOutputV6Schema,
+  MAX_PENDING_PROPOSAL_COUNT,
+  pendingProposalCountsSchema,
+  pendingResolutionSchema,
+} from './briefing-pending.js'
 export type { BudgetStatusResponse, PlanTier } from './budget.js'
 export { budgetStatusResponseSchema, PLAN_TIERS, planTierSchema } from './budget.js'
 export type {
@@ -215,6 +229,62 @@ export {
   environmentFacetsSchema,
   MAX_INLINE_FACET_LABELS,
 } from './describe-environment.js'
+export type {
+  DoneWhen,
+  DoneWhenReference,
+  EvidenceDoneState,
+  ResolutionProposalSource,
+} from './done-when.js'
+export {
+  DONE_STATE_BY_REFERENCE_KIND,
+  doneWhenSchema,
+  evidenceDoneStateSchema,
+  evidenceResolutionReason,
+  GITHUB_DONE_WHEN_PATTERN,
+  MAX_DONE_WHEN_LENGTH,
+  parseDoneWhen,
+  RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE,
+  resolutionProposalSourceSchema,
+} from './done-when.js'
+// --- the local evidence check's read (issue #662, criterion 8) ---
+export {
+  type DoneWhenCheckItem,
+  type DoneWhenCheckQuery,
+  type DoneWhenCheckResponse,
+  doneWhenCheckCursorSchema,
+  doneWhenCheckItemSchema,
+  doneWhenCheckQuerySchema,
+  doneWhenCheckResponseSchema,
+  MAX_DONE_WHEN_CHECK_BATCH,
+} from './done-when-check.js'
+// --- doneWhen read path (issue #662) — appended block ---
+export type {
+  BriefingCommitmentV2Output,
+  BriefingToolOutputV5,
+  GetMemoriesItemV2Output,
+  GetMemoriesOutputV2,
+  MemoryDetailV2,
+} from './done-when-read.js'
+export {
+  briefingCommitmentV2Schema,
+  briefingToolOutputV5Schema,
+  getMemoriesItemV2Schema,
+  getMemoriesOutputV2Schema,
+  memoryDetailV2Schema,
+} from './done-when-read.js'
+// --- the evidence staging route (issue #662) ---
+export type {
+  EvidenceRefusal,
+  StageEvidenceProposalBody,
+  StageEvidenceProposalResponse,
+} from './evidence-stage.js'
+export {
+  EVIDENCE_OBSERVED_AT_MAX_SKEW_MS,
+  evidenceRefusalSchema,
+  evidenceRefusalText,
+  stageEvidenceProposalBodySchema,
+  stageEvidenceProposalResponseSchema,
+} from './evidence-stage.js'
 // --- get_facts range read: time-series reads over bi-temporal facts ---
 export type { FactsQueryArgsV2, FactsQueryInputV2, FactsRangeInput } from './facts-range.js'
 export { factsQueryInputV2Schema, factsRangeSchema } from './facts-range.js'
@@ -539,6 +609,17 @@ export {
   searchToolOutputV3Schema,
   setRetrievalDefaultInputSchema,
 } from './retrieval-scope.js'
+// --- review_proposals V5: evidence resolution proposals (issue #662) — appended block ---
+export type {
+  ResolutionProposalRecordV2Output,
+  ReviewProposalsOutputV5,
+} from './review-evidence-proposals.js'
+export {
+  closerResolutionProposalRecordSchema,
+  evidenceResolutionProposalRecordSchema,
+  resolutionProposalRecordV2Schema,
+  reviewProposalsOutputV5Schema,
+} from './review-evidence-proposals.js'
 // --- review_proposals V2: extracted-fact proposals in the review flow ---
 export type {
   FactProposalRecordOutput,
@@ -653,12 +734,14 @@ export {
   nativeReviseMoveBodySchema,
   nativeReviseMoveInputSchema,
   nativeReviseRequestSchema,
+  overCapDetail,
   projectSchema,
   type ReviseMoveEventPayload,
   type ReviseMoveInput,
   type ReviseRequest,
   rememberInputSchema,
   rememberWithFactsInputSchema,
+  reviseCommitmentFieldsCheck,
   reviseEdgeIntentSchema,
   reviseInputSchema,
   reviseMoveEventPayloadSchema,

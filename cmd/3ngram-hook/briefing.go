@@ -140,6 +140,9 @@ func runBriefing(args []string) int {
 	}
 
 	fmt.Println(output)
+	// After the briefing is written: the evidence check runs on its own and
+	// never changes what the briefing printed or returns (#662).
+	startCommitmentsCheck()
 	return 0
 }
 

@@ -126,13 +126,17 @@ The hooks are a small static binary, `3ngram-hook`, that reads from the REST API
   </Step>
 </Steps>
 
-## Layer 3 — The commitment panel (optional)
+## Layer 3 — The Claude Code plugin (optional)
 
-The `3ngram` Claude Code plugin adds a read-only pane that lists the current
-project's open, waiting and overdue commitments, with where each came from and
-any related evidence that it is done. It changes no records. It reads through
-the `3ngram-hook` binary from Layer 2, so it uses the same API key and the same
-project, and needs a build that has the `commitments` subcommand.
+The `3ngram` Claude Code plugin is the one thing to install: `/3ngram:setup`
+installs the Layer 2 hooks and a project structure, `/3ngram:brief` and
+`/3ngram:debrief` read and save memory at the start and end of a session, and a
+pane lists the current project's open, waiting and overdue commitments, with
+where each came from and any related evidence that it is done. The pane is
+read-only and changes no records; setup writes files only after a typed yes, and
+debrief writes only the memories you confirm. The pane reads through the
+`3ngram-hook` binary from Layer 2, so it uses the same API key and the same
+project.
 
 The plugin also bundles the Layer 2 hooks. You can install it instead of the
 `settings.json` block, or alongside it: its copies stand down for each event the
@@ -141,18 +145,14 @@ hooks in one place is the sure way to run each once. The plugin supports macOS a
 Linux.
 
 <Steps>
-  <Step title="Load the plugin">
-    From a checkout of the repository, for one session:
-
-    ```bash
-    claude --plugin-dir plugins/3ngram
-    ```
-
-    Or install it from the repository's marketplace:
-
+  <Step title="Install the plugin and run setup">
     ```text
     /plugin install 3ngram --marketplace B3dmar/3ngram
+    /3ngram:setup
     ```
+
+    Setup shows the download, the PATH line and every file it will write, and
+    waits for your `yes`. Then quit Claude Code and start it from a new terminal.
   </Step>
   <Step title="Open the panel">
     Run `/commitments`. The header names the backend, the account, the project

@@ -32,6 +32,7 @@
     "filing": "project",
     "status": "active",
     "commitmentStatus": "open",
+    "doneWhen": "https://github.com/B3dmar/3ngram/pull/660",
     "current": true,
     "tags": [
       "panel"

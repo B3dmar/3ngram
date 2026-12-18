@@ -1,5 +1,12 @@
 # @3ngram/server
 
+## 1.17.0
+
+### Patch Changes
+
+- Updated dependencies [3f794bd]
+  - @3ngram/core@0.24.0
+
 ## 1.16.1
 
 ### Patch Changes

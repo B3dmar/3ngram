@@ -42,7 +42,7 @@ interface AppHandle {
 const gateway = createFakeGateway()
 
 async function startApp(): Promise<AppHandle> {
-  const server = createTestApp({ gateway }).listen(0)
+  const server = createTestApp({ gateway }).listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -772,6 +772,67 @@ describe('/mcp D3 admin tools end-to-end (real transport, runtime role)', () => 
     expect(facts.rows[0].valid_from).not.toBeNull()
     expect(facts.rows[0].valid_to).toBeNull()
     await client.close()
+  })
+
+  it('review_proposals lists an evidence proposal and accept records the evidence (#662)', async () => {
+    const pr = 'https://github.com/B3dmar/3ngram/pull/660'
+    const m = await ownerPool.query(
+      `INSERT INTO memories (user_id, memory_type, topic, content, content_hash)
+       VALUES ($1,'commitment','t','c',$2) RETURNING id`,
+      [userA, `e2e-evidence-${crypto.randomUUID()}`],
+    )
+    const memoryId = m.rows[0].id as string
+    await ownerPool.query(
+      `INSERT INTO commitments (user_id, memory_id, status, done_when) VALUES ($1,$2,'open',$3)`,
+      [userA, memoryId, pr],
+    )
+    const proposal = await ownerPool.query(
+      `INSERT INTO resolution_proposals
+         (user_id, memory_id, source, evidence_reference, evidence_state, evidence_observed_at)
+       VALUES ($1,$2,'evidence',$3,'merged','2026-12-16T09:30:00Z') RETURNING id`,
+      [userA, memoryId, pr],
+    )
+    const proposalId = proposal.rows[0].id as string
+
+    const client = await connect(app.baseUrl, `Bearer ${tokenA}`)
+    const listed = await client.callTool({
+      name: 'review_proposals',
+      arguments: { action: 'list' },
+    })
+    expect(listed.isError).toBeFalsy()
+    const page = listed.structuredContent as {
+      resolutionProposals: Array<Record<string, unknown>>
+      counts: { resolution: number }
+    }
+    expect(page.counts.resolution).toBe(1)
+    expect(page.resolutionProposals[0]).toMatchObject({
+      id: proposalId,
+      source: 'evidence',
+      evidenceReference: pr,
+      evidenceState: 'merged',
+      evidenceObservedAt: '2026-12-16T09:30:00.000Z',
+    })
+    expect(page.resolutionProposals[0]).not.toHaveProperty('sessionRunId')
+
+    const accepted = await client.callTool({
+      name: 'review_proposals',
+      arguments: { action: 'accept', proposalId },
+    })
+    await client.close()
+    expect(accepted.isError).toBeFalsy()
+    expect(accepted.structuredContent).toMatchObject({
+      action: 'applied_resolution',
+      proposal: { source: 'evidence', status: 'applied' },
+      commitmentStatus: 'resolved',
+    })
+    const row = await ownerPool.query(
+      'SELECT status, last_resolution_reason FROM commitments WHERE memory_id = $1',
+      [memoryId],
+    )
+    expect(row.rows[0]).toEqual({
+      status: 'resolved',
+      last_resolution_reason: 'PR B3dmar/3ngram#660 merged 2026-12-16',
+    })
   })
 
   it('review_proposals lists a seeded proposal and rejects it (proposed -> rejected, the row survives)', async () => {

@@ -19,7 +19,9 @@ const withTenant = vi.fn(
   async (_userId: string, fn: (tx: typeof fakeTxSentinel) => Promise<unknown>) =>
     fn(fakeTxSentinel),
 )
-vi.mock('../src/client.js', () => ({ withTenant: (...a: unknown[]) => withTenant(...a) }))
+vi.mock('../src/client.js', () => ({
+  withTenant: (...a: Parameters<typeof withTenant>) => withTenant(...a),
+}))
 
 // Ops are recorded through the module boundary: the fake tx cannot see the
 // advisory lock resolveSessionProvenance takes internally, so the call itself is
