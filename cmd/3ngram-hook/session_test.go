@@ -700,18 +700,26 @@ func TestRunHeartbeatSendsOnlyTheNaturalKey(t *testing.T) {
 	}
 }
 
-// TestStopMakesExactlyOneHeartbeatRequest pins the whole Stop surface: one
-// request, to the heartbeat route, and nothing on stdout. With the removed
+// TestStopMakesExactlyOneHeartbeatRequest pins the request count and stdout of
+// a healthy Stop: one request, to the heartbeat route, nothing on stdout or
+// stderr. With the removed
 // nudge flag set, the answer is the same, because the flag is ignored.
 func TestStopMakesExactlyOneHeartbeatRequest(t *testing.T) {
 	for name, flag := range map[string]string{"unset": "", "nudge flag set": "1"} {
 		t.Run(name, func(t *testing.T) {
 			ls := newLifecycleServer(t, briefingWith(nil))
 			t.Setenv("THREENGRAM_STOP_NUDGE", flag)
+			var stderr strings.Builder
+			orig := stderrWriter
+			stderrWriter = &stderr
+			t.Cleanup(func() { stderrWriter = orig })
 
 			out := captureHook(t, `{"session_id":"sess-one"}`, func() int { return runStop(nil) })
 			if out != "" {
 				t.Fatalf("Stop wrote to stdout: %q", out)
+			}
+			if stderr.Len() != 0 {
+				t.Fatalf("Stop wrote to stderr: %q", stderr.String())
 			}
 			got := ls.paths()
 			if len(got) != 1 || got[0] != "/api/v1/agent-sessions/heartbeat" {

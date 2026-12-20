@@ -103,8 +103,8 @@ Nothing here writes a memory.
   open session. The instruction never tells the agent to switch accounts to fit
   the ID. Propagation remains
   **model-mediated and best-effort**; the server still rejects foreign run IDs.
-- **Stop** (`stop`) keeps the lease live across completed turns. It is always
-  silent and never blocks a turn.
+- **Stop** (`stop`) keeps the lease live across completed turns. It never writes to
+  stdout and never blocks a turn.
 - **SessionEnd** (`close`) is best-effort by construction: a killed terminal or a
   failed POST just leaves the row for the lease-expiry sweep.
 
