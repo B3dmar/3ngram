@@ -761,16 +761,11 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     )
   }
 
-  async function seedAgentSession(
-    userId: string,
-    sessionId: string,
-    excerpt: string,
-  ): Promise<void> {
+  async function seedAgentSession(userId: string, sessionId: string): Promise<void> {
     await ownerPool.query(
-      `INSERT INTO agent_sessions
-         (user_id, agent, session_id, source, selector, last_message_excerpt)
-       VALUES ($1, 'codex', $2, 'startup', '{"kind":"all"}'::jsonb, $3)`,
-      [userId, sessionId, excerpt],
+      `INSERT INTO agent_sessions (user_id, agent, session_id, source, selector)
+       VALUES ($1, 'codex', $2, 'startup', '{"kind":"all"}'::jsonb)`,
+      [userId, sessionId],
     )
   }
 
@@ -830,8 +825,7 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     const proposedValue = `fp-val-${crypto.randomUUID()}`
     const proposedRationale = `fp-rat-${crypto.randomUUID()}`
     await seedFactProposal(await userIdFor(emailA), memoryId, proposedValue, proposedRationale)
-    const sessionExcerpt = `sess-${crypto.randomUUID()}`
-    await seedAgentSession(await userIdFor(emailA), 'sess-export-a', sessionExcerpt)
+    await seedAgentSession(await userIdFor(emailA), 'sess-export-a')
 
     const res = await api('/api/v1/export', { key: keyA })
     expect(res.status).toBe(200)
@@ -882,7 +876,7 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     expect(body.counts.factProposals).toBe(body.factProposals.length)
     expect(
       body.agentSessions.some(
-        (s) => s.sessionId === 'sess-export-a' && s.lastMessageExcerpt === sessionExcerpt,
+        (s) => s.sessionId === 'sess-export-a' && s.lastMessageExcerpt === null,
       ),
     ).toBe(true)
     expect(body.counts.agentSessions).toBe(body.agentSessions.length)
@@ -909,8 +903,7 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     const bProposedValue = `b-fp-val-${crypto.randomUUID()}`
     const bProposedRationale = `b-fp-rat-${crypto.randomUUID()}`
     await seedFactProposal(await userIdFor(emailB), bMemoryId, bProposedValue, bProposedRationale)
-    const bExcerpt = `b-sess-${crypto.randomUUID()}`
-    await seedAgentSession(await userIdFor(emailB), 'sess-export-b', bExcerpt)
+    await seedAgentSession(await userIdFor(emailB), 'sess-export-b')
 
     const res = await api('/api/v1/export', { key: keyA })
     expect(res.status).toBe(200)
@@ -937,7 +930,6 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     expect(body.factProposals.some((p) => p.value === bProposedValue)).toBe(false)
     expect(body.factProposals.some((p) => p.rationale === bProposedRationale)).toBe(false)
     expect(body.agentSessions.some((s) => s.sessionId === 'sess-export-b')).toBe(false)
-    expect(body.agentSessions.some((s) => s.lastMessageExcerpt === bExcerpt)).toBe(false)
   })
 
   it('works under a session Bearer (same identity as the key)', async () => {

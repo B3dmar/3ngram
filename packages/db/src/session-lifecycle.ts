@@ -142,9 +142,8 @@ export async function readAgentSession(
 /**
  * The record plus the triage state and the bounded nudge history — what the
  * issue #203 read endpoints project. Deliberately NOT the whole row:
- * `last_message_excerpt` (user/assistant content with exactly one consumer, the
- * closer) and the watermark ids (readable as the run's events through the
- * events endpoint) stay off the wire.
+ * the watermark ids (readable as the run's events through the events endpoint)
+ * stay off the wire.
  */
 export interface AgentSessionRunRead extends AgentSessionRecord {
   triageStatus: AgentSessionTriageStatus
@@ -342,11 +341,6 @@ export async function openSession(
       // truncated a fresh briefing, so it restamps what survived. A startup onto
       // a still-live row is a duplicate delivery and restamps nothing.
       ...(reopened && input.source === 'startup' ? briefingStamp(input, now) : {}),
-      // GENUINELY RE-ARMED BY NEW WORK (issue #184): the primary SessionStart
-      // resume path. A stale backoff from the PREVIOUS activation must not gate
-      // the row this activation eventually closes — see the same reset in
-      // session-provenance.ts `resurrect` for the full argument.
-      ...(reopened ? { closerFailureCount: 0, closerNextAttemptAt: null } : {}),
     })
     .where(naturalKeyPredicate(userId, input))
     .returning(RECORD_COLUMNS)
@@ -373,9 +367,7 @@ export interface CloseSessionResult {
  *
  * Deliberately does NOT touch `last_seen_at`: an explicit close freezes it, so
  * `closed_at <= last_seen_at + lease` keeps identifying this as a SessionEnd
- * rather than a sweeper's implicit close, forever. It also does not clear
- * `last_message_excerpt` — only the closer, once it has durably consumed it, or
- * the session sweep does (heartbeats no longer write it).
+ * rather than a sweeper's implicit close, forever.
  *
  * READ THE ROW UNDER A LOCK, then write. An earlier shape ran a guarded
  * `WHERE closed_at IS NULL` UPDATE and, on zero rows, re-read to decide between
@@ -440,9 +432,6 @@ async function refreshLease(
         ? {
             closedAt: null,
             activationEpoch: sql`${agentSessions.activationEpoch} + 1`,
-            // Same reset, same reason (issue #184): Stop's own resurrect branch.
-            closerFailureCount: 0,
-            closerNextAttemptAt: null,
           }
         : {}),
     })
@@ -463,7 +452,7 @@ async function refreshLease(
  * Stop. Refreshes the lease monotonically. It writes no content: since closer
  * deprecation step 2 (docs/concepts/session-continuity.mdx, Deprecation) the
  * deprecated `lastMessageExcerpt` field is accepted from hooks that still send it
- * and ignored, so `last_message_excerpt` is never written here.
+ * and ignored, and no excerpt column is written (it is gone from the schema; issue #673).
  *
  * RESURRECTS a closed or lease-expired row, per the page: implicit close is not
  * SessionEnd, and "a delayed stale close is transient — the next heartbeat or

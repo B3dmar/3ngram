@@ -377,9 +377,8 @@ export function restRouter(options: RestRouterOptions): Router {
   // events route — an unknown/foreign id raises UnknownSessionRunError -> 400
   // invalid_input, and the path id parses through sessionRunIdSchema so an
   // uppercase spelling is canonicalized rather than matching nothing.
-  // `last_message_excerpt` and the watermark ids are deliberately not
-  // projected (the excerpt is content with exactly one consumer, the closer;
-  // the run's events are the events endpoint's job). `briefedMemories` is the
+  // the watermark ids are deliberately not
+  // projected (the run's events are the events endpoint's job). `briefedMemories` is the
   // CURRENT activation's snapshot — a reopening startup restamps it — so a
   // recall reader over a reopened run scopes events by `briefingDeliveredAt`
   // (agentSessionRunResponseSchema documents the contract).
@@ -1098,7 +1097,10 @@ export function restRouter(options: RestRouterOptions): Router {
           lastTriagedEventIds: session.lastTriagedEventIds,
           briefingDeliveredAt: session.briefingDeliveredAt?.toISOString() ?? null,
           briefedMemories: session.briefedMemories,
-          lastMessageExcerpt: session.lastMessageExcerpt ?? null,
+          // DEPRECATED, always null (issue #673): the excerpt column is no longer read
+          // and migration 0060 cleared it. The key stays so an export consumer that
+          // reads it keeps a stable shape; it goes away with a later API release.
+          lastMessageExcerpt: null,
           needsLook: session.needsLook,
           closerFailureCount: session.closerFailureCount,
           closerNextAttemptAt: session.closerNextAttemptAt?.toISOString() ?? null,

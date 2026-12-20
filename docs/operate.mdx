@@ -54,9 +54,8 @@ Set the scheduler's retry limit to 3 (it replaces BullMQ's attempts) and each
 execution timeout below the job's cadence as the overlap guard: advisory locks
 are not safe on a transaction-mode pooler such as Neon's. Passes are idempotent.
 
-`session-sweep` closes crashed sessions and clears the stored excerpt of every
-closed session (at most 100 per tenant per run, so a backlog clears over several
-runs), then exits `0`. It has no closer to drain: `SESSION_CLOSER_ENABLED` only
+`session-sweep` closes crashed sessions (at most 100 per tenant per run, so a
+backlog clears over several runs), then exits `0`. It has no closer to drain: `SESSION_CLOSER_ENABLED` only
 makes it log a warning.
 
 `forgetting-pass` walks every tenant once a day. A tenant that has not opted in to judgment is skipped after one read of its opt-in. For the others it stages archive, supersede and conflict proposals for review ([Forgetting pass](/concepts/forgetting-pass)). It never changes a memory itself. One tenant's failure does not stop the others, but the execution exits `1`. Without a judgment gateway (`JEV_API_KEY` and `JEV_MODEL` beside the LLM gateway pair) it is a no-op. With `FORGETTING_PASS_ENABLED=false` it exits `0` without running. On the resident worker it shares the queue, which runs one job at a time, so a long pass delays the next consolidation or sweep job until it finishes.

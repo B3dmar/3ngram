@@ -20,8 +20,8 @@ Every step of the plan below was implemented, step 7b included. Step 3 of the
 deprecation removed the closer from the worker, so `SESSION_CLOSER_ENABLED` has
 no effect, and the Stop nudge from the hook, so `THREENGRAM_STOP_NUDGE` is
 ignored. The rest needs no opt-in: session rows and the Stop heartbeat run wherever the hook is
-installed, and the worker's lease-expiry sweep closes crashed sessions and
-clears stored excerpts whatever the closer flag says. Read the mechanism as
+installed, and the worker's lease-expiry sweep closes crashed sessions whatever
+the closer flag says. Read the mechanism as
 shipped contract, except its closer and nudge parts, which describe what step 3
 removed.
 
@@ -279,7 +279,7 @@ agent_sessions (
   last_triaged_event_ids jsonb not null default '[]', -- event ids ACCOUNTED FOR by triage: all ids visible at the last complete/expire, and the ids visible when the current attempt began — never a since-attempt-begin slice
   briefing_delivered_at timestamptz null,    -- when a briefing was shown; NOT a change-feed cursor
   briefed_memories     jsonb not null default '[]', -- [{id, topic, status}] bounded, not bare UUIDs
-  last_message_excerpt text null,            -- DEPRECATED, no user text written since step 2; bounded; closer input; cleared only after closer consumes; sweep leftovers
+  -- last_message_excerpt text null           -- no longer in the Drizzle schema (step 3, db layer): migration 0060 NULLed every value, nothing reads or writes it, and the column drops one release later
   needs_look           boolean not null default false, -- closer scan discriminator: this run may hold an event outside the watermark; set by an attach onto a completed run, recomputed by every watermark stamp
   unique (user_id, agent, session_id)
 )
@@ -394,7 +394,7 @@ commits: it **refuses** (`410 account_deleted`), because its insert carries the
 selector and `briefed_memories` and a reopening `startup` restamps them, leaving
 nothing worth writing once the content is dropped. Shared mode is deliberate: this
 path must not interleave with an erasure, but must not serialize against other
-opens. The heartbeat used to be a second writer (it stored `last_message_excerpt`
+opens. The heartbeat used to be a second writer (it stored the excerpt
 and dropped it on an erased account); since deprecation step 2 it ignores the
 field, writes no content and takes no account-lifecycle lock.
 
@@ -441,19 +441,18 @@ at SessionEnd. That lesson stays. The feed itself is not this epic.
 
 ### PreCompact and Stop excerpt
 
-**Deprecated, and no longer written (step 2).** The Stop hook does not send
+**Removed (step 3, db layer).** The Stop hook does not send
 `last_assistant_message`, and the heartbeat route accepts and ignores a
-`lastMessageExcerpt` from a hook installed before step 2, so nothing writes
-user text to `last_message_excerpt` any more (erasure still redacts it, the closer
-and the sweep still null it). Before step 2, every **main-agent Stop**
-persisted a bounded `last_assistant_message` onto it, whether or not the nudge
-was enabled. SessionEnd has no final-message field, so the closer now sees a null
-excerpt for every session opened after step 2. That is why step 2 ships only
-once `SESSION_CLOSER_ENABLED` is off in production. Rows written before step 2
-still hold an excerpt until the retention below clears it. Retention: clear only after the closer durably consumes the
-excerpt, or in the sweep's TTL leg (after the TTL with the closer on; at the
-first sweep after close with it off, at most 100 rows per tenant per sweep).
-Explicit close must not clear it first.
+`lastMessageExcerpt` from a hook installed before step 2. Before step 2, every
+**main-agent Stop** persisted a bounded `last_assistant_message` onto
+`agent_sessions.last_message_excerpt`. Step 3's db layer (release v1.19.0) takes
+the column out of the Drizzle schema and out of every read and write, and
+migration `0060` sets every stored value to `NULL`, so no user text is left in
+it. Account erasure no longer redacts it for the same reason, and the sweep no
+longer clears it. The column itself is dropped one release later (v1.20.0), not
+in this one: the migration runs before the server and workers deploy, so the
+previous release's code, which still names the column, runs against the new
+schema for a while, and Drizzle inserts name every column in the table.
 
 PreCompact must not open a session and must not restamp briefing fields.
 
@@ -926,12 +925,9 @@ repeatable job and the `session-closer` on-demand job on the existing
 turning the flag off makes the closer processor no-op, including closer jobs
 already in the queue, and the sweep then enqueues nothing, so a deployment that
 once ran with it on stops billing generation. The sweep itself runs whatever
-the flag says: it
-closes crashed sessions and clears excerpts, and with the flag off it clears
-every closed row's excerpt without waiting out the TTL, since no closer will
-read it. Like the sweep's other legs this is bounded at 100 rows per tenant per
-pass (`MAX_SESSION_SWEEP_BATCH`), so a backlog clears over several passes. (Until step 2 the Stop heartbeat stored an
-excerpt either way; since then only rows written earlier hold one.)
+the flag says: it closes crashed sessions, at most 100 rows per tenant per pass
+(`MAX_SESSION_SWEEP_BATCH`), so a backlog clears over several passes. (It once
+also cleared stored excerpts; migration `0060` cleared them all.)
 The validation bar below was measured and not met, so the closer does not go
 default-on and is deprecated. `apps/worker/Dockerfile` plus the `worker` service in BOTH
 `docker-compose.yml` and `compose.selfhost.yml` ship with it.
@@ -1108,11 +1104,11 @@ lock-wait-then-write attempt for every remaining one.
 Resolve is reversible, so a torn write is not a 28th-table problem. Actor is
 `worker` (settled above) — never `capture_hook`.
 
-Clear `last_message_excerpt` only after the attempt has durably finished.
+(The design cleared the excerpt only after the attempt had durably finished; the excerpt is gone, see layer 1.)
 
 Input, all bounded, none of it a transcript:
 
-- the session row (selector, `briefed_memories`, bounded `last_message_excerpt`)
+- the session row (selector, `briefed_memories`, a bounded last-message excerpt)
 - `listSessionEvents(sessionRunId)` (paginated; honor `truncated`)
 - a live read of each resolve target
 - the same `debrief` registrar for *what to look for*, not as a remember script
@@ -1349,10 +1345,10 @@ Removal, one step per release, tracked in
 |---|---|
 | 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). While `SESSION_CLOSER_ENABLED` is on, the resident worker warns at boot and each one-shot `session-sweep` run warns ([#661](https://github.com/B3dmar/3ngram/pull/661)). |
 | 2 | The Stop hook stops sending `last_assistant_message` ([#679](https://github.com/B3dmar/3ngram/pull/679)), and the heartbeat route ignores the field ([#678](https://github.com/B3dmar/3ngram/pull/678)). Shipped one release after step 1, and only once `SESSION_CLOSER_ENABLED` is off in production: with the closer on, new sessions reach it with no excerpt. The route still accepts the key, since a hook installed before step 2 keeps sending it. |
-| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. Done so far: the hook's nudge ([#721](https://github.com/B3dmar/3ngram/pull/721)), the triage routes ([#722](https://github.com/B3dmar/3ngram/pull/722)) and the worker's closer job ([#723](https://github.com/B3dmar/3ngram/pull/723)). |
+| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. Done so far: the hook's nudge ([#721](https://github.com/B3dmar/3ngram/pull/721)), the triage routes ([#722](https://github.com/B3dmar/3ngram/pull/722)) and the worker's closer job ([#723](https://github.com/B3dmar/3ngram/pull/723)), then the db layer (this change: the excerpt leaves the Drizzle schema and every read and write, migration `0060` NULLs every stored value, and the sweep stops clearing excerpts). The excerpt column itself drops one release later (v1.20.0), because the migration runs before the deploy and the previous release's code still names it. |
 
 From step 1 a deployment can turn `SESSION_CLOSER_ENABLED` off at any time:
-crashed sessions still close and excerpts still clear.
+crashed sessions still close.
 
 ## Open questions
 

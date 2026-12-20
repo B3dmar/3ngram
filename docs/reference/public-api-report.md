@@ -253,7 +253,7 @@ its row here even when its name and kind are unchanged.
 | `EpisodicSupersessionError` | class | `e7ffa0327350` |
 | `EvidenceStageRefusedError` | class | `875b7ef333d1` |
 | `ExportAccountRow` | interface | `371759da5226` |
-| `ExportAgentSessionRow` | interface | `e6f3dea31e77` |
+| `ExportAgentSessionRow` | interface | `b4ba6444acc9` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
 | `ExportCommitmentRow` | interface | `90ccc8adda81` |
 | `ExportEdgeRow` | interface | `52c103710277` |
@@ -365,9 +365,9 @@ its row here even when its name and kind are unchanged.
 | `SessionClockOptions` | interface | `93ae54bf425c` |
 | `SessionEventRow` | interface | `9f8644041030` |
 | `SessionEventsPage` | interface | `c712271609d4` |
-| `SessionSweepOptions` | interface | `0b972f727221` |
-| `SessionSweepRepo` | interface | `70839764bb18` |
-| `SessionSweepResult` | interface | `4f79cfa0d71e` |
+| `SessionSweepOptions` | interface | `1d441ca23830` |
+| `SessionSweepRepo` | interface | `d8d0ffa32cdc` |
+| `SessionSweepResult` | interface | `a097276ed5e0` |
 | `StageEvidenceOutcome` | type | `44264daa936e` |
 | `SuccessorNotLiveError` | class | `d9204867ae93` |
 | `SurfacingPolicy` | interface | `c9069f15c342` |
@@ -616,7 +616,6 @@ its row here even when its name and kind are unchanged.
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
 | `AgentSessionRecord` | interface | `1994b0eb0a13` |
 | `AgentSessionRunRead` | interface | `6cffde6868b1` |
-| `AgentSessionTriageConflictError` | class | `f1a638972944` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AppliedFactProposal` | interface | `9ad3015726f8` |
 | `AppliedProposalRow` | interface | `44b800b7fd08` |
@@ -626,8 +625,6 @@ its row here even when its name and kind are unchanged.
 | `AsOf` | interface | `7ff84f49ed40` |
 | `AuditLogEntry` | interface | `7be038eca9e3` |
 | `AuthorizedClient` | interface | `e6f0f903751d` |
-| `BeginTriageOptions` | interface | `f4eb50fd0af3` |
-| `BeginTriageResult` | interface | `27b7ce303f4d` |
 | `BlockerNotFoundError` | class | `c9e230dee923` |
 | `BriefingCommitmentRow` | interface | `33bd0fd2bf4c` |
 | `BriefingMemoryRow` | interface | `92d310713e1a` |
@@ -636,13 +633,9 @@ its row here even when its name and kind are unchanged.
 | `BudgetAccounting` | interface | `9ff44bf115cd` |
 | `BudgetReservation` | interface | `800959a752f8` |
 | `CANDIDATE_POOL_FLOOR` | const | `3b7d2bf7b2b3` |
-| `CLOSER_ELIGIBLE_STATUSES` | const | `16c72fce11b3` |
 | `ChronologicalCursor` | interface | `4dfd48aba7e8` |
 | `ChronologicalPage` | interface | `3a81f7904b73` |
 | `CloseSessionResult` | interface | `9ce31e28018e` |
-| `CloserCandidate` | interface | `95aa130ca604` |
-| `CloserFailure` | interface | `27bdda58d14e` |
-| `CloserSessionRow` | interface | `cc8f36f2ea4e` |
 | `CommitmentCreate` | interface | `b29fe27da0fc` |
 | `CommitmentExistsError` | class | `9d60b8790921` |
 | `CommitmentNotFoundError` | class | `0e771a4cd8c8` |
@@ -651,8 +644,6 @@ its row here even when its name and kind are unchanged.
 | `CommitmentStateChangedError` | class | `c3012a9a11d0` |
 | `CommitmentTransition` | interface | `421a40afab9e` |
 | `CommitmentWrite` | interface | `18e052248e13` |
-| `CompleteTriageOptions` | interface | `a5df78d6aa9b` |
-| `CompleteTriageResult` | interface | `12387e091beb` |
 | `ConflictPair` | interface | `4738af51ed62` |
 | `ConflictPairsOptions` | interface | `5732feddd5bd` |
 | `ConsumedOauthCode` | interface | `0a34533f0664` |
@@ -678,7 +669,7 @@ its row here even when its name and kind are unchanged.
 | `EvidenceProposalKey` | interface | `29da1496407e` |
 | `ExportAccountGrantRow` | interface | `855289337f09` |
 | `ExportAccountRow` | interface | `371759da5226` |
-| `ExportAgentSessionRow` | interface | `e6f3dea31e77` |
+| `ExportAgentSessionRow` | interface | `b4ba6444acc9` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
 | `ExportCommitmentRow` | interface | `90ccc8adda81` |
 | `ExportEdgeRow` | interface | `52c103710277` |
@@ -801,9 +792,8 @@ its row here even when its name and kind are unchanged.
 | `StaleSinglesOptions` | interface | `b091c1c4bd89` |
 | `SuccessorNotLiveError` | class | `d9204867ae93` |
 | `SurfacingSweepResult` | interface | `7be2206cfb1b` |
+| `SweptSession` | interface | `c8119649a7b4` |
 | `TenantTx` | type | `62a38afad7f6` |
-| `TriageDebounceThresholds` | interface | `45febbf2d7f0` |
-| `TriageEntryDecision` | type | `509faa78cac5` |
 | `UnknownSessionRunError` | class | `23f6755540c4` |
 | `UserBudgetRow` | interface | `e0ce6cfee36e` |
 | `UserBudgetWrite` | interface | `8e6b2933fc5b` |
@@ -818,7 +808,7 @@ its row here even when its name and kind are unchanged.
 | `accountGrants` | const | `1b481f5eec4e` |
 | `activeBlockers` | function | `ff4df9d1adf9` |
 | `activePreferences` | function | `5ac7c5d85202` |
-| `agentSessions` | const | `a8e7698df3bc` |
+| `agentSessions` | const | `ed90c5f2b367` |
 | `apiKeys` | const | `c5d36321993d` |
 | `appendImportedEvent` | function | `4654962471fe` |
 | `applyFactProposal` | function | `bb1b15f61cc0` |
@@ -832,15 +822,11 @@ its row here even when its name and kind are unchanged.
 | `assertSessionRunOwned` | function | `49433fabc3b3` |
 | `auditLog` | const | `16136a25b871` |
 | `auditLogEntryExists` | function | `bab2ee9b3919` |
-| `beginSessionTriage` | function | `ee075eda225c` |
 | `budgetReservations` | const | `2323c0409991` |
-| `claimSessionTriage` | function | `749516ec8997` |
 | `closeDb` | function | `07b382de379c` |
 | `closeSession` | function | `0f12d1991868` |
-| `closerBackoffDelayMs` | function | `a90ec2357606` |
 | `commitments` | const | `e1f53c9e5f26` |
 | `commitmentsToCheck` | function | `8fd8c5939f97` |
-| `completeSessionTriage` | function | `3a3467b20029` |
 | `conflictPairs` | function | `4b3462ffbe92` |
 | `consolidationProposals` | const | `c87ade1c93dc` |
 | `consumeOauthCode` | function | `60c538284d80` |
@@ -869,15 +855,12 @@ its row here even when its name and kind are unchanged.
 | `enableLogin` | function | `0eadc71b100a` |
 | `eraseAccountData` | function | `f7260a1bd429` |
 | `evalRuns` | const | `1f1bdc3ebc7f` |
-| `evaluateTriageEntry` | function | `9820c9193c90` |
-| `expireStaleExcerpts` | function | `2e164396d2b9` |
 | `factProposals` | const | `5984725be2b2` |
 | `facts` | const | `31ef661a29f7` |
 | `fetchHitsByIds` | function | `567078eac51f` |
 | `findEvidenceProposal` | function | `3c64be24a2cd` |
 | `findPendingResolutionProposal` | function | `a8cb9a31d60c` |
 | `findSimilarPairs` | function | `1cce9d83df14` |
-| `finishSessionTriage` | function | `59f7c08fbb7f` |
 | `getBudgetAccounting` | function | `0ce3fa0f054e` |
 | `getClientByClientId` | function | `3524668c41e2` |
 | `getCommitment` | function | `f7ab2b64fa8e` |
@@ -926,7 +909,6 @@ its row here even when its name and kind are unchanged.
 | `listAccountGrants` | function | `03e458c002e9` |
 | `listApiKeys` | function | `32a72d78eb47` |
 | `listClientsAuthorizedByUser` | function | `3b6f157f2e8b` |
-| `listCloserCandidates` | function | `d25099863aa7` |
 | `listEmbedFailedMemories` | function | `c298e6ec9e3a` |
 | `listFactProposals` | function | `31620c7eb568` |
 | `listFactProposalsAfter` | function | `6927630372e8` |
@@ -963,7 +945,6 @@ its row here even when its name and kind are unchanged.
 | `rateLimits` | const | `62564cfadee3` |
 | `readAgentSession` | function | `6cbc302058a4` |
 | `readAgentSessionRun` | function | `be8d5c8a688e` |
-| `readCloserSession` | function | `1a19fa49b914` |
 | `readCommitmentForEvidence` | function | `0eae06e07ff1` |
 | `readForcedTenantTables` | function | `a78ad1adcdb7` |
 | `readMemoryReference` | function | `b613c6209329` |
@@ -972,7 +953,6 @@ its row here even when its name and kind are unchanged.
 | `reaffirmMemoryDisposition` | function | `04c47c7c6ccd` |
 | `reaffirmMemoryIn` | function | `7ec25d6fbf66` |
 | `recentDecisions` | function | `386c29c370a3` |
-| `recordCloserFailure` | function | `2ec57e2f8795` |
 | `recordEmbedFailure` | function | `cf6208524a42` |
 | `registerClient` | function | `5c675b95f6b1` |
 | `rejectFactProposal` | function | `61e4ee4e59dd` |
@@ -1010,7 +990,7 @@ its row here even when its name and kind are unchanged.
 | `staleCandidates` | function | `3199c50b0ece` |
 | `staleSingles` | function | `02e02e501537` |
 | `sweepCommitments` | function | `61fdca16f338` |
-| `sweepExpiredLeases` | function | `9814898ac80b` |
+| `sweepExpiredLeases` | function | `1afc93d16b1c` |
 | `sweepFloor` | function | `2212e4e03aa8` |
 | `touchApiKeyLastUsed` | function | `0f9df1ba3d81` |
 | `transactionTimePredicate` | function | `be7571bf6c1a` |
@@ -1131,10 +1111,6 @@ its row here even when its name and kind are unchanged.
 | `AgentSessionRow` | type | `d4d5b03da60f` |
 | `AgentSessionRunResponse` | type | `5e50c31645b1` |
 | `AgentSessionSource` | type | `8c3ffb08f101` |
-| `AgentSessionTriageBeginInput` | type | `58a04841f549` |
-| `AgentSessionTriageBeginResponse` | type | `a06f29175631` |
-| `AgentSessionTriageCompleteInput` | type | `d90ea0e9f94d` |
-| `AgentSessionTriageCompleteResponse` | type | `f65d521a2c8f` |
 | `AgentSessionTriageStatus` | type | `c575ca6b65f7` |
 | `ApiKeyId` | type | `7c3726c9d129` |
 | `ArchiveEventPayload` | type | `5e06607b321d` |
@@ -1163,8 +1139,6 @@ its row here even when its name and kind are unchanged.
 | `BriefingToolOutputV5` | type | `a147f049a4ed` |
 | `BriefingToolOutputV6` | type | `39b404211af5` |
 | `BudgetStatusResponse` | type | `5b053b218552` |
-| `CLOSER_BACKOFF_BASE_MS` | const | `b4a789a552bc` |
-| `CLOSER_BACKOFF_MAX_MS` | const | `33bfc84631be` |
 | `COMMITMENT_TRANSITIONS` | const | `d253844e795e` |
 | `CONSOLIDATION_POLICIES` | const | `e13a8e9ec814` |
 | `CapabilityDescriptor` | type | `22f3971a9bcb` |
@@ -1174,7 +1148,6 @@ its row here even when its name and kind are unchanged.
 | `ClientIdMetadataDocument` | type | `8bb293cc77d3` |
 | `ClientIdMetadataUrl` | type | `58be5194f976` |
 | `ClientRegistrationInput` | type | `5d738895cb7c` |
-| `CloserVerdict` | type | `7572bbd53759` |
 | `CommitmentStatus` | type | `cc42e86e202c` |
 | `ConfigureScopeInput` | type | `0cf71920e99d` |
 | `ConfigureScopeInputV2` | type | `2297f89d5948` |
@@ -1313,7 +1286,6 @@ its row here even when its name and kind are unchanged.
 | `MAX_TAG_LENGTH` | const | `27eb8fddc2d5` |
 | `MAX_TOPIC_LENGTH` | const | `6e710757d412` |
 | `MAX_TRIAGE_ATTEMPT_LOG` | const | `95eef31fb97a` |
-| `MAX_TRIAGE_TURN_COUNT` | const | `0b1a75701cc2` |
 | `MEMORY_TYPES` | const | `c45bf5870a7d` |
 | `MIN_GET_CONTENT_CHARS` | const | `3ca90d47ce79` |
 | `MeResponse` | type | `d4fef7d38e10` |
@@ -1410,7 +1382,6 @@ its row here even when its name and kind are unchanged.
 | `ReviseToolOutputV2` | type | `a84aa9f77762` |
 | `ReviseToolRequest` | type | `25cabf691597` |
 | `ReviseToolRequestArgs` | type | `ff67cc775b88` |
-| `SESSION_EXCERPT_TTL_MS` | const | `e2a87bfdd69f` |
 | `SESSION_LEASE_MS` | const | `7b16006cd0d7` |
 | `SESSION_SWEEP_GRACE_MS` | const | `022b4e97f394` |
 | `Scope` | type | `97f97074b2b5` |
@@ -1437,13 +1408,11 @@ its row here even when its name and kind are unchanged.
 | `SearchToolOutput` | type | `404e58875256` |
 | `SearchToolOutputV2` | type | `633a17f87ee4` |
 | `SearchToolOutputV3` | type | `3da64c60f572` |
-| `SessionCloserJobData` | type | `4fe334cbd5d6` |
 | `SessionEvent` | type | `a3653cf7de46` |
 | `SessionEventsQueryInput` | type | `74701d783e24` |
 | `SessionEventsResponse` | type | `34a69709f5fc` |
 | `SessionProvenancePayload` | type | `9c58c89b1038` |
 | `SessionRunId` | type | `617e063c9e39` |
-| `SessionTriageAttemptsResponse` | type | `3b613fe3b7d7` |
 | `SetRetrievalDefaultInput` | type | `7bdf14e37d90` |
 | `SetWriteDefaultInput` | type | `bea6a3e4d01f` |
 | `SignupInput` | type | `27484a57f0f4` |
@@ -1455,7 +1424,6 @@ its row here even when its name and kind are unchanged.
 | `TokenEndpointAuthMethod` | type | `47fdb0fd634d` |
 | `TokenRequest` | type | `afa63ef00ea6` |
 | `TriageAttemptLogEntry` | type | `2d17ec67231c` |
-| `TriageDeclineReason` | type | `ec9756c575a4` |
 | `TriageOutcomeStatus` | type | `b7d493053d2b` |
 | `UserCredentials` | type | `9ff234f3bb88` |
 | `UserProfileAttributes` | type | `0150fe15fb79` |
@@ -1476,13 +1444,9 @@ its row here even when its name and kind are unchanged.
 | `agentSessionNaturalKeySchema` | const | `efdc49fde04d` |
 | `agentSessionOpenBodySchema` | const | `aa40eb93736b` |
 | `agentSessionOpenResponseSchema` | const | `84ea2b031ba9` |
-| `agentSessionRowSchema` | const | `d57cf995ad37` |
+| `agentSessionRowSchema` | const | `bad6a6559542` |
 | `agentSessionRunResponseSchema` | const | `5b2331234fb9` |
 | `agentSessionSourceSchema` | const | `aae3e1f2b354` |
-| `agentSessionTriageBeginBodySchema` | const | `7747702f51cb` |
-| `agentSessionTriageBeginResponseSchema` | const | `e5a536318a92` |
-| `agentSessionTriageCompleteBodySchema` | const | `37bd94cfb2df` |
-| `agentSessionTriageCompleteResponseSchema` | const | `e96dbd4dfea6` |
 | `agentSessionTriageStatusSchema` | const | `ed356cad44b6` |
 | `apiKeyIdSchema` | const | `a0a5b51f478d` |
 | `archiveEventPayloadSchema` | const | `8fa73202ffed` |
@@ -1517,7 +1481,6 @@ its row here even when its name and kind are unchanged.
 | `clientIdMetadataUrlSchema` | const | `79e646e23b7f` |
 | `clientRegistrationInputSchema` | const | `ad6b01b9e266` |
 | `closerResolutionProposalRecordSchema` | const | `2a8d1d7e2ba0` |
-| `closerVerdictSchema` | const | `8bbdc50e3a74` |
 | `commitmentOwnerSchema` | const | `a9060fce415f` |
 | `commitmentStatusSchema` | const | `da1d2abddb4a` |
 | `configureScopeInputSchema` | const | `87a3e18e4268` |
@@ -1725,14 +1688,11 @@ its row here even when its name and kind are unchanged.
 | `searchToolOutputSchema` | const | `4df1b86b85cf` |
 | `searchToolOutputV2Schema` | const | `26363788d4b2` |
 | `searchToolOutputV3Schema` | const | `0795aa80c8d5` |
-| `sessionCloserJobDataSchema` | const | `d8b375861c64` |
-| `sessionCloserJobId` | function | `d84e5b9d3442` |
 | `sessionEventSchema` | const | `5c14b7a74e4f` |
 | `sessionEventsQuerySchema` | const | `064d55e63511` |
 | `sessionEventsResponseSchema` | const | `9b9a95ca9f1a` |
 | `sessionProvenancePayloadSchema` | const | `1f6f03db6b5d` |
 | `sessionRunIdSchema` | const | `f3fe775e7cde` |
-| `sessionTriageAttemptsResponseSchema` | const | `2f55a3f1d093` |
 | `setRetrievalDefaultInputSchema` | const | `ce278290c79f` |
 | `setWriteDefaultInputSchema` | const | `f3947532ae3a` |
 | `signupInputSchema` | const | `214207f9fd97` |
@@ -1744,7 +1704,6 @@ its row here even when its name and kind are unchanged.
 | `tokenEndpointAuthMethodSchema` | const | `fd29b1714dd3` |
 | `tokenRequestSchema` | const | `dfd9931ba029` |
 | `triageAttemptLogEntrySchema` | const | `6b2f1c1f81f2` |
-| `triageDeclineReasonSchema` | const | `ab6babc87696` |
 | `triageOutcomeStatusSchema` | const | `7044bf7dd8b4` |
 | `userCredentialsSchema` | const | `39a616eb6d60` |
 | `userProfileAttributesSchema` | const | `6d3b282d63ce` |

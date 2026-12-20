@@ -421,6 +421,13 @@
       "when": 1797448139958,
       "tag": "0059_done_when_evidence_proposals",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1797767543802,
+      "tag": "0060_clear_session_excerpts",
+      "breakpoints": true
     }
   ]
 }

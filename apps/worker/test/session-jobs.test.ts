@@ -112,7 +112,7 @@ describe('queue wiring — the session sweep', () => {
   it.each([false, true])(
     'registers the sweep scheduler with the shared retry policy (closer flag %s)',
     async (closerFlag) => {
-      // The sweep closes crashed sessions and clears stored excerpts; the closer
+      // The sweep closes crashed sessions; the closer
       // flag no longer has any say in it.
       const { upsert, removeScheduler } = await bootQueues(closerFlag)
       expect(upsert).toHaveBeenCalledTimes(4)

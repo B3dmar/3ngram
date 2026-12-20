@@ -472,22 +472,6 @@ export {
   type ChronologicalPage,
   searchList,
 } from './search-list.js'
-// --- lease-expiry sweep + the closer's claim/complete statements ---
-export {
-  CLOSER_ELIGIBLE_STATUSES,
-  type CloserCandidate,
-  type CloserFailure,
-  type CloserSessionRow,
-  claimSessionTriage,
-  closerBackoffDelayMs,
-  expireStaleExcerpts,
-  finishSessionTriage,
-  listCloserCandidates,
-  readCloserSession,
-  recordCloserFailure,
-  sweepExpiredLeases,
-  sweepFloor,
-} from './session-closer.js'
 // --- typed provenance read: one run's audit events, payload-narrow ---
 export {
   type ListSessionEventsOptions,
@@ -511,19 +495,8 @@ export {
   readAgentSessionRun,
 } from './session-lifecycle.js'
 export { assertSessionRunOwned, UnknownSessionRunError } from './session-provenance.js'
-// --- Stop-nudge handshake: arm an attempt, then absorb the continuation ---
-export {
-  AgentSessionTriageConflictError,
-  type BeginTriageOptions,
-  type BeginTriageResult,
-  beginSessionTriage,
-  type CompleteTriageOptions,
-  type CompleteTriageResult,
-  completeSessionTriage,
-  evaluateTriageEntry,
-  type TriageDebounceThresholds,
-  type TriageEntryDecision,
-} from './session-triage.js'
+// --- lease-expiry sweep ---
+export { type SweptSession, sweepExpiredLeases, sweepFloor } from './session-sweep.js'
 export {
   getUserProfileAttributes,
   upsertUserProfileAttributes,

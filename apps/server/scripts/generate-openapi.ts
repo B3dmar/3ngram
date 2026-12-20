@@ -341,6 +341,7 @@ const exportAgentSession = z
         })
         .strict(),
     ),
+    // Deprecated: always null since closer deprecation step 3 (issue #673).
     lastMessageExcerpt: z.string().nullable(),
     needsLook: z.boolean(),
     closerFailureCount: z.number().int(),
