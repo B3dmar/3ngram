@@ -26,7 +26,15 @@
 -- LOCKS. Each ALTER TABLE takes ACCESS EXCLUSIVE on agent_sessions, held until
 -- the migration transaction commits. The UPDATE touches only rows that still hold
 -- an excerpt (the sweep already cleared those of every closed row), so the
--- window is short; hook traffic to agent_sessions queues behind it.
+-- window is short; hook traffic to agent_sessions queues behind it. The first
+-- statement, `SET LOCAL lock_timeout = '5s'`, bounds the wait for that lock, so a
+-- long transaction on agent_sessions cannot make every hook heartbeat queue
+-- behind this ALTER (0052 and the 1.15.0 notes advise the same by hand). SET
+-- LOCAL lasts only until the migrator's single transaction commits or rolls
+-- back, so it also covers any migration applied after this one in the same
+-- batch. A timeout fails and rolls back the WHOLE batch, nothing is half
+-- applied, and the operator just retries.
+SET LOCAL lock_timeout = '5s';--> statement-breakpoint
 ALTER TABLE "agent_sessions" NO FORCE ROW LEVEL SECURITY;--> statement-breakpoint
 UPDATE "agent_sessions" SET "last_message_excerpt" = NULL WHERE "last_message_excerpt" IS NOT NULL;--> statement-breakpoint
 DO $$

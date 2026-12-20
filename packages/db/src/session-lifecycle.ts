@@ -175,7 +175,7 @@ export async function readAgentSessionRun(
     .limit(1)
   if (row === undefined) return undefined
   // TEXT column with a generated CHECK, so the driver types it as string; the
-  // CHECK is what makes the narrowing true (same shape readCloserSession uses).
+  // CHECK is what makes the narrowing true (the same shape the other session reads use).
   return { ...row, triageStatus: row.triageStatus as AgentSessionTriageStatus }
 }
 
@@ -489,9 +489,9 @@ export async function heartbeatSession(
     // A close committed between the probe and the UPDATE. Fall through.
   }
 
-  // No account-lifecycle lock: this path writes no user content (the excerpt is
-  // ignored), so there is nothing for an erasure to race. The lease, epoch and
-  // closer-failure counters it stamps are structural skeleton that erasure keeps.
+  // No account-lifecycle lock: this path writes no user content (a deprecated excerpt
+  // key is ignored), so there is nothing for an erasure to race. The lease and epoch it
+  // stamps are structural skeleton that erasure keeps.
   await lockSessionAttach(tx, userId, observed.project)
   const fresh = await readByKey(tx, userId, input, { forUpdate: true })
   if (fresh === undefined) throw new AgentSessionNotFoundError(input)

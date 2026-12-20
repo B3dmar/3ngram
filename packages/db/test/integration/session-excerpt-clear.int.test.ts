@@ -43,13 +43,14 @@ async function forceRls(conn: pg.Pool | pg.PoolClient): Promise<boolean> {
 }
 
 describe('migration 0060 clears session excerpts', () => {
-  it('has the four statements the header describes, in order', () => {
-    expect(STATEMENTS).toHaveLength(4)
-    expect(STATEMENTS[0]).toContain('NO FORCE ROW LEVEL SECURITY')
-    expect(STATEMENTS[1]).toContain('SET "last_message_excerpt" = NULL')
-    expect(STATEMENTS[2]).toContain('RAISE EXCEPTION')
-    expect(STATEMENTS[3]).toContain('FORCE ROW LEVEL SECURITY')
-    expect(STATEMENTS[3]).not.toContain('NO FORCE')
+  it('has the five statements the header describes, in order', () => {
+    expect(STATEMENTS).toHaveLength(5)
+    expect(STATEMENTS[0]).toContain("SET LOCAL lock_timeout = '5s'")
+    expect(STATEMENTS[1]).toContain('NO FORCE ROW LEVEL SECURITY')
+    expect(STATEMENTS[2]).toContain('SET "last_message_excerpt" = NULL')
+    expect(STATEMENTS[3]).toContain('RAISE EXCEPTION')
+    expect(STATEMENTS[4]).toContain('FORCE ROW LEVEL SECURITY')
+    expect(STATEMENTS[4]).not.toContain('NO FORCE')
   })
 
   it('leaves FORCE ROW LEVEL SECURITY on after the migrations ran', async () => {
@@ -136,7 +137,7 @@ describe('migration 0060 clears session excerpts', () => {
         [user],
       )
       // Run only the check: nothing cleared the row, so it must raise.
-      await expect(conn.query(STATEMENTS[2] as string)).rejects.toThrow(/0060/)
+      await expect(conn.query(STATEMENTS[3] as string)).rejects.toThrow(/0060/)
     } finally {
       await conn.query('ROLLBACK').catch(() => {})
       conn.release()

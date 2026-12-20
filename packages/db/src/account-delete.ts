@@ -84,7 +84,7 @@ export interface AccountErasureResult {
   proposals: number
   /** Staged fact proposals awaiting review — user content, erased like `facts`. */
   factProposals: number
-  /** Session-control rows — excerpt/topics/selector redacted in place (no DELETE). */
+  /** Session-control rows — topics/selector redacted in place (no DELETE). */
   agentSessions: number
   sessionsDeleted: number
   apiKeysRevoked: number
@@ -201,7 +201,7 @@ export async function eraseAccountData(
     .set({ subject: ERASED_PII, predicate: ERASED_PII, value: ERASED_PII, rationale: null })
     .where(eq(factProposals.userId, userId))
     .returning({ id: factProposals.id })
-  // agent_sessions is user-owned content (excerpt, briefing topics, selector)
+  // agent_sessions is user-owned content (briefing topics, selector)
   // and the users row is tombstoned rather than deleted, so the FK cascade
   // never fires. No DELETE grant — redact in place, keep the structural
   // skeleton (id, natural key, lease, triage).

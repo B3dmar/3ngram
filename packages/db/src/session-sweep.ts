@@ -41,7 +41,7 @@ export function sweepFloor(now: Date): Date {
 
 /**
  * Stamp an implicit `closed_at` on every open row of this tenant that has been
- * quiet for lease + grace, newest-first, bounded by `limit`. Returns the rows it
+ * quiet for lease + grace, oldest-first, bounded by `limit`. Returns the rows it
  * closed, with the epoch each was closed at.
  *
  * This is the FIRST writer of implicit closes in the codebase. Until now
@@ -82,9 +82,8 @@ export async function sweepExpiredLeases(
   //     and re-stamping would move `closed_at` past the explicit-close window,
   //     silently reclassifying a close the tenant made deliberately.
   //   - `last_seen_at < sweepFloor`: a HEARTBEAT can commit in the gap. Without
-  //     this the sweep would close a session that just came back to life — and
-  //     then enqueue it for an LLM-driven resolve pass against a live run, which
-  //     is exactly the mid-conversation debrief the grace exists to prevent.
+  //     this the sweep would close a session that just came back to life, a live
+  //     run closed mid-conversation, which the grace exists to prevent.
   //
   // A row that loses either check simply returns no row and is skipped this
   // pass, which is correct: it is no longer stale.

@@ -346,7 +346,7 @@ describe('heartbeat vs account erasure (claim 5)', () => {
     expect((await committed()).project).toBeNull()
   })
 
-  it('a heartbeat waiting behind an uncommitted erasure never writes its excerpt', async () => {
+  it('a heartbeat waiting behind an uncommitted erasure writes no content', async () => {
     await seedSession({ lastSeenAt: NOW })
     const erase = holdOpen(uid, (tx) => eraseAccountData(tx, uid, NOW))
     await erase.ready

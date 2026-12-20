@@ -61,9 +61,9 @@ export const agentSessions = pgTable(
     // time. Each attempt's arm time stays in triage_attempt_log.
     triageArmedAt: timestamp('triage_armed_at', { withTimezone: true }),
     // THE INTERACTIVE NUDGE HISTORY (issue #203). Appended by `armAttempt`,
-    // finalized in place by `completeSessionTriage`; the closer's claims are
-    // not logged — the log measures the Stop nudge (ignore-rate), not the
-    // background worker. Bounded at MAX_TRIAGE_ATTEMPT_LOG, dropping the
+    // finalized in place by the removed `completeSessionTriage`; the closer's
+    // claims were not logged — the log measures the Stop nudge (ignore-rate),
+    // not the background worker. Bounded at MAX_TRIAGE_ATTEMPT_LOG, dropping the
     // OLDEST; `triage_attempt_count` keeps the true total — of attempts armed
     // since the column shipped (migration 0037 backfills the one recoverable
     // in-flight `pending` attempt; terminal pre-log attempts left no
@@ -89,15 +89,9 @@ export const agentSessions = pgTable(
     // not part of the Stop-handshake vocabulary — `triage_status` stays exactly
     // the five words layer 4 reads. The closer that maintained it was removed (issue #673); the column is dropped later.
     needsLook: boolean('needs_look').notNull().default(false),
-    // THE PER-ROW BACKOFF (issue #184). Consecutive closer-pass FAILURES for
-    // this row (a thrown exception — gateway, DB, an unparseable verdict — not
-    // a deliberate skip, which already settles or stays transiently eligible by
-    // design). Stamped by `recordCloserFailure`, honored by
-    // `closerCandidatePredicate`'s WHERE leg (NOT the partial index below —
-    // `closerNextAttemptAt <= now()` is not IMMUTABLE, so Postgres refuses it on
-    // CREATE INDEX; needs_look is a stored boolean and has no such problem), and
-    // reset to 0/NULL on a successful `finishSessionTriage` or a resurrect. Never
-    // makes a row permanently ineligible — see `closerBackoffDelayMs`.
+    // THE PER-ROW BACKOFF (issue #184). Consecutive closer-pass failures. The
+    // closer that stamped and honored it was removed (issue #673); nothing reads or
+    // writes it any more, and the columns are dropped in a later release.
     closerFailureCount: integer('closer_failure_count').notNull().default(0),
     closerNextAttemptAt: timestamp('closer_next_attempt_at', { withTimezone: true }),
   },

@@ -375,7 +375,7 @@ export const envSchema = z
     // DEFAULT OFF, and DEPRECATED: the page's validation bar was measured and
     // not met, so the closer will be removed (the page's "Deprecation"). The
     // sweep runs whatever this flag says; with the flag off it closes crashed
-    // sessions and clears excerpts, enqueues no closer, and bills nothing.
+    // sessions, enqueues no closer, and bills nothing.
     SESSION_CLOSER_ENABLED: z.stringbool().default(false),
     // Forgetting pass (docs/concepts/forgetting-pass.mdx). When true, the worker
     // runs a daily pass that judges stale and conflicting memories of tenants

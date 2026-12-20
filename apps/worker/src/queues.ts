@@ -210,8 +210,7 @@ export async function startQueues(connection: Redis): Promise<WorkerHandles> {
   )
 
   // The lease sweep is always registered: only the sweep closes crashed
-  // sessions and clears excerpts stored before the heartbeat stopped writing
-  // them.
+  // sessions.
   await queue.upsertJobScheduler(
     SESSION_SWEEP_JOB,
     { pattern: SESSION_SWEEP_CRON },
