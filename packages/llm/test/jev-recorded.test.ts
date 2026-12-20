@@ -64,7 +64,7 @@ describe('recorded Jev /v1/systemone response', () => {
   it('round-trips through the gateway with the pin on the wire', async () => {
     const mock = stub(recorded.response)
     const gateway = createJevGateway({ apiKey: 'k-secret', model: PINNED })
-    const result = await gateway.decide(recorded.request, 'session.closer.decide')
+    const result = await gateway.decide(recorded.request, 'memory.forget.decide')
     expect(result.model).toBe(PINNED)
     const [url, init] = mock.mock.calls[0] as [string, RequestInit]
     expect(url).toBe('https://api.typesafe.ai/v1/systemone')

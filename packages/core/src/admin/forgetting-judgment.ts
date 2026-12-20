@@ -5,8 +5,8 @@
 // candidates, meters each call and stages the verdicts sits beside this module.
 //
 // PROMPT INJECTION. Every memory field is tenant data and rides ONLY in the
-// state: one fenced JSON block after an untrusted-data preamble, built with the
-// closer's helpers (fenceJson). Questions and criteria are server-authored
+// state: one fenced JSON block after an untrusted-data preamble, built with
+// fenceJson. Questions and criteria are server-authored
 // constants that name items by positional ref (`s0`, `s0n0`, `p0`), never by
 // content. So the answer id space, and the probability keys stored with each
 // verdict, carry no user text.
@@ -20,7 +20,6 @@ import type {
 } from '@3ngram/db'
 import type { DecideAnswer, DecideQuestion, DecideRequest } from '@3ngram/llm'
 import type { RetentionAction } from '@3ngram/schema'
-import { fenceJson } from './session-closer-prompt.js'
 
 /** Gateway operation key for the pass's judgment calls. */
 export const FORGET_DECIDE_OPERATION = 'memory.forget.decide'
@@ -276,4 +275,17 @@ export function verdictsFromAnswers(
     })
   }
   return { verdicts, skipped }
+}
+
+/**
+ * Fence one line of serialized JSON (the output of JSON.stringify, which has
+ * no raw newlines) as a `json` block whose fence is longer than any backtick
+ * run inside it, so the payload cannot close it. U+2028/U+2029, which
+ * JSON.stringify leaves literal, are escaped too.
+ */
+function fenceJson(json: string): string {
+  const payload = json.replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029')
+  const longest = (payload.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0)
+  const fence = '`'.repeat(Math.max(3, longest + 1))
+  return [`${fence}json`, payload, fence].join('\n')
 }

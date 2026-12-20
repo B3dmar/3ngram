@@ -27,7 +27,6 @@ export {
   loadOAuthConfig,
   loadRateLimitStoreConfig,
   loadSessionCloserConfig,
-  loadSessionTriageConfig,
   loadSmtpConfig,
   loadSurfacingConfig,
   OAUTH_RESOURCE_PATH,
@@ -37,7 +36,6 @@ export {
   type RateLimitStoreKind,
   resetEnvCache,
   type SessionCloserConfig,
-  type SessionTriageConfig,
   type SmtpConfig,
   type SurfacingConfig,
 } from './env.js'

@@ -26,7 +26,7 @@ export const SESSION_SWEEP_JOB = 'session-sweep'
  * Counts only — never a session id, a project, or the excerpt.
  */
 export async function runSessionSweep(): Promise<SessionSweepResult> {
-  const result = await sweepSessions(dbSessionSweepRepo(), new Date(), { closerEnabled: false })
+  const result = await sweepSessions(dbSessionSweepRepo(), new Date())
   log().info(
     {
       tenants: result.tenantsScanned,
