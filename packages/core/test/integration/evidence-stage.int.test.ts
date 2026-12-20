@@ -53,7 +53,6 @@ import {
   stageEvidenceProposal,
 } from '../../src/admin/evidence-proposals.js'
 import { rejectProposalAnyKind } from '../../src/admin/proposals.js'
-import { dbSessionCloserRepo } from '../../src/admin/session-closer.js'
 import { dbSurfacingRepo } from '../../src/admin/surfacing.js'
 import { archiveMemory } from '../../src/write/archive.js'
 import { resolveByMemoryId } from '../../src/write/commitments.js'
@@ -150,8 +149,11 @@ describe('one evidence proposal at a time (issue #662)', () => {
       [userA, `run-${crypto.randomUUID()}`],
     )
     const runId = (run.rows[0] as { id: string }).id
-    expect(await dbSessionCloserRepo.propose(userA, runId, [{ memoryId, probability: 0.7 }])).toBe(
-      1,
+    // A closer-sourced row stored before the closer was removed.
+    await ownerPool.query(
+      `INSERT INTO resolution_proposals (user_id, memory_id, source, session_run_id, probability)
+       VALUES ($1, $2, 'closer', $3, 0.7)`,
+      [userA, memoryId, runId],
     )
 
     const result = await stageEvidenceProposal(userA, body(memoryId, ISSUE), NOW)

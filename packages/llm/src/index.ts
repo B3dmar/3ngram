@@ -33,7 +33,6 @@ export type {
   CapabilityClass,
   LlmOperation,
   MeteredEmbedOperation,
-  MeteredGenerationOperation,
   MeteredJudgmentOperation,
 } from './operations.js'
 export {
@@ -42,7 +41,6 @@ export {
   LlmOperationNotRegisteredError,
   llmOperations,
   METERED_EMBED_OPERATIONS,
-  METERED_GENERATION_OPERATIONS,
   METERED_JUDGMENT_OPERATIONS,
   maxCostUsdForOperation,
   maxRegisteredCostUsd,

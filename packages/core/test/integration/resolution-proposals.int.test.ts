@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Integration — resolution proposals (issue #229) through core against the real
-// runtime role: the closer's repo stages one, the review list pages it beside
+// runtime role: a stored closer-sourced row is paged, the review list pages it beside
 // the other kinds, accept resolves the commitment AS THE REVIEWER through the
 // shipped resolve path, and reject leaves the commitment open.
 import { closeDb } from '@3ngram/db'
@@ -14,7 +14,6 @@ import {
 } from '../../../db/test/integration/helpers.js'
 import { acceptProposalAnyKind, rejectProposalAnyKind } from '../../src/admin/proposals.js'
 import { listProposalsPage } from '../../src/admin/proposals-page.js'
-import { dbSessionCloserRepo } from '../../src/admin/session-closer.js'
 import { remember } from '../../src/write/remember.js'
 
 const ACTOR: ActorKind = 'user_mcp'
@@ -53,9 +52,12 @@ async function staged(topic: string): Promise<{ memoryId: string; proposalId: st
     ACTOR,
   )
   const run = await seedRun(userA)
-  expect(await dbSessionCloserRepo.propose(userA, run, [{ memoryId, probability: 0.7 }])).toBe(1)
-  // A second pass over the same commitment stages nothing new.
-  expect(await dbSessionCloserRepo.propose(userA, run, [{ memoryId, probability: 0.8 }])).toBe(0)
+  // A closer-sourced row stored before the closer was removed.
+  await ownerPool.query(
+    `INSERT INTO resolution_proposals (user_id, memory_id, source, session_run_id, probability)
+     VALUES ($1, $2, 'closer', $3, 0.7)`,
+    [userA, memoryId, run],
+  )
   const page = await listProposalsPage(userA, { status: 'proposed', limit: 10 })
   const proposal = page.resolutionProposals.find((p) => p.memoryId === memoryId)
   if (proposal === undefined) throw new Error('expected a staged resolution proposal')
