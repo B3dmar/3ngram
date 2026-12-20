@@ -331,26 +331,23 @@ func TestGuardEndToEnd(t *testing.T) {
 
 // The time a settings copy needs is what the subcommand takes, not the plugin
 // copy's own timeout: the documented 5 s Stop registration covers the 2 s
-// heartbeat, and only an armed nudge needs the documented 10 s.
+// heartbeat.
 func TestGuardTimeoutIsWhatTheSubcommandNeeds(t *testing.T) {
 	stop := func(timeout string) string {
 		return `{"hooks":{"Stop":[{"hooks":[{"type":"command","command":"3ngram-hook stop","timeout":` + timeout + `}]}]}}`
 	}
 	cases := []struct {
-		name, settings, sub, input, nudge string
-		want                              bool
+		name, settings, sub, input string
+		want                       bool
 	}{
-		{"documented Stop, 5 s", stop("5"), "stop", `{}`, "", true},
-		{"Stop below the heartbeat", stop("2"), "stop", `{}`, "", false},
-		{"armed nudge, 5 s is too little", stop("5"), "stop", `{}`, "1", false},
-		{"armed nudge, documented 10 s", stop("10"), "stop", `{}`, "1", true},
-		{"documented close, 5 s", `{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"3ngram-hook close","timeout":5}]}]}}`, "close", `{"reason":"clear"}`, "", true},
-		{"close at 2 s", `{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"3ngram-hook close","timeout":2}]}]}}`, "close", `{"reason":"clear"}`, "", true},
-		{"briefing below 10 s", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"3ngram-hook briefing","timeout":5}]}]}}`, "briefing", `{"source":"startup"}`, "", false},
+		{"documented Stop, 5 s", stop("5"), "stop", `{}`, true},
+		{"Stop below the heartbeat", stop("2"), "stop", `{}`, false},
+		{"documented close, 5 s", `{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"3ngram-hook close","timeout":5}]}]}}`, "close", `{"reason":"clear"}`, true},
+		{"close at 2 s", `{"hooks":{"SessionEnd":[{"hooks":[{"type":"command","command":"3ngram-hook close","timeout":2}]}]}}`, "close", `{"reason":"clear"}`, true},
+		{"briefing below 10 s", `{"hooks":{"SessionStart":[{"hooks":[{"type":"command","command":"3ngram-hook briefing","timeout":5}]}]}}`, "briefing", `{"source":"startup"}`, false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv(stopNudgeEnvVar, tc.nudge)
 			f := newGuardFixture(t)
 			f.user(t, tc.settings)
 			if got := deferToSettings(tc.sub, []byte(tc.input), f.env); got != tc.want {

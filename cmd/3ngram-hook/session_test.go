@@ -146,11 +146,6 @@ func newLifecycleServer(t *testing.T, briefingBody string) *lifecycleServer {
 	t.Setenv("THREENGRAM_HOOK_ROLE", "")
 	t.Setenv("THREENGRAM_BRIEFING_KIND", "all")
 	t.Setenv("THREENGRAM_AGENT", "claude-code")
-	// This server answers the step-5b lifecycle routes only, so the Stop tests
-	// below are about the heartbeat half. Pin the nudge OFF rather than
-	// inheriting it: a developer with THREENGRAM_STOP_NUDGE exported would
-	// otherwise silently change what these tests exercise.
-	t.Setenv("THREENGRAM_STOP_NUDGE", "")
 	return ls
 }
 

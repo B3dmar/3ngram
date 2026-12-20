@@ -42,7 +42,7 @@ Column references are nullable composite `(user_id, id)` foreign keys. Event ref
 
 Matching an edge or fact to a proposal by equal values or nearby times would fabricate attribution. Accepting an already-present edge produces no new edge; a crash between a resolution claim and transition can leave an applied proposal without an event. These proposals have empty `produced` arrays. Existing rows are not backfilled. Account exports preserve producer links; imports reject native attribution keys, and historical importer events never count as native producers.
 
-Fact proposal staging has no production caller today; its table, review and accept path exist. Resolution and retention proposal producers remain default-off workers (`SESSION_CLOSER_ENABLED`, `FORGETTING_PASS_ENABLED`). The trace does not change those policies.
+Fact proposal staging has no production caller today; its table, review and accept path exist. Retention proposals come from a default-off worker (`FORGETTING_PASS_ENABLED`). Resolution proposals come from the hook's commitment check (source `evidence`); the session closer that also staged them was removed. The trace does not change those policies.
 
 ## Bounds and isolation
 

@@ -54,24 +54,13 @@ var guardedSubcommands = map[string]hookTarget{
 	// (after /clear with no row: a 2 s probe, then a 3 s open). 10 s is that
 	// worst case exactly, and what the documented registration gives.
 	"briefing": {event: "SessionStart", matcherField: "source", need: 10},
-	// The 2 s heartbeat; requiredTimeout raises it when the nudge is armed.
+	// The 2 s heartbeat.
 	"stop":      {event: "Stop", need: 3},
 	"heartbeat": {event: "Stop", need: 3},
 	// The 1 s close.
 	"close": {event: "SessionEnd", matcherField: "reason", need: 2},
 	// The 500 ms search.
 	"precheck": {event: "PreToolUse", matcherField: "tool_name", need: 2},
-}
-
-// requiredTimeout is the least per-hook timeout that lets a settings copy of
-// family finish its work. With THREENGRAM_STOP_NUDGE=1 the Stop path makes
-// three more 2 s calls after the heartbeat, which is why the documented nudge
-// registration gives Stop 10 s; without it the documented 5 s covers Stop.
-func requiredTimeout(target hookTarget, family string) float64 {
-	if family == "stop" && stopNudgeEnabled() {
-		return 10
-	}
-	return target.need
 }
 
 // subcommandFamily folds the documented alias: stop and heartbeat are one
@@ -542,7 +531,7 @@ func plainHandler(raw map[string]json.RawMessage) (hookHandler, bool) {
 }
 
 func settingsOwn(s settingsHooks, target hookTarget, family, instance string) bool {
-	need := requiredTimeout(target, family)
+	need := target.need
 	for _, group := range s.Hooks[target.event] {
 		if !matcherCovers(group.Matcher, target, instance) {
 			continue
