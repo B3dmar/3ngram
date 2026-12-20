@@ -27,7 +27,7 @@ Two things follow:
 - **Supersession only happens if something proposes it.** People do not maintain lineage by hand.
 - **Proposals cannot be applied blindly.** In the S1 data, high similarity could not tell "same fact, restated" from "same ritual, new day".
 
-Commitments are out of scope here: the [session closer](/concepts/session-continuity) owns their lifecycle.
+Commitments are out of scope here: commitments follow their own lifecycle (see [session continuity](/concepts/session-continuity)); the session closer that once resolved them was removed.
 
 ## Decision (proposed)
 
@@ -74,19 +74,17 @@ A single that also appears in a pair is judged once, inside the pair. Each memor
 
 ## Judgment: the Jev state shape
 
-- **Calls:** one `decide()` call per batch of up to 12 items, through the composed gateway. `JEV_API_KEY` and `JEV_MODEL` are pinned (`jev-1.14.0`), the same configuration the session closer uses.
+- **Calls:** one `decide()` call per batch of up to 12 items, through the composed gateway. `JEV_API_KEY` and `JEV_MODEL` are pinned (`jev-1.14.0`), the same pinned configuration as the judgment gateway everywhere else.
 - **Size limits:** the judged memory's content is cut to 1,200 characters, and each `newer` neighbour's to 300. A single item then carries at most about 2,100 characters of content and a pair about 2,400. Twelve items plus JSON overhead stay under 40k characters, against Jev's limits of 64k (`MAX_DECIDE_STATE_CHARS`) and 100 questions. The batcher measures the rendered state and splits a batch that would pass 48k, so an unusually long topic cannot trip `assertDecideRequest`.
 - **Metering:** each call is metered as a new operation, `memory.forget.decide`. That takes two registry edits in `packages/llm/src/operations.ts`:
   - an `llmOperations` entry with its own cost ceiling;
   - an addition to `METERED_JUDGMENT_OPERATIONS`.
 
-  The pass uses the same injected `BudgetEnforcement` and the closer's metered-call shape: reserve, send, record usage, release.
+  The pass uses the same injected `BudgetEnforcement` and the standard metered-call shape: reserve, send, record usage, release.
 - **Opt-in:** `isJudgmentEnabled(userId)` is read immediately before every send.
 - **No fallback:** there is no fallback to `complete()`. A tenant without the opt-in, or a deployment without a judgment gateway, gets no forgetting pass at all.
 
-The state is the closer's untrusted-data preamble followed by one fenced JSON block. It is built with the closer's helpers:
-- `fenceExcerpt`, which is exported from `session-closer-prompt.ts`;
-- `jsonLiteral`, which is private to `session-closer-judgment.ts` today. PR 2 moves it beside `fenceExcerpt` and exports it.
+The state is an untrusted-data preamble followed by one fenced JSON block. Both are built in `forgetting-judgment.ts`, whose private `fenceJson` picks a fence longer than any backtick run in the payload and escapes U+2028 and U+2029.
 
 ```json
 {
@@ -180,7 +178,7 @@ The flag is a default-off kill switch:
 - `FORGETTING_PASS_ENABLED` in `packages/config`, a `stringbool` that defaults to false, loaded with `loadForgettingPassConfig()`.
 - **Resident worker:** with the flag on, upsert a job scheduler at `0 30 4 * * *`, daily at 04:30 UTC, clear of the hourly consolidation tick. With it off, remove the scheduler, and gate the processor so a residual job completes as a no-op.
 - **One-shot:** add `forgetting-pass` to `ONCE_JOBS`. With the flag off it exits 0 without reading anything. Add a row to the [operate](/operate) job table (`30 4 * * *`).
-- **Budget:** the injected `BudgetEnforcement` reserves a slot before every `decide()` call, as the closer does, and the pass rejects instead of billing past the cap.
+- **Budget:** the injected `BudgetEnforcement` reserves a slot before every `decide()` call, and the pass rejects instead of billing past the cap.
 
 ## Eval plan
 
@@ -233,4 +231,3 @@ A staging trial follows with one opted-in tenant. Production only on an explicit
 1. Should confident `keep` verdicts also propose a `reaffirm`? It would shrink the stale list, but it is a write the user did not ask for. The v1 answer is no: a keep stays silent.
 2. Should notes join candidate selection after the eval, as singles, pairs, or neither?
 3. Should accepting a `conflict` offer the two resolutions inline (archive the older, or supersede), instead of sending the user to `revise`?
-4. How does the pass share the daily budget with the session closer when both are on?
