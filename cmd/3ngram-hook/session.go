@@ -57,7 +57,7 @@ func hookSuppressed(cwd string) bool {
 
 // briefedMemory is one `{id, topic, status}` row of the SessionStart stamp. `id`
 // is the commitment's MEMORY id — that is what `resolve` takes and what the
-// debrief render tells the model to resolve.
+// debrief render told the model to resolve.
 type briefedMemory struct {
 	ID     string `json:"id"`
 	Topic  string `json:"topic"`
