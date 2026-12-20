@@ -5,9 +5,8 @@
 // repeatable schedule; the harness only schedules/invokes/shuts down (hard rule
 // 5). Lease-at-read resurrects a row when something touches it, but a killed
 // terminal touches nothing, so without a sweeper that session would stay open
-// forever. A pass closes lease-expired rows and clears every stored excerpt of
-// a closed row at once: the session closer that once read them was removed
-// (issue #673), so nothing will ever read an excerpt.
+// forever. A pass closes lease-expired rows. (It once also cleared stored
+// excerpts; the excerpt column is no longer read or written, issue #673.)
 //
 // CROSS-TENANT, WITHOUT A PRIVILEGED HANDLE. `agent_sessions` is user-owned with
 // RLS + FORCE, so an admin-handle scan would return zero rows by design. The
@@ -18,14 +17,8 @@
 // privilege path.
 //
 // Observability (hard rule 6): tenant/row COUNTS only. No session id, no
-// project, and above all never the excerpt.
-import {
-  type CloserCandidate,
-  expireStaleExcerpts,
-  listTenantIds,
-  sweepExpiredLeases,
-  withTenant,
-} from '@3ngram/db'
+// project.
+import { listTenantIds, type SweptSession, sweepExpiredLeases, withTenant } from '@3ngram/db'
 import { MAX_SESSION_SWEEP_BATCH } from '@3ngram/schema'
 
 /**
@@ -37,14 +30,12 @@ export interface SessionSweepRepo {
   /** Every tenant's user id (the per-tenant fan-out seed). */
   listTenantIds(): Promise<string[]>
   /** Stamp implicit `closed_at` on this tenant's lease-expired rows; return them. */
-  sweepExpiredLeases(userId: string, now: Date, limit: number): Promise<CloserCandidate[]>
-  /** Clear excerpts on closed rows (no consumer is left, so none is kept). */
-  expireStaleExcerpts(userId: string, before: Date, limit: number): Promise<number>
+  sweepExpiredLeases(userId: string, now: Date, limit: number): Promise<SweptSession[]>
 }
 
 /** Tunables for one sweep pass. */
 export interface SessionSweepOptions {
-  /** Rows closed and excerpts cleared per tenant per pass. Defaults to the schema bound. */
+  /** Rows closed per tenant per pass. Defaults to the schema bound. */
   limitPerTenant?: number
 }
 
@@ -53,20 +44,16 @@ export interface SessionSweepResult {
   tenantsScanned: number
   /** Rows this pass stamped with an implicit `closed_at`. */
   implicitlyClosed: number
-  /** Excerpts cleared. */
-  excerptsExpired: number
 }
 
 /**
- * Run one lease-expiry sweep across all tenants. Per tenant, in order:
- *
- *   1. CLOSE. Stamp `closed_at` on rows quiet for lease + grace. The stamp lands
- *      strictly outside the `closed_at <= last_seen_at + lease` window, so the
- *      row classifies as an IMPLICIT close and stays resurrectable.
- *   2. CLEAR. Drop the stored excerpt of every closed row (floor `now`).
+ * Run one lease-expiry sweep across all tenants. Per tenant: stamp `closed_at` on
+ * rows quiet for lease + grace. The stamp lands strictly outside the
+ * `closed_at <= last_seen_at + lease` window, so the row classifies as an
+ * IMPLICIT close and stays resurrectable.
  *
  * A per-tenant failure is NOT swallowed: it propagates so BullMQ marks the job
- * failed and retries, rather than reporting a falsely-green pass. Both steps are
+ * failed and retries, rather than reporting a falsely-green pass. The step is
  * idempotent under that retry — a re-close is guarded by `closed_at IS NULL`.
  */
 export async function sweepSessions(
@@ -77,13 +64,11 @@ export async function sweepSessions(
   const limitPerTenant = options.limitPerTenant ?? MAX_SESSION_SWEEP_BATCH
   const tenants = await repo.listTenantIds()
   let implicitlyClosed = 0
-  let excerptsExpired = 0
   for (const userId of tenants) {
     const closed = await repo.sweepExpiredLeases(userId, now, limitPerTenant)
     implicitlyClosed += closed.length
-    excerptsExpired += await repo.expireStaleExcerpts(userId, now, limitPerTenant)
   }
-  return { tenantsScanned: tenants.length, implicitlyClosed, excerptsExpired }
+  return { tenantsScanned: tenants.length, implicitlyClosed }
 }
 
 /**
@@ -96,7 +81,5 @@ export function dbSessionSweepRepo(): SessionSweepRepo {
     listTenantIds,
     sweepExpiredLeases: (userId, now, limit) =>
       withTenant(userId, (tx) => sweepExpiredLeases(tx, userId, now, limit)),
-    expireStaleExcerpts: (userId, before, limit) =>
-      withTenant(userId, (tx) => expireStaleExcerpts(tx, userId, before, limit)),
   }
 }

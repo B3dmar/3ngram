@@ -268,3 +268,85 @@ describe('getCommitmentByMemoryId (memory -> commitment lookup, issue #117 D1)',
     expect(await getCommitmentByMemoryId(userB, memId)).toBeUndefined()
   })
 })
+
+// The compare-and-set `expectedFrom` guard, against real Postgres. Ported from the
+// removed session-closer suite (issue #673): the path stays live through core's
+// resolve, which passes `expectedFrom: observed.status`.
+describe('transitionCommitment compare-and-set loses cleanly (delta audit P1)', () => {
+  it('appends exactly ONE resolve event when two paths resolve the same commitment', async () => {
+    // Both callers observed 'open'. The FSM trigger returns early on
+    // OLD.status = NEW.status, so an UNGUARDED second UPDATE would match the
+    // already-resolved row, re-stamp resolved_at and append a second resolve
+    // event: a duplicated audit trail.
+    const memoryId = await seedCommitmentMemory(userA, 'cas race')
+    const commitment = await createCommitment({
+      userId: userA,
+      memoryId,
+      actorKind: 'user_mcp',
+    })
+
+    await transitionCommitment({
+      userId: userA,
+      commitmentId: commitment.id,
+      to: 'resolved',
+      actorKind: 'worker',
+      expectedFrom: 'open',
+    })
+
+    // The second request observed 'open' before the first committed: it must lose.
+    await expect(
+      transitionCommitment({
+        userId: userA,
+        commitmentId: commitment.id,
+        to: 'resolved',
+        actorKind: 'user_mcp',
+        expectedFrom: 'open',
+      }),
+    ).rejects.toMatchObject({ name: 'CommitmentStateChangedError' })
+
+    const events = await ownerPool.query(
+      `SELECT actor_kind FROM memory_events
+        WHERE user_id = $1 AND memory_id = $2 AND event_kind = 'resolve'`,
+      [userA, memoryId],
+    )
+    expect(events.rows).toHaveLength(1)
+    // The single surviving event belongs to the winner.
+    expect(events.rows[0]).toMatchObject({ actor_kind: 'worker' })
+  })
+
+  it('does not bump resolved_at when the loser is rejected', async () => {
+    const memoryId = await seedCommitmentMemory(userA, 'cas no restamp')
+    const commitment = await createCommitment({
+      userId: userA,
+      memoryId,
+      actorKind: 'user_mcp',
+    })
+    await transitionCommitment({
+      userId: userA,
+      commitmentId: commitment.id,
+      to: 'resolved',
+      actorKind: 'worker',
+      expectedFrom: 'open',
+    })
+    const first = await ownerPool.query(
+      'SELECT resolved_at, updated_at FROM commitments WHERE id = $1',
+      [commitment.id],
+    )
+
+    await expect(
+      transitionCommitment({
+        userId: userA,
+        commitmentId: commitment.id,
+        to: 'resolved',
+        actorKind: 'user_mcp',
+        expectedFrom: 'open',
+      }),
+    ).rejects.toMatchObject({ name: 'CommitmentStateChangedError' })
+
+    const after = await ownerPool.query(
+      'SELECT resolved_at, updated_at FROM commitments WHERE id = $1',
+      [commitment.id],
+    )
+    expect(after.rows[0]).toEqual(first.rows[0])
+  })
+})

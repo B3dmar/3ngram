@@ -52,7 +52,7 @@ export const agentSessions = pgTable(
     // - no attempt has ever been armed on this row;
     // - the row predates this column (on a `pending` row that reads as "age
     //   unknown", which the age guard treats as the pre-guard behavior; see
-    //   evaluateTriageEntry in session-triage.ts);
+    //   the removed evaluateTriageEntry);
     // - a defensive complete released the last attempt unshown (issue #461).
     // Only that last case clears it, and it always leaves `pending`, so the
     // age guard never reads the cleared stamp; the re-arm cooldown sees no
@@ -61,9 +61,9 @@ export const agentSessions = pgTable(
     // time. Each attempt's arm time stays in triage_attempt_log.
     triageArmedAt: timestamp('triage_armed_at', { withTimezone: true }),
     // THE INTERACTIVE NUDGE HISTORY (issue #203). Appended by `armAttempt`,
-    // finalized in place by `completeSessionTriage`; the closer's claims are
-    // not logged — the log measures the Stop nudge (ignore-rate), not the
-    // background worker. Bounded at MAX_TRIAGE_ATTEMPT_LOG, dropping the
+    // finalized in place by the removed `completeSessionTriage`; the closer's
+    // claims were not logged — the log measures the Stop nudge (ignore-rate),
+    // not the background worker. Bounded at MAX_TRIAGE_ATTEMPT_LOG, dropping the
     // OLDEST; `triage_attempt_count` keeps the true total — of attempts armed
     // since the column shipped (migration 0037 backfills the one recoverable
     // in-flight `pending` attempt; terminal pre-log attempts left no
@@ -77,21 +77,21 @@ export const agentSessions = pgTable(
     lastTriagedEventIds: jsonb('last_triaged_event_ids').notNull().default([]).$type<string[]>(),
     briefingDeliveredAt: timestamp('briefing_delivered_at', { withTimezone: true }),
     briefedMemories: jsonb('briefed_memories').notNull().default([]).$type<BriefedMemory[]>(),
-    lastMessageExcerpt: text('last_message_excerpt'),
+    // `last_message_excerpt text NULL` is DELIBERATELY ABSENT from this table.
+    // The column still exists in the database: closer deprecation step 3
+    // (issue #673) removed it from the code in v1.19.0 and migration 0060 NULLed
+    // every stored value; v1.20.0 drops the column. It must stay out of the
+    // schema first because Drizzle INSERTs name every schema column (unset ones
+    // as `default`), so a release whose schema still lists a dropped column
+    // fails on every INSERT during the migrate-then-deploy window.
     // THE CLOSER'S SCAN DISCRIMINATOR (issue #183). "This run may hold a
     // provenance event outside `last_triaged_event_ids`." Not user content and
     // not part of the Stop-handshake vocabulary — `triage_status` stays exactly
-    // the five words layer 4 reads. See session-closer.ts `settleNeedsLook`.
+    // the five words layer 4 reads. The closer that maintained it was removed (issue #673); the column is dropped later.
     needsLook: boolean('needs_look').notNull().default(false),
-    // THE PER-ROW BACKOFF (issue #184). Consecutive closer-pass FAILURES for
-    // this row (a thrown exception — gateway, DB, an unparseable verdict — not
-    // a deliberate skip, which already settles or stays transiently eligible by
-    // design). Stamped by `recordCloserFailure`, honored by
-    // `closerCandidatePredicate`'s WHERE leg (NOT the partial index below —
-    // `closerNextAttemptAt <= now()` is not IMMUTABLE, so Postgres refuses it on
-    // CREATE INDEX; needs_look is a stored boolean and has no such problem), and
-    // reset to 0/NULL on a successful `finishSessionTriage` or a resurrect. Never
-    // makes a row permanently ineligible — see `closerBackoffDelayMs`.
+    // THE PER-ROW BACKOFF (issue #184). Consecutive closer-pass failures. The
+    // closer that stamped and honored it was removed (issue #673); nothing reads or
+    // writes it any more, and the columns are dropped in a later release.
     closerFailureCount: integer('closer_failure_count').notNull().default(0),
     closerNextAttemptAt: timestamp('closer_next_attempt_at', { withTimezone: true }),
   },

@@ -9,7 +9,7 @@
 // It is the PRODUCER the crash path lacks: a killed terminal touches no row, so
 // without this tick a dead session's commitments are never triaged at all
 // (docs/concepts/session-continuity.mdx, "Lease"). The closer it once fed was
-// removed (issue #673), so a pass closes leases and clears excerpts only.
+// removed (issue #673), so a pass closes leases only.
 import { log } from '@3ngram/config'
 import { dbSessionSweepRepo, type SessionSweepResult, sweepSessions } from '@3ngram/core'
 
@@ -17,13 +17,13 @@ import { dbSessionSweepRepo, type SessionSweepResult, sweepSessions } from '@3ng
 export const SESSION_SWEEP_JOB = 'session-sweep'
 
 /**
- * Run one lease-expiry sweep across all tenants at `now`: close expired leases
- * and clear stored excerpts. Nothing is enqueued, since the closer was removed.
+ * Run one lease-expiry sweep across all tenants at `now`: close expired leases.
+ * Nothing is enqueued, since the closer was removed.
  * Time is injected at this boundary (core reads no clock).
  * Returns the run counts so BullMQ records them on the completed job; throws on
  * failure so BullMQ marks the job failed and retries per JOB_RETRY_OPTS.
  *
- * Counts only — never a session id, a project, or the excerpt.
+ * Counts only — never a session id or a project.
  */
 export async function runSessionSweep(): Promise<SessionSweepResult> {
   const result = await sweepSessions(dbSessionSweepRepo(), new Date())
@@ -31,7 +31,6 @@ export async function runSessionSweep(): Promise<SessionSweepResult> {
     {
       tenants: result.tenantsScanned,
       closed: result.implicitlyClosed,
-      excerptsExpired: result.excerptsExpired,
     },
     'worker: session lease sweep complete',
   )

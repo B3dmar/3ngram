@@ -2617,7 +2617,6 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         lastTriagedEventIds: [],
         briefingDeliveredAt: null,
         briefedMemories: [{ id: NEW_ID, topic: 'ship v1.4.4', status: 'open' }],
-        lastMessageExcerpt: 'we should ship the migration',
         needsLook: false,
         closerFailureCount: 0,
         closerNextAttemptAt: null,
@@ -2751,7 +2750,8 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     expect(body.factProposals[0]?.value).toBe('fly.io')
     expect(body.factProposals[0]?.rationale).toBe('extracted from the memory body')
     expect(body.agentSessions[0]?.agent).toBe('codex')
-    expect(body.agentSessions[0]?.lastMessageExcerpt).toBe('we should ship the migration')
+    // Deprecated key, kept for a stable export shape: always null (issue #673).
+    expect(body.agentSessions[0]?.lastMessageExcerpt).toBeNull()
     // Cost/usage rows are present — user-owned, RLS-scoped like the rest.
     expect(body.userBudgets[0]?.capUsdOverride).toBe('5.000000000000')
     expect(body.llmUsage[0]?.operation).toBe('memory.embed')

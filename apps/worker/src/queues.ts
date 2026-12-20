@@ -47,14 +47,6 @@ export const GC_CLIENTS_CRON = '0 10 3 * * *'
  * the consolidation tick. Cadence only bounds LATENCY, never correctness — the
  * sweep closes rows already quiet for a 24h lease plus an hour of grace, so a
  * pass arriving twenty minutes late changes nothing about which rows qualify.
- *
- * INVARIANT (issue #184 audit note 9): `CLOSER_BACKOFF_BASE_MS`
- * (packages/schema/src/agent-sessions.ts) assumes this is one SWEEP TICK — a
- * base shorter than the cadence would already have elapsed by the next tick
- * and gate nothing. Widening this pattern without revisiting that constant
- * (and the hardcoded 20-minute literal in
- * packages/db/test/session-closer.test.ts's `closerBackoffDelayMs` suite)
- * silently breaks the "base is one tick" claim documented there.
  */
 export const SESSION_SWEEP_CRON = '0 5,25,45 * * * *'
 
@@ -218,8 +210,7 @@ export async function startQueues(connection: Redis): Promise<WorkerHandles> {
   )
 
   // The lease sweep is always registered: only the sweep closes crashed
-  // sessions and clears excerpts stored before the heartbeat stopped writing
-  // them.
+  // sessions.
   await queue.upsertJobScheduler(
     SESSION_SWEEP_JOB,
     { pattern: SESSION_SWEEP_CRON },

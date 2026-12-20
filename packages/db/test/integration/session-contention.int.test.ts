@@ -18,7 +18,7 @@
 import { SESSION_LEASE_MS } from '@3ngram/schema'
 import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { ERASED_PII, eraseAccountData } from '../../src/account-delete.js'
+import { eraseAccountData } from '../../src/account-delete.js'
 import { lockSessionAttach, type TenantTx, withTenant } from '../../src/client.js'
 import { writeMemory } from '../../src/memory-write.js'
 import { closeSession, heartbeatSession, openSession } from '../../src/session-lifecycle.js'
@@ -77,13 +77,12 @@ interface SessionState {
   last_seen_at: Date
   activation_epoch: number
   project: string | null
-  last_message_excerpt: string | null
 }
 
 /** COMMITTED state, read on the owner pool outside every test transaction. */
 async function committed(id = RUN): Promise<SessionState> {
   const r = await ownerPool.query(
-    `SELECT closed_at, last_seen_at, activation_epoch, project, last_message_excerpt
+    `SELECT closed_at, last_seen_at, activation_epoch, project
        FROM agent_sessions WHERE id = $1`,
     [id],
   )
@@ -344,10 +343,10 @@ describe('heartbeat vs account erasure (claim 5)', () => {
     await Promise.all([heartbeat, erase])
     // Erasure's redaction is the last write either way. The assertion that tells
     // the old behaviour from the new is the two-waiter ROW_LOCK wait above.
-    expect((await committed()).last_message_excerpt).toBe(ERASED_PII)
+    expect((await committed()).project).toBeNull()
   })
 
-  it('a heartbeat waiting behind an uncommitted erasure never writes its excerpt', async () => {
+  it('a heartbeat waiting behind an uncommitted erasure writes no content', async () => {
     await seedSession({ lastSeenAt: NOW })
     const erase = holdOpen(uid, (tx) => eraseAccountData(tx, uid, NOW))
     await erase.ready
@@ -358,6 +357,6 @@ describe('heartbeat vs account erasure (claim 5)', () => {
 
     await erase.commit()
     await heartbeat
-    expect((await committed()).last_message_excerpt).toBe(ERASED_PII)
+    expect((await committed()).project).toBeNull()
   })
 })
