@@ -47,8 +47,9 @@ export interface EvidenceCommitmentRow {
  * commitment second, so locking the commitment first would deadlock against
  * them (the proposal insert takes a key share on the memory via its FK anyway).
  * KEY SHARE is the weakest mode that still queues behind their `FOR UPDATE`.
- * It does not wait behind revise's NO KEY UPDATE, and SHARE or UPDATE would cycle
- * with the event inserts in `transitionCommitment` and the sweep.
+ * It does not wait behind revise's NO KEY UPDATE (SHARE would, needlessly), and
+ * FOR UPDATE would cycle with the event inserts in `transitionCommitment` and the
+ * sweep, which take a key share on the memory while holding the commitment.
  */
 export async function readCommitmentForEvidence(
   tx: TenantTx,
