@@ -5,10 +5,11 @@ icon: "arrows-rotate"
 ---
 
 <Warning>
-**The closer (layer 5) and the Stop nudge (layer 4) are deprecated.** The
-validation bar was measured and neither met it, so both stay default-off and
-will be removed. Session rows, the lease and its sweep, and write-time
-provenance stay. See [Deprecation](#deprecation).
+**The closer (layer 5) and the Stop nudge (layer 4) are deprecated and being
+removed.** The validation bar was measured and neither met it. The worker no
+longer runs the closer, and `SESSION_CLOSER_ENABLED` has no effect. Session
+rows, the lease and its sweep, and write-time provenance stay. See
+[Deprecation](#deprecation).
 </Warning>
 
 **Status: shipped, default-off — the mechanism is built; the default-on
@@ -42,11 +43,11 @@ validation-phase reads (issue #203) ship beside it:
 recall and nudge ignore-rate — are computable over REST. `POST
 /api/v1/agent-sessions/open|close|heartbeat` and `GET /api/v1/prompts/debrief`
 ship the hook-facing half of step 5, and `3ngram-hook briefing|stop|close`
-(step 5b) calls them from SessionStart, Stop and SessionEnd. Step 6 ships the
+(step 5b) calls them from SessionStart, Stop and SessionEnd. Step 6 shipped the
 **lease-expiry sweep and the resolve-only closer worker** (plus the worker image
-and Compose service), so the bookkeeping is now CONSUMED — but the closer is
-**default-off** (`SESSION_CLOSER_ENABLED`): the validation bar below was
-measured and not met, and the closer is deprecated (see
+and Compose service). The closer was **default-off**
+(`SESSION_CLOSER_ENABLED`): the validation bar below was measured and not met,
+and step 3 of the deprecation removed it from the worker (see
 [Deprecation](#deprecation)). Tracked as
 [issue #166](https://github.com/B3dmar/3ngram/issues/166). The cheap half of that issue
 (chunked debrief, keep the 2000-character cap, optional `debrief.project`) shipped in
@@ -934,8 +935,12 @@ relying on the nudge.
 ## Layer 5 — closer worker
 
 <Note>
-**The closer is deprecated** ([Deprecation](#deprecation)); the sweep stays.
-**Shipped, default-off (step 6).** `apps/worker` runs the `session-sweep`
+**The closer was removed from the worker in step 3** ([Deprecation](#deprecation));
+the sweep stays. `apps/worker` runs the `session-sweep` repeatable job, with no
+closer to enqueue, and `SESSION_CLOSER_ENABLED` only makes it log a warning. A
+`session-closer` job that an older worker left in the queue completes as a no-op.
+The rest of this note describes the closer as it shipped (step 6, default-off):
+`apps/worker` ran the `session-sweep`
 repeatable job and the `session-closer` on-demand job on the existing
 `admin-maintenance` queue. The closer is behind `SESSION_CLOSER_ENABLED`
 (default `false`), which is a **kill switch, not just a first-boot default**:
@@ -1364,7 +1369,7 @@ Removal, one step per release, tracked in
 |---|---|
 | 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). While `SESSION_CLOSER_ENABLED` is on, the resident worker warns at boot and each one-shot `session-sweep` run warns ([#661](https://github.com/B3dmar/3ngram/pull/661)). |
 | 2 | The Stop hook stops sending `last_assistant_message` ([#679](https://github.com/B3dmar/3ngram/pull/679)), and the heartbeat route ignores the field ([#678](https://github.com/B3dmar/3ngram/pull/678)). Shipped one release after step 1, and only once `SESSION_CLOSER_ENABLED` is off in production: with the closer on, new sessions reach it with no excerpt. The route still accepts the key, since a hook installed before step 2 keeps sending it. |
-| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. |
+| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. The worker's closer job is removed ([#723](https://github.com/B3dmar/3ngram/pull/723)). |
 
 From step 1 a deployment can turn `SESSION_CLOSER_ENABLED` off at any time:
 crashed sessions still close and excerpts still clear.
