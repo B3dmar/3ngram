@@ -1,9 +1,9 @@
 {
-  "tag": "3ngram-hook-v1.2.0",
+  "tag": "3ngram-hook-v1.3.0",
   "archives": {
-    "darwin-amd64": "206c857188bfc6f4c74a53241736ad4ffece9fef8b3d307f1bb6f47e731b1cfe",
-    "darwin-arm64": "c1aac1e8d4b8f3aa466e78d8ddaeecb3c6f5f3df0deb6fc1a8e688fc2b00f485",
-    "linux-amd64": "975b895600614ea86728ba2b9448b99b77ded35edcd7bd2fe9e9c0f5d98cb308",
-    "linux-arm64": "1d5c2f7d9c8c75004bcce37cf23c8c5ce758b8bed7387d498dc857f7db83a366"
+    "darwin-amd64": "fc9596aca70eca77f7af737af9f94719ab17b1789db197d431db64582948f54f",
+    "darwin-arm64": "cc61551f90c1c5f8f2a646449aac3e2a9408bc05a2fab13f5c339fa419812889",
+    "linux-amd64": "f5cfb268709cfa47ee94d227f5a9dc6dde039e5d6093b1e157540655c5d7cc60",
+    "linux-arm64": "829364d3c49693e3ce212f0ab63cfc7a49a395369333717485e686c322a74bdd"
   }
 }
