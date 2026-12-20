@@ -1,5 +1,12 @@
 # @3ngram/sdk
 
+## 1.19.0
+
+### Patch Changes
+
+- Updated dependencies [f017aeb]
+  - @3ngram/schema@0.20.0
+
 ## 1.18.0
 
 ### Minor Changes

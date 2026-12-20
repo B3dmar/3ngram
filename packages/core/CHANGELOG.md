@@ -1,5 +1,24 @@
 # @3ngram/core
 
+## 0.26.0
+
+### Minor Changes
+
+- fbb52a9: Remove the session closer and the Stop-nudge triage logic (session-closer deprecation step 3, issue #673). `@3ngram/core` drops `closeSessionRun`, `dbSessionCloserRepo`, `renderCloserPrompt`, `isCloserEligible`, `selectResolvable`, the `Closer*` types and constants, `beginAgentSessionTriage`, `completeAgentSessionTriage`, `evaluateTriageEntry`, `getSessionTriageAttempts` and their types; `sweepSessions` now only closes lease-expired runs (no `closerEnabled` option, no enqueue port, no `enqueued` count), and `dbSessionSweepRepo()` takes no argument; the stored excerpts are cleared by the db layer's migration `0060`. `@3ngram/llm` drops the `session.closer` and `session.closer.decide` operations and `METERED_GENERATION_OPERATIONS`. `@3ngram/config` drops `loadSessionTriageConfig` and the `SESSION_TRIAGE_*` variables (a deployment that still sets them is unaffected; they are ignored). Resolution proposals, `review_proposals` and the debrief prompt stay.
+- f017aeb: Remove the session closer's database layer (session-closer deprecation step 3, issue #673). `@3ngram/db` drops `session-closer.ts` and `session-triage.ts` (`listCloserCandidates`, `CloserCandidate`, `claimSessionTriage`, `finishSessionTriage`, `recordCloserFailure`, `readCloserSession`, `expireStaleExcerpts`, `closerBackoffDelayMs`, `CLOSER_ELIGIBLE_STATUSES`, `beginSessionTriage`, `completeSessionTriage`, `evaluateTriageEntry` and their types); `sweepExpiredLeases` and `sweepFloor` stay, now in `session-sweep.ts`, and return `SweptSession`. Attaching provenance or reopening a run no longer re-arms triage or resets the closer backoff. `last_message_excerpt` leaves the Drizzle schema and every read and write; the export keeps a `lastMessageExcerpt` key that is always `null`. `@3ngram/schema` drops the triage begin/complete and attempts schemas, `closerVerdictSchema`, `sessionCloserJobDataSchema`, `sessionCloserJobId`, `CLOSER_BACKOFF_*`, `SESSION_EXCERPT_TTL_MS` and `MAX_TRIAGE_TURN_COUNT`. `sweepSessions` only closes lease-expired runs: its result loses `excerptsExpired`, and the worker's sweep log line loses that field. **Run migration `0060` before deploying this release:** it sets every stored excerpt to `NULL` and keeps FORCE row level security on `agent_sessions`. It takes a brief exclusive lock on `agent_sessions` and sets `lock_timeout = '5s'` for the migration transaction; if the lock is not granted in time the whole batch fails and rolls back, so retry it off-peak. It does not drop the column, because the previous release's code still names it while the new schema is live ahead of the deploy; the next release drops it. The UPDATE clears the live rows only: old row versions, WAL and point-in-time restore history keep earlier excerpts until vacuum or your retention removes them.
+
+### Patch Changes
+
+- 2bbf6e8: Evidence proposal staging now locks the commitment row, and the expiry sweep locks its candidates before updating, so a commitment is no longer left expired with a pending evidence proposal (issue #713).
+  
+  Staging takes the memory row key share before the commitment row (the order edge apply and archive use), and the sweep updates only the rows it locked.
+- Updated dependencies [fbb52a9]
+- Updated dependencies [f017aeb]
+- Updated dependencies [2bbf6e8]
+  - @3ngram/llm@0.6.0
+  - @3ngram/db@0.23.0
+  - @3ngram/schema@0.20.0
+
 ## 0.25.0
 
 ### Minor Changes

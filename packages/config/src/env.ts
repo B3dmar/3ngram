@@ -367,15 +367,10 @@ export const envSchema = z
     // account creation when the corpus is down. The toggle and the fail-open
     // behaviour are separate axes (data-model D4).
     PASSWORD_BREACH_CHECK_ENABLED: z.stringbool().default(false),
-    // Session closer (docs/concepts/session-continuity.mdx layer 5). When true,
-    // the worker processes closer jobs and the lease-expiry sweep enqueues
-    // them: a background LLM pass that auto-RESOLVES briefed commitments a
-    // closed session completed. Nothing else — it never writes new memories.
-    //
-    // DEFAULT OFF, and DEPRECATED: the page's validation bar was measured and
-    // not met, so the closer will be removed (the page's "Deprecation"). The
-    // sweep runs whatever this flag says; with the flag off it closes crashed
-    // sessions, enqueues no closer, and bills nothing.
+    // Session closer (docs/concepts/session-continuity.mdx layer 5), removed in
+    // step 3 of its deprecation (issue #673). The flag has no effect beyond one
+    // warning from the worker at boot and per one-shot `session-sweep` run; it
+    // stays parseable so a deployment that still sets it boots unchanged.
     SESSION_CLOSER_ENABLED: z.stringbool().default(false),
     // Forgetting pass (docs/concepts/forgetting-pass.mdx). When true, the worker
     // runs a daily pass that judges stale and conflicting memories of tenants
