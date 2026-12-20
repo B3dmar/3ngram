@@ -43,11 +43,8 @@ func main() {
 		os.Exit(runBriefing(args))
 	// `heartbeat` is a COMPATIBILITY ALIAS for `stop`, not a second behavior.
 	// Every shipped registration names it, and one Stop subcommand that
-	// heartbeats always and nudges only behind THREENGRAM_STOP_NUDGE=1 is
-	// strictly better than two registered commands racing on an event whose
-	// matching hooks launch concurrently (see runStop). An operator who upgrades
-	// the binary without editing settings.json keeps exactly the behavior they
-	// had, because the nudge is gated by the flag rather than by the name.
+	// refreshes the lease is all either name does (see runStop), so an operator
+	// who upgrades the binary without editing settings.json keeps working.
 	case "stop", "heartbeat":
 		os.Exit(runStop(args))
 	case "close":
