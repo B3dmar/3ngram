@@ -34,7 +34,9 @@ import {
 } from '../../../db/src/evidence-proposals.js'
 import {
   assertPending,
+  gate,
   holdOpen,
+  lockMemoryThenTouchCommitment,
   ROW_LOCK,
   releaseHeld,
   track,
@@ -353,5 +355,24 @@ describe('staging against the commitment expiry sweep (issue #713)', () => {
     await sweep.commit()
     expect((await refusal(staging)).code).toBe('commitment_not_open')
     expect(await proposalCount(userA)).toBe(0)
+  })
+
+  it('does not deadlock with a writer that locks the memory before the commitment', async () => {
+    // Edge apply and archive lock the memory row, then update its commitment.
+    // Staging must queue on the memory first, not hold the commitment row.
+    const memoryId = await commitment(PR)
+    const locked = gate()
+    const proceed = gate()
+    const writer = holdOpen(userA, async (tx) => {
+      await lockMemoryThenTouchCommitment(tx, memoryId, locked, proceed)
+    })
+    await locked.opened
+    const staging = track(stageEvidenceProposal(userA, body(memoryId, PR), NOW))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: writer.pid })
+    proceed.open()
+    await writer.ready
+    await writer.commit()
+    expect((await staging).outcome).toBe('staged')
+    expect(await proposalCount(userA)).toBe(1)
   })
 })

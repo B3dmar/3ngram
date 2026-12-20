@@ -640,7 +640,7 @@ const LIVE_COMMITMENT_STATES = ['open', 'waiting'] as const
  * injected `now` (no datetime.now() in business logic — hard rule, observability)
  * is the single clock both legs share.
  *
- * Two bounded UPDATE legs, both on the `commitments` table ONLY — the memory each
+ * A row-lock SELECT (issue #713, below) and two bounded UPDATE legs, the UPDATEs both on the `commitments` table ONLY — the memory each
  * commitment rides is NEVER touched (append-and-supersede governs memories; a
  * commitment legitimately UPDATEs its own status column, the createCommitment /
  * transitionCommitment precedent):
@@ -696,26 +696,39 @@ export async function sweepCommitments(
         ),
     ),
   )
-  // Lock the candidates in a statement of their own, then update in a fresh
-  // one (issue #713). The pending-proposal check above is a sub-SELECT, which
-  // a woken UPDATE evaluates under its ORIGINAL snapshot: a proposal staged
-  // under a row lock this sweep waited on would be missed. The UPDATE after
-  // the lock takes a new snapshot that sees it. Evidence staging takes the same
-  // row lock (readCommitmentForEvidence); this transaction holds no
-  // account-lifecycle lock, so the order cannot cycle.
-  await tx
+  // Lock the candidates in a statement of their own, then update exactly those
+  // rows in a fresh one (issue #713). The pending-proposal check above is a
+  // sub-SELECT, which a woken UPDATE evaluates under its ORIGINAL snapshot: a
+  // proposal staged under a row lock this sweep waited on would be missed. The
+  // UPDATE after the lock takes a new snapshot that sees it, and is limited to
+  // the locked ids so a row that became overdue between the statements (and was
+  // never locked) is not expired on a stale view. Evidence staging takes the same
+  // row lock (readCommitmentForEvidence, after the memory row); this transaction
+  // takes commitment rows only, in id order, and no memory or lifecycle lock.
+  const locked = await tx
     .select({ id: commitments.id })
     .from(commitments)
     .where(overdueRows)
     .orderBy(commitments.id)
     .for('update')
-  const overdue = await tx
-    .update(commitments)
-    // A sweep expiry is a transition with no reason: clear any earlier one so
-    // it is not read as the evidence for this expiry (issue #234).
-    .set({ status: 'expired', lastResolutionReason: null, updatedAt: sql`now()` })
-    .where(overdueRows)
-    .returning({ id: commitments.id, memoryId: commitments.memoryId })
+  const overdue =
+    locked.length === 0
+      ? []
+      : await tx
+          .update(commitments)
+          // A sweep expiry is a transition with no reason: clear any earlier one so
+          // it is not read as the evidence for this expiry (issue #234).
+          .set({ status: 'expired', lastResolutionReason: null, updatedAt: sql`now()` })
+          .where(
+            and(
+              inArray(
+                commitments.id,
+                locked.map((r) => r.id),
+              ),
+              overdueRows,
+            ),
+          )
+          .returning({ id: commitments.id, memoryId: commitments.memoryId })
 
   for (const row of overdue) {
     await tx.insert(memoryEvents).values({

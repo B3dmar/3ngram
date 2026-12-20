@@ -40,14 +40,24 @@ export interface EvidenceCommitmentRow {
  * LOCKED (`FOR UPDATE`) until commit (issue #713): the expiry sweep takes the
  * same row lock, so a commitment read open here cannot be expired before the
  * proposal that follows is committed, and one the sweep expired first is read
- * as `expired` once this waits. Take it AFTER `guardEvidenceStaging` (lock
- * order: account-lifecycle, then this row; erasure takes them in that order).
+ * as `expired` once this waits. Take it AFTER `guardEvidenceStaging`.
+ *
+ * Lock order: account-lifecycle, then the memory row (`FOR KEY SHARE`), then the
+ * commitment row. Edge apply and archive lock the memory first and the
+ * commitment second, so locking the commitment first would deadlock against
+ * them (the proposal insert takes a key share on the memory via its FK anyway).
+ * KEY SHARE is the weakest mode that still queues behind their `FOR UPDATE`.
  */
 export async function readCommitmentForEvidence(
   tx: TenantTx,
   userId: string,
   memoryId: string,
 ): Promise<EvidenceCommitmentRow | undefined> {
+  await tx
+    .select({ id: memories.id })
+    .from(memories)
+    .where(and(eq(memories.userId, userId), eq(memories.id, memoryId)))
+    .for('key share')
   const [row] = await tx
     .select({ status: commitments.status, doneWhen: commitments.doneWhen })
     .from(commitments)
