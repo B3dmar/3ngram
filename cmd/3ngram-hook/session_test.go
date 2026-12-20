@@ -700,6 +700,46 @@ func TestRunHeartbeatSendsOnlyTheNaturalKey(t *testing.T) {
 	}
 }
 
+// TestStopMakesExactlyOneHeartbeatRequest pins the whole Stop surface: one
+// request, to the heartbeat route, and nothing on stdout. With the removed
+// nudge flag set, the answer is the same, because the flag is ignored.
+func TestStopMakesExactlyOneHeartbeatRequest(t *testing.T) {
+	for name, flag := range map[string]string{"unset": "", "nudge flag set": "1"} {
+		t.Run(name, func(t *testing.T) {
+			ls := newLifecycleServer(t, briefingWith(nil))
+			t.Setenv("THREENGRAM_STOP_NUDGE", flag)
+
+			out := captureHook(t, `{"session_id":"sess-one"}`, func() int { return runStop(nil) })
+			if out != "" {
+				t.Fatalf("Stop wrote to stdout: %q", out)
+			}
+			got := ls.paths()
+			if len(got) != 1 || got[0] != "/api/v1/agent-sessions/heartbeat" {
+				t.Fatalf("Stop requests = %v, want exactly the heartbeat", got)
+			}
+		})
+	}
+}
+
+// TestStopToleratesOddlyTypedFields: the hook decodes only session_id, so a
+// payload whose other fields have unexpected types still heartbeats and exits 0.
+func TestStopToleratesOddlyTypedFields(t *testing.T) {
+	ls := newLifecycleServer(t, briefingWith(nil))
+	payload := `{"session_id":"sess-odd","stop_hook_active":"yes","background_tasks":"none","session_crons":{"recurring":false}}`
+
+	var code int
+	out := captureHook(t, payload, func() int { code = runStop(nil); return code })
+	if code != 0 || out != "" {
+		t.Fatalf("exit=%d stdout=%q, want 0 and empty", code, out)
+	}
+	if got := ls.paths(); len(got) != 1 || got[0] != "/api/v1/agent-sessions/heartbeat" {
+		t.Fatalf("Stop requests = %v, want exactly the heartbeat", got)
+	}
+	if body := ls.bodyFor(t, "/api/v1/agent-sessions/heartbeat"); body["sessionId"] != "sess-odd" {
+		t.Fatalf("heartbeat body = %v", body)
+	}
+}
+
 // TestRuneSafeCut pins the multi-byte back-off that briefing truncation relies on:
 // a cut that would land inside a rune moves back to its first byte.
 func TestRuneSafeCut(t *testing.T) {

@@ -383,8 +383,9 @@ type briefedCollector struct {
 }
 
 // add records one commitment. Only COMMITMENTS are stampable: they are the only
-// briefing rows carrying `{id, topic, status}`, and `resolve` — the verb the
-// closer and the debrief nudge use the stamp for — takes a memory id.
+// briefing rows carrying `{id, topic, status}`, and `resolve` takes a memory id. The stamp is read back
+// by the agent-session read endpoints, which compare what the run was briefed
+// with against what it resolved.
 func (c *briefedCollector) add(item briefingCommitment, endOffset int) {
 	if len(c.rows) >= maxBriefedMemories {
 		return
