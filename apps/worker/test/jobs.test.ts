@@ -411,8 +411,8 @@ describe('queue wiring (harness, Redis mocked)', () => {
 
     // Every scheduler template must carry the retry policy: without attempts,
     // BullMQ defaults to a single attempt and a transient DB/Redis failure
-    // silently skips the pass until the next cron tick. Four with both flags at
-    // their defaults: the session sweep runs whatever the closer flag says.
+    // silently skips the pass until the next cron tick. Four with the
+    // forgetting flag at its default: the session sweep always runs.
     const upsert = (handles.queue as unknown as { upsertJobScheduler: ReturnType<typeof vi.fn> })
       .upsertJobScheduler
     expect(upsert).toHaveBeenCalledTimes(4)

@@ -29,24 +29,7 @@ vi.mock('../src/jobs/consolidation.js', () => ({ runConsolidation: vi.fn(async (
 vi.mock('../src/jobs/surfacing.js', () => ({ runSurfacing: vi.fn(async () => ({})) }))
 vi.mock('../src/jobs/gc-clients.js', () => ({ runGcClients: vi.fn(async () => ({})) }))
 vi.mock('../src/jobs/forgetting-pass.js', () => ({ runForgettingPassJob: vi.fn(async () => ({})) }))
-const RUN_A = { userId: 'u1', sessionRunId: 'run-a', activationEpoch: 1 }
-const RUN_B = { userId: 'u1', sessionRunId: 'run-b', activationEpoch: 2 }
-const events: string[] = []
-vi.mock('../src/jobs/session-sweep.js', () => ({
-  // The sweep hands over a duplicated (run, epoch) pair, as its two producers can.
-  runSessionSweep: vi.fn(async (enqueue: (r: typeof RUN_A) => Promise<void>) => {
-    for (const r of [RUN_A, RUN_A, RUN_B]) await enqueue(r)
-    events.push('sweep resolved')
-    return {}
-  }),
-}))
-vi.mock('../src/jobs/session-closer.js', async (importActual) => ({
-  ...(await importActual<typeof import('../src/jobs/session-closer.js')>()),
-  runSessionCloser: vi.fn(async (req: typeof RUN_A) => {
-    events.push(`closer ${req.sessionRunId}`)
-    return {}
-  }),
-}))
+vi.mock('../src/jobs/session-sweep.js', () => ({ runSessionSweep: vi.fn(async () => ({})) }))
 vi.mock('bullmq', () => {
   throw new Error('bullmq must not load')
 })
@@ -61,7 +44,6 @@ const { runGcClients } = await import('../src/jobs/gc-clients.js')
 const { loadForgettingPassConfig, loadSessionCloserConfig } = await import('@3ngram/config')
 const { runForgettingPassJob } = await import('../src/jobs/forgetting-pass.js')
 const { runSessionSweep } = await import('../src/jobs/session-sweep.js')
-const { runSessionCloser } = await import('../src/jobs/session-closer.js')
 const { main, parseOnceJob, UnknownOnceJobError } = await import('../src/once.js')
 
 const RUNNERS = {
@@ -75,7 +57,6 @@ const argv = (job?: string): string[] =>
 
 afterEach(() => {
   vi.clearAllMocks()
-  events.length = 0
 })
 
 describe('worker once: dispatch', () => {
@@ -123,47 +104,25 @@ describe('worker once: usage errors', () => {
 })
 
 describe('worker once: session-sweep', () => {
-  it('with the closer disabled sweeps without an enqueuer, drains nothing and exits 0', async () => {
+  it('with the closer flag off sweeps once, warns nothing and exits 0', async () => {
     vi.mocked(loadSessionCloserConfig).mockReturnValueOnce({ enabled: false } as never)
-    vi.mocked(runSessionSweep).mockImplementationOnce(async () => ({}) as never)
     expect(await main(argv('session-sweep'))).toBe(0)
     expect(runSessionSweep).toHaveBeenCalledOnce()
-    expect(vi.mocked(runSessionSweep).mock.calls[0]?.[0]).toBeUndefined()
-    expect(runSessionCloser).not.toHaveBeenCalled()
+    expect(vi.mocked(runSessionSweep).mock.calls[0]).toEqual([])
     expect(closeDb).toHaveBeenCalledTimes(1)
     expect(logger.warn).not.toHaveBeenCalled()
   })
 
-  it('with the closer enabled warns once that it is deprecated', async () => {
+  it('with the closer flag still on sweeps the same and warns once that it has no effect', async () => {
     expect(await main(argv('session-sweep'))).toBe(0)
-    const deprecations = logger.warn.mock.calls.filter(([, msg]) => /deprecated/.test(String(msg)))
-    expect(deprecations).toEqual([[{ flag: 'SESSION_CLOSER_ENABLED' }, expect.any(String)]])
+    expect(runSessionSweep).toHaveBeenCalledOnce()
+    const removed = logger.warn.mock.calls.filter(([, msg]) => /no effect/.test(String(msg)))
+    expect(removed).toEqual([[{ flag: 'SESSION_CLOSER_ENABLED' }, expect.any(String)]])
   })
 
-  it('drains deduped closers after the sweep resolves, as last attempts, and exits 0', async () => {
-    expect(await main(argv('session-sweep'))).toBe(0)
-    expect(events).toEqual(['sweep resolved', 'closer run-a', 'closer run-b'])
-    expect(vi.mocked(runSessionCloser).mock.calls.map((c) => [c[0], c[3]])).toEqual([
-      [RUN_A, true],
-      [RUN_B, true],
-    ])
-    expect(closeDb).toHaveBeenCalledTimes(1)
-  })
-
-  it('one failing closer exits 1 and the other closers still run', async () => {
-    vi.mocked(runSessionCloser).mockRejectedValueOnce(new Error('provider down'))
+  it('a throwing sweep exits 1 and still closes the pool', async () => {
+    vi.mocked(runSessionSweep).mockRejectedValueOnce(new Error('db down'))
     expect(await main(argv('session-sweep'))).toBe(1)
-    expect(runSessionCloser).toHaveBeenCalledTimes(2)
-    expect(closeDb).toHaveBeenCalledTimes(1)
-  })
-
-  it('a throwing sweep exits 1 and drains nothing', async () => {
-    vi.mocked(runSessionSweep).mockImplementationOnce(async (enqueue) => {
-      await enqueue(RUN_A)
-      throw new Error('db down')
-    })
-    expect(await main(argv('session-sweep'))).toBe(1)
-    expect(runSessionCloser).not.toHaveBeenCalled()
     expect(closeDb).toHaveBeenCalledTimes(1)
   })
 })
