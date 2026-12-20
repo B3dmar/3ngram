@@ -676,32 +676,45 @@ export async function sweepCommitments(
   now: Date,
   expireBefore: Date = now,
 ): Promise<SurfacingSweepResult> {
+  // Same predicate for the lock and the update (issue #713).
+  const overdueRows = and(
+    eq(commitments.userId, userId),
+    inArray(commitments.status, [...LIVE_COMMITMENT_STATES]),
+    isNotNull(commitments.dueAt),
+    lt(commitments.dueAt, expireBefore),
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(resolutionProposals)
+        .where(
+          and(
+            eq(resolutionProposals.userId, commitments.userId),
+            eq(resolutionProposals.memoryId, commitments.memoryId),
+            eq(resolutionProposals.source, 'evidence'),
+            eq(resolutionProposals.status, 'proposed'),
+          ),
+        ),
+    ),
+  )
+  // Lock the candidates in a statement of their own, then update in a fresh
+  // one (issue #713). The pending-proposal check above is a sub-SELECT, which
+  // a woken UPDATE evaluates under its ORIGINAL snapshot: a proposal staged
+  // under a row lock this sweep waited on would be missed. The UPDATE after
+  // the lock takes a new snapshot that sees it. Evidence staging takes the same
+  // row lock (readCommitmentForEvidence); this transaction holds no
+  // account-lifecycle lock, so the order cannot cycle.
+  await tx
+    .select({ id: commitments.id })
+    .from(commitments)
+    .where(overdueRows)
+    .orderBy(commitments.id)
+    .for('update')
   const overdue = await tx
     .update(commitments)
     // A sweep expiry is a transition with no reason: clear any earlier one so
     // it is not read as the evidence for this expiry (issue #234).
     .set({ status: 'expired', lastResolutionReason: null, updatedAt: sql`now()` })
-    .where(
-      and(
-        eq(commitments.userId, userId),
-        inArray(commitments.status, [...LIVE_COMMITMENT_STATES]),
-        isNotNull(commitments.dueAt),
-        lt(commitments.dueAt, expireBefore),
-        notExists(
-          tx
-            .select({ one: sql`1` })
-            .from(resolutionProposals)
-            .where(
-              and(
-                eq(resolutionProposals.userId, commitments.userId),
-                eq(resolutionProposals.memoryId, commitments.memoryId),
-                eq(resolutionProposals.source, 'evidence'),
-                eq(resolutionProposals.status, 'proposed'),
-              ),
-            ),
-        ),
-      ),
-    )
+    .where(overdueRows)
     .returning({ id: commitments.id, memoryId: commitments.memoryId })
 
   for (const row of overdue) {

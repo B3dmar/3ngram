@@ -35,7 +35,14 @@ export interface EvidenceCommitmentRow {
   doneWhen: string | null
 }
 
-/** The commitment riding `memoryId` in this account, or undefined. */
+/**
+ * The commitment riding `memoryId` in this account, or undefined. The row is
+ * LOCKED (`FOR UPDATE`) until commit (issue #713): the expiry sweep takes the
+ * same row lock, so a commitment read open here cannot be expired before the
+ * proposal that follows is committed, and one the sweep expired first is read
+ * as `expired` once this waits. Take it AFTER `guardEvidenceStaging` (lock
+ * order: account-lifecycle, then this row; erasure takes them in that order).
+ */
 export async function readCommitmentForEvidence(
   tx: TenantTx,
   userId: string,
@@ -46,6 +53,7 @@ export async function readCommitmentForEvidence(
     .from(commitments)
     .where(and(eq(commitments.userId, userId), eq(commitments.memoryId, memoryId)))
     .limit(1)
+    .for('update')
   return row
 }
 
