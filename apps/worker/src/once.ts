@@ -30,7 +30,7 @@ export function parseOnceJob(arg: string | undefined): OnceJob {
 }
 
 /**
- * The one-shot sweep: leases close and excerpts clear. The closer it once fed
+ * The one-shot sweep: expired leases close. The closer it once fed
  * was removed (issue #673), so SESSION_CLOSER_ENABLED only earns a warning.
  */
 async function runSessionSweepOnce(): Promise<unknown> {

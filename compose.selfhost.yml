@@ -181,9 +181,9 @@ services:
       retries: 3
 
   # Background jobs: consolidation proposals, surfacing/overdue, OAuth-client GC,
-  # the session lease-expiry sweep (closes crashed sessions, clears stored
-  # excerpts) and, behind FORGETTING_PASS_ENABLED, the forgetting pass. Without
-  # this service those jobs have no runner.
+  # the session lease-expiry sweep (closes crashed sessions) and, behind
+  # FORGETTING_PASS_ENABLED, the forgetting pass. Without this service
+  # those jobs have no runner.
   worker:
     build:
       context: .
