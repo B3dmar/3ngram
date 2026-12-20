@@ -1,6 +1,6 @@
 # Production image for @3ngram/worker (BullMQ background jobs: consolidation
 # proposals, surfacing/overdue, OAuth-client GC, the session lease-expiry sweep
-# and the resolve-only session closer). Build context MUST be the repo root (the
+# and the forgetting pass). Build context MUST be the repo root (the
 # build needs the workspace manifests + lockfile + sources of every workspace
 # dependency), e.g.:
 #   docker build -f apps/worker/Dockerfile -t 3ngram-worker .
@@ -85,7 +85,7 @@ RUN apt-get update \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 LABEL org.opencontainers.image.title="3ngram worker" \
-  org.opencontainers.image.description="Background jobs for 3ngram: consolidation proposals, surfacing, and the session closer" \
+  org.opencontainers.image.description="Background jobs for 3ngram: consolidation proposals, surfacing, and the session lease sweep" \
   org.opencontainers.image.source="https://github.com/B3dmar/3ngram" \
   org.opencontainers.image.documentation="https://docs.3ngram.ai/container-image" \
   org.opencontainers.image.vendor="B3dmar ApS" \

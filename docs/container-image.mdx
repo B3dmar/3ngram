@@ -98,10 +98,10 @@ dev/example value — weak passwords are rejected at boot), no
 `DATABASE_URL_UNPOOLED`, and a non-placeholder `LOG_HASH_SALT`. The worker role does not require `OAUTH_JWKS` (it signs
 no tokens) or `REDIS_URL` (only the server's rate limiter needs it at
 validation time). The resident BullMQ worker still hard-fails at boot
-without `REDIS_URL`, because its queues cannot start. `SESSION_CLOSER_ENABLED` (default `false`) gates the
-closer job processor — with it off, closer jobs no-op and the session sweep
-enqueues none; the sweep (closing crashed sessions, clearing stored excerpts),
-consolidation, surfacing, and OAuth-client GC run regardless.
+without `REDIS_URL`, because its queues cannot start. The session closer was removed
+(issue #673): `SESSION_CLOSER_ENABLED` has no effect beyond a boot warning when it
+is true. The sweep (closing crashed sessions, clearing stored excerpts),
+consolidation, surfacing, and OAuth-client GC always run.
 
 The worker never runs migrations — there is no `migrations` stage in its
 Dockerfile. The server image owns schema management, so self-host has exactly

@@ -6,29 +6,24 @@
 // which delegate to @3ngram/core.
 //
 // One queue, up to five repeatable schedulers (upsertJobScheduler is
-// idempotent: a re-deploy upserts the schedule rather than duplicating it) plus
-// ONE on-demand job name: the session closer runs per enqueued run, not on a
-// clock, because its unit of work is a session that ended rather than an
-// interval. The session sweep and the forgetting pass are scheduled only while
-// their flags are on. The processor switches on job.name to the right runner.
+// idempotent: a re-deploy upserts the schedule rather than duplicating it). The
+// session sweep always runs; the forgetting pass is scheduled only while its
+// flag is on. The processor switches on job.name to the right runner.
 //
-// The session sweep and closer are DEFAULT-OFF (docs/concepts/session-continuity.mdx
-// layer 5) and the flag is a real KILL SWITCH, not merely a first-boot default:
-// turning it off REMOVES the durable scheduler from Redis and makes the two
-// processors no-op, so a deployment that once ran with it on stops closing rows
-// and stops billing generation as soon as it restarts with the flag off.
+// The session closer, which ran per enqueued run, was removed (issue #673).
+// SESSION_CLOSER_ENABLED now only logs a warning at boot, and a closer job left
+// in Redis by an older worker completes as a no-op.
 import { loadForgettingPassConfig, loadSessionCloserConfig, log } from '@3ngram/config'
-import type { BudgetEnforcement, CloserEnqueueRequest } from '@3ngram/core'
+import type { BudgetEnforcement } from '@3ngram/core'
 import type { Gateway } from '@3ngram/llm'
 import { type Job, Queue, Worker } from 'bullmq'
 import type { Redis } from 'ioredis'
-import { buildCloserDeps, warnCloserDeprecated } from './closer-deps.js'
 import { CONSOLIDATION_JOB, runConsolidation } from './jobs/consolidation.js'
 import { FORGETTING_PASS_JOB, runForgettingPassJob } from './jobs/forgetting-pass.js'
 import { GC_CLIENTS_JOB, runGcClients } from './jobs/gc-clients.js'
-import { runSessionCloser, SESSION_CLOSER_JOB, sessionCloserJobId } from './jobs/session-closer.js'
 import { runSessionSweep, SESSION_SWEEP_JOB } from './jobs/session-sweep.js'
 import { runSurfacing, SURFACING_JOB } from './jobs/surfacing.js'
+import { buildModelDeps, warnCloserRemoved } from './model-deps.js'
 
 /** The single BullMQ queue the worker service owns. */
 export const QUEUE_NAME = 'admin-maintenance'
@@ -90,127 +85,21 @@ export interface WorkerHandles {
 }
 
 /**
- * Removal policy for the DEDUPLICATED closer job: IMMEDIATE on both terminal
- * states.
- *
- * The job id is deterministic on `(run, epoch)` so the sweep's two producers
- * collapse into one job. BullMQ keeps completed and failed jobs by default, and
- * a kept job KEEPS ITS ID RESERVED: `add()` with an existing id is silently
- * ignored (addStandardJob's duplicate branch). Without a removal policy the
- * first pass over a run burns that id forever.
- *
- * `true`, NOT `{ count: n }`. A count policy only bounds the retained set — the
- * newest n terminal jobs keep their ids, and eviction is evaluated on a
- * best-effort basis only when ANOTHER job finishes (BullMQ runs no background
- * timer for it). On a low-volume deployment that window never rotates, so the
- * bug the policy was meant to fix survives: a pass that returned `no-gateway`
- * still blocks its run after the gateway is configured, and even a SUCCESSFUL
- * pass blocks the late-event reprocessing path for the same epoch. A count only
- * ever mitigated the high-volume case.
- *
- * TERMINAL ONLY. `removeOnFail` reaches `moveToFailedArgs` exclusively on the
- * non-retry branch of `Job.moveToFailed` (bullmq 5.81.5), so a job failing
- * attempt 1 of 3 stays in the retry chain untouched — the id is freed once, when
- * the attempts are exhausted.
- *
- * WORST CASE, and why it is acceptable: a row that keeps failing is re-enqueued
- * on a sweep tick, not once ever — but NOT on every tick unconditionally.
- * `agent_sessions.closer_next_attempt_at` (issue #184) backs off per row once
- * per ENQUEUED JOB that exhausts its `attempts` (see `isLastAttempt` below —
- * NOT once per individual attempt; stamping on every one of the 3 tries
- * `CLOSER_JOB_OPTS` allows would blow through the cap for a sub-two-minute
- * blip), doubling from one sweep tick up to a 4-hour cap. So the trade this
- * comment used to describe as "once per sweep tick forever" is now bounded by
- * the BACKOFF WINDOW instead: at most every 20 minutes while the row is still
- * fresh, at most every 4 hours once it has failed enough times to saturate the
- * cap. It is still SELF-HEALING — a pass that finally succeeds resets the
- * count to zero (`finishSessionTriage` and `completeSessionTriage`,
- * packages/db), and so does a genuine resurrect (all three writers: the
- * write-time attach, `openSession`'s reopen, Stop's own `refreshLease`) — and
- * still budget-capped, so a permanently broken row cannot run up spend; it
- * just does so with an order of magnitude less churn against every OTHER
- * tenant's rows sharing the same batch window. Losing the failed-set entry is
- * a real cost; the `worker: job failed` handler below is the observability
- * story that replaces it, and it carries the deterministic job id — which
- * encodes the run and epoch — precisely so a vanished job is still traceable.
+ * The job name the removed session closer used (issue #673). An older worker
+ * may have left such jobs in Redis; they complete as a no-op instead of failing
+ * three times as an unknown name.
  */
-export const CLOSER_JOB_OPTS = {
-  ...JOB_RETRY_OPTS,
-  removeOnComplete: true,
-  removeOnFail: true,
-} as const
-
-/**
- * Enqueue one closer job, deduplicated by `(run, epoch)`. Held as a closure over
- * the queue so core never learns that BullMQ exists (hard rule 5): the sweep
- * takes an `enqueueCloser` port and this is the production implementation.
- *
- * Deduplication here is a COST control, never a correctness one. The row stays
- * eligible until a pass stamps a terminal `triage_status`, so a de-duplicated
- * add is simply a later sweep finding the run still eligible and enqueuing it
- * again — the epoch-fenced claim is what makes a duplicate pass safe.
- */
-function closerEnqueuer(queue: Queue): (request: CloserEnqueueRequest) => Promise<void> {
-  return async (request) => {
-    const data = {
-      userId: request.userId,
-      sessionRunId: request.sessionRunId,
-      activationEpoch: request.activationEpoch,
-    }
-    await queue.add(SESSION_CLOSER_JOB, data, {
-      jobId: sessionCloserJobId(data),
-      ...CLOSER_JOB_OPTS,
-    })
-  }
-}
-
-/**
- * Is THIS invocation of the processor the last one BullMQ will make for `job`
- * (issue #184)? Mirrors the ATTEMPT-COUNT ARITHMETIC of `Job.shouldRetryJob`'s
- * own check (bullmq 5.81.5, classes/job.js) — NOT the whole check; see the
- * qualifier below — read at the same point in the lifecycle: our processor
- * runs BEFORE `moveToCompleted`/`moveToFailed` touch `job.attemptsMade`, so
- * during THIS call it still holds the count of attempts that already
- * finished — 0 on the first try, 1 on the second, and so on — never the one
- * in progress. `job.opts.attempts` defaults to 1 when a job was enqueued
- * without a retry policy; every job this worker enqueues carries one
- * (`JOB_RETRY_OPTS`), but the fallback keeps this total for any job shape.
- *
- * ONLY THAT ARITHMETIC, though — `shouldRetryJob` ALSO stops
- * retrying on an `UnrecoverableError` (or `err.name === 'UnrecoverableError'`)
- * and on `job.discarded`, neither of which this function can see: both are
- * evaluated from the thrown ERROR itself, after this attempt has already run,
- * while `isLastAttempt` is computed from attempt bookkeeping alone, before the
- * error is even known. Nothing in the closer throws either today, so the gap
- * is latent — but if one ever does, that job terminates on attempt 1 with
- * `isLastAttempt` still false, and no backoff gets stamped for a row BullMQ
- * has already given up on.
- *
- * WHY THIS MATTERS HERE SPECIFICALLY: it is the seam that keeps ONE enqueued
- * job costing at most ONE row-level closer-backoff failure (see
- * `CloserOptions.isLastAttempt`, packages/core) instead of one per BullMQ
- * retry — three stamps in ~90 seconds would blow straight through the
- * "backoff grows one step per sweep tick" story the docs tell.
- */
-export function isLastAttempt(job: Job): boolean {
-  return (job.attemptsMade ?? 0) + 1 >= (job.opts?.attempts ?? 1)
-}
+export const REMOVED_SESSION_CLOSER_JOB = 'session-closer'
 
 /**
  * Dispatch a BullMQ job to its core-backed runner. Unknown names throw (visible
  * failure).
- *
- * The closer job is gated on the flag HERE: a queue can hold closer jobs
- * enqueued while the flag was on, so a deployment that flips it off must not
- * keep draining that work. The sweep always runs; with the flag off it gets no
- * enqueue port, so it closes leases and clears excerpts and produces nothing.
  */
 async function process(
   job: Job,
-  queue: Queue,
   gateway: Gateway | undefined,
   budget: BudgetEnforcement,
-  flags: { closer: boolean; forgetting: boolean },
+  flags: { forgetting: boolean },
 ): Promise<unknown> {
   switch (job.name) {
     case CONSOLIDATION_JOB:
@@ -220,12 +109,9 @@ async function process(
     case GC_CLIENTS_JOB:
       return runGcClients()
     case SESSION_SWEEP_JOB:
-      // The sweep runs with the closer off too (leases close, excerpts clear);
-      // only the enqueue port is withheld.
-      return runSessionSweep(flags.closer ? closerEnqueuer(queue) : undefined)
-    case SESSION_CLOSER_JOB:
-      if (!flags.closer) return closerDisabled(job.name)
-      return runSessionCloser(job.data, gateway, budget, isLastAttempt(job))
+      return runSessionSweep()
+    case REMOVED_SESSION_CLOSER_JOB:
+      return closerRemoved(job.name)
     case FORGETTING_PASS_JOB:
       if (!flags.forgetting) return forgettingDisabled(job.name)
       return runForgettingPassJob(gateway, budget)
@@ -234,21 +120,20 @@ async function process(
   }
 }
 
-/** A residual forgetting job after the flag was turned off: a completed no-op, as for the closer. */
+/** A residual forgetting job after the flag was turned off: a completed no-op. */
 function forgettingDisabled(jobName: string): { skipped: 'forgetting-disabled' } {
   log().info({ jobName }, 'worker: forgetting pass disabled; skipping residual job')
   return { skipped: 'forgetting-disabled' }
 }
 
 /**
- * A residual closer job that arrived after the closer was disabled. Reported as
- * a completed no-op rather than a failure: a failure would retry three times and
- * then sit in the failed set, which is noise for an operator action that was
- * deliberate.
+ * A residual closer job an older worker enqueued before the closer was removed.
+ * Reported as a completed no-op rather than a failure: a failure would retry
+ * three times and then sit in the failed set, which is noise.
  */
-function closerDisabled(jobName: string): { skipped: 'closer-disabled' } {
-  log().info({ jobName }, 'worker: session closer disabled; skipping residual job')
-  return { skipped: 'closer-disabled' }
+function closerRemoved(jobName: string): { skipped: 'closer-removed' } {
+  log().info({ jobName }, 'worker: session closer removed; skipping residual job')
+  return { skipped: 'closer-removed' }
 }
 
 /**
@@ -279,28 +164,22 @@ export function logBullmqError(source: 'queue' | 'worker', err: unknown): void {
 export async function startQueues(connection: Redis): Promise<WorkerHandles> {
   const queue = new Queue(QUEUE_NAME, { connection })
   queue.on('error', (err) => logBullmqError('queue', err))
-  // The closer and the forgetting pass are the jobs that call a model. Their
-  // gateway and budget are resolved ONCE at boot, by the same builder the
-  // one-shot jobs use (src/closer-deps.ts), so the two worker modes cannot
-  // drift apart again.
-  const { gateway, budget } = buildCloserDeps()
-  const closer = loadSessionCloserConfig()
-  if (closer.enabled) warnCloserDeprecated()
+  // The forgetting pass is the job that calls a model. Its gateway and budget
+  // are resolved ONCE at boot, by the same builder the one-shot jobs use
+  // (src/model-deps.ts), so the two worker modes cannot drift apart again.
+  const { gateway, budget } = buildModelDeps()
+  if (loadSessionCloserConfig().enabled) warnCloserRemoved()
   const forgetting = loadForgettingPassConfig()
-  const flags = { closer: closer.enabled, forgetting: forgetting.enabled }
-  const worker = new Worker(QUEUE_NAME, (job) => process(job, queue, gateway, budget, flags), {
+  const flags = { forgetting: forgetting.enabled }
+  const worker = new Worker(QUEUE_NAME, (job) => process(job, gateway, budget, flags), {
     connection,
   })
   worker.on('error', (err) => logBullmqError('worker', err))
 
   worker.on('failed', (job, err) => {
     // ids + counts + error name only — never job data / memory content (hard
-    // rule 6). This is now the ONLY durable trace of a failed closer pass:
-    // CLOSER_JOB_OPTS removes terminal jobs immediately, so nothing survives in
-    // Redis to inspect afterwards. `jobId` carries the run and epoch for the
-    // closer (the id is derived from them), and `attemptsMade` distinguishes a
-    // transient blip that later succeeded from a run that exhausted its retries
-    // and was then re-enqueued by the next sweep tick.
+    // rule 6). `attemptsMade` distinguishes a transient blip that later
+    // succeeded from a job that exhausted its retries.
     log().error(
       {
         jobId: job?.id,
@@ -338,12 +217,9 @@ export async function startQueues(connection: Redis): Promise<WorkerHandles> {
     },
   )
 
-  // The lease sweep is registered whatever SESSION_CLOSER_ENABLED says. The
-  // Stop heartbeat stores an excerpt either way, and only the sweep closes
-  // crashed sessions and clears excerpts. The closer itself stays default-off
-  // and a real kill switch: with the flag off `process` gives the sweep no
-  // enqueue port and no-ops any closer job already in the queue, so nothing
-  // spends on generation.
+  // The lease sweep is always registered: only the sweep closes crashed
+  // sessions and clears excerpts stored before the heartbeat stopped writing
+  // them.
   await queue.upsertJobScheduler(
     SESSION_SWEEP_JOB,
     { pattern: SESSION_SWEEP_CRON },
@@ -374,7 +250,6 @@ export async function startQueues(connection: Redis): Promise<WorkerHandles> {
   log().info(
     {
       queue: QUEUE_NAME,
-      sessionCloser: closer.enabled,
       forgettingPass: forgetting.enabled,
       gateway: gateway !== undefined,
     },
