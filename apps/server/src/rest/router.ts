@@ -378,8 +378,9 @@ export function restRouter(options: RestRouterOptions): Router {
   // invalid_input, and the path id parses through sessionRunIdSchema so an
   // uppercase spelling is canonicalized rather than matching nothing.
   // The watermark ids are deliberately not projected (the run's events are the
-  // events endpoint's job). `briefedMemories` is the CURRENT activation's snapshot — a reopening startup restamps it — so a
-  // recall reader over a reopened run scopes events by `briefingDeliveredAt`
+  // events endpoint's job). `briefedMemories` is the CURRENT activation's
+  // snapshot — a reopening startup restamps it — so a recall reader over a
+  // reopened run scopes events by `briefingDeliveredAt`
   // (agentSessionRunResponseSchema documents the contract).
   router.get('/api/v1/agent-sessions/:sessionRunId', (req, res) => {
     void guard('agent-sessions.get', res, async () => {

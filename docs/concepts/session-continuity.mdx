@@ -1236,8 +1236,8 @@ Existing tools cover the jobs. The reason not to add one is the JTBD test.
 | Native-only `sessionRunId` on `rememberWithFactsInputSchema` | Must not ride `rememberInputSchema` (import extends it); core's strict parse must accept the extend |
 | `payload` through `writeMemory` and `transitionCommitment` | Native path hardcodes `undefined` / omits payload |
 | Typed provenance read | History redacts payload values by design |
-| REST prompt render + session open/close/heartbeat (shipped) + triage | Prompts are MCP-only; the hook has no MCP client |
-| Closer job + lease-expiry sweep on the worker (shipped) | Crash path never enqueues without a producer; v1 resolve-only |
+| REST prompt render + session open/close/heartbeat (shipped) + triage (removed in step 3) | Prompts are MCP-only; the hook has no MCP client |
+| Closer job (removed in step 3) + lease-expiry sweep on the worker (shipped) | Crash path never enqueues without a producer; v1 resolve-only |
 | Worker image + Compose service (shipped) | Self-host would otherwise enqueue into a void |
 
 ## Relation to threads and reconsolidation

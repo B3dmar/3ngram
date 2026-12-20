@@ -52,6 +52,10 @@ async function bootQueues(closerEnabled: boolean, forgettingEnabled = false) {
     loadForgettingPassConfig: () => ({ enabled: forgettingEnabled }),
     loadBudgetConfig: () => ({ defaultCapUsd: 5, defaultWindowDays: 30 }),
   }))
+  // model-deps.ts reads one constant from @3ngram/core. The real package pulls
+  // in the db layer, drizzle and pg, and loading that cold on the first boot
+  // ran past the 5 s test timeout on CI runners.
+  vi.doMock('@3ngram/core', () => ({ SELFHOST_LIMITS: { stub: 'selfhost-limits' } }))
 
   const sweepRun = vi.fn(async () => ({}))
   const forgettingRun = vi.fn(async () => ({ ran: 'forgetting-pass' }))
@@ -95,6 +99,7 @@ async function bootQueues(closerEnabled: boolean, forgettingEnabled = false) {
 function unmountQueues(): void {
   vi.doUnmock('bullmq')
   vi.doUnmock('@3ngram/config')
+  vi.doUnmock('@3ngram/core')
   vi.doUnmock('../src/jobs/consolidation.js')
   vi.doUnmock('../src/jobs/surfacing.js')
   vi.doUnmock('../src/jobs/gc-clients.js')
