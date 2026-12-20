@@ -70,12 +70,9 @@ each package's `test/` directory; integration files end in `.int.test.ts`.
 | Searching an open commitment leaves its status and audit unchanged | server `integration/parity` (REST and MCP) | `integration (server)` |
 | Proposal walks neither skip nor repeat rows; foreign cursors fail closed | server `integration/proposals-pagination` | `integration (server)` |
 | Account identity is stable within an account and isolated across accounts | server `integration/account-identity` | `integration (server)` |
-| Closer cannot select an unbriefed ID; an empty completion verdict is valid | core `session-closer.test.ts` | `quality (unit)` |
 
-Integration shards are path-gated by `.github/workflows/ci.yml`. The closer's
-deterministic tests prove ID containment and write guards. Whether a model falsely
-classifies a briefed commitment as completed remains model-quality work under
-#166/#224; these tests do not claim to prove that judgment correct.
+Integration shards are path-gated by `.github/workflows/ci.yml`. The session closer and
+its deterministic tests were removed in step 3 of its deprecation (#673).
 
 ## LLM policy in tests
 

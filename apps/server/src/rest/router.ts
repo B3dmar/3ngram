@@ -36,7 +36,6 @@ import {
   getFacts,
   getMemoryById,
   getMemoryHistory,
-  getSessionTriageAttempts,
   type LimitsResolver,
   listEdgeProposalsPage,
   listMemories,
@@ -188,10 +187,9 @@ export function restRouter(options: RestRouterOptions): Router {
   // mountable independent of the MCP Bearer mount.
   router.use('/api/v1', apiOrSessionAuth)
   router.use(searchRouter(options))
-  // Hook-facing session lifecycle (open/close/heartbeat + the debrief render)
-  // and the Stop-nudge handshake (triage/begin + triage/complete). Its own
-  // module for the same reason search has one: these routes share a concern
-  // with each other, not with the memory mirror.
+  // Hook-facing session lifecycle (open/close/heartbeat + the debrief render).
+  // Its own module for the same reason search has one: these routes share a
+  // concern with each other, not with the memory mirror.
   router.use(sessionRouter(options))
   // Tenant settings (the judgment opt-in, issue #225).
   router.use(settingsRouter())
@@ -379,11 +377,10 @@ export function restRouter(options: RestRouterOptions): Router {
   // events route — an unknown/foreign id raises UnknownSessionRunError -> 400
   // invalid_input, and the path id parses through sessionRunIdSchema so an
   // uppercase spelling is canonicalized rather than matching nothing.
-  // `last_message_excerpt` and the watermark ids are deliberately not
-  // projected (the excerpt is content with exactly one consumer, the closer;
-  // the run's events are the events endpoint's job). `briefedMemories` is the
-  // CURRENT activation's snapshot — a reopening startup restamps it — so a
-  // recall reader over a reopened run scopes events by `briefingDeliveredAt`
+  // The watermark ids are deliberately not projected (the run's events are the
+  // events endpoint's job). `briefedMemories` is the CURRENT activation's
+  // snapshot — a reopening startup restamps it — so a recall reader over a
+  // reopened run scopes events by `briefingDeliveredAt`
   // (agentSessionRunResponseSchema documents the contract).
   router.get('/api/v1/agent-sessions/:sessionRunId', (req, res) => {
     void guard('agent-sessions.get', res, async () => {
@@ -408,28 +405,6 @@ export function restRouter(options: RestRouterOptions): Router {
         briefingDeliveredAt: run.briefingDeliveredAt?.toISOString() ?? null,
         briefedMemories: run.briefedMemories,
       })
-    })
-  })
-
-  // GET /api/v1/agent-sessions/:sessionRunId/triage-attempts — the run's
-  // interactive nudge history (issue #203), oldest first. The other half of
-  // the validation bar: nudge ignore-rate needs attempt outcomes (`expired` =
-  // armed with zero writes vs `completed`), which the row's terminal status
-  // alone loses once a run re-arms. The log is bounded (newest
-  // MAX_TRIAGE_ATTEMPT_LOG entries); `count` is the true total ever armed and
-  // `truncated` says when the two disagree. An entry with no `outcome` was
-  // never finalized — in flight while the row is `pending`, abandoned
-  // otherwise. Same id boundary and error shape as the routes above.
-  router.get('/api/v1/agent-sessions/:sessionRunId/triage-attempts', (req, res) => {
-    void guard('agent-sessions.triage-attempts', res, async () => {
-      const sessionRunId = sessionRunIdSchema.parse(req.params.sessionRunId)
-      // ACCESS GUARD: attempt bookkeeping is per-tenant audit data, so read
-      // access is asserted BEFORE the read (self-host allows all).
-      if (options.access) await options.access.assertRead(tenant(req))
-      // Core owns the `truncated` derivation (hard rule 5) — this route is
-      // serialization only, and the payload is already JSON-shaped.
-      const attempts = await getSessionTriageAttempts(tenant(req), sessionRunId)
-      res.status(200).json(attempts)
     })
   })
 
@@ -1122,7 +1097,10 @@ export function restRouter(options: RestRouterOptions): Router {
           lastTriagedEventIds: session.lastTriagedEventIds,
           briefingDeliveredAt: session.briefingDeliveredAt?.toISOString() ?? null,
           briefedMemories: session.briefedMemories,
-          lastMessageExcerpt: session.lastMessageExcerpt ?? null,
+          // DEPRECATED, always null (issue #673): the excerpt column is no longer read
+          // and migration 0060 cleared it. The key stays so an export consumer that
+          // reads it keeps a stable shape; it goes away with a later API release.
+          lastMessageExcerpt: null,
           needsLook: session.needsLook,
           closerFailureCount: session.closerFailureCount,
           closerNextAttemptAt: session.closerNextAttemptAt?.toISOString() ?? null,

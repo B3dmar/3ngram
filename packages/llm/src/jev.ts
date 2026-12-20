@@ -34,10 +34,10 @@ import type {
 export const JEV_DEFAULT_BASE_URL = 'https://api.typesafe.ai'
 
 /** Per-call bound on `state`, in characters. The vendor's state budget is 32K
- * tokens; 64K characters stays well inside it, and the closer sends ~4K. */
+ * tokens; 64K characters stays well inside it, and the forgetting pass splits above 48K. */
 export const MAX_DECIDE_STATE_CHARS = 64_000
 
-/** Per-call bound on the question count. The closer briefs at most 100 rows. */
+/** Per-call bound on the question count. The forgetting pass asks 12. */
 export const MAX_DECIDE_QUESTIONS = 100
 
 const DEFAULT_TIMEOUT_MS = 10_000

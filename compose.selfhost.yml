@@ -181,18 +181,16 @@ services:
       retries: 3
 
   # Background jobs: consolidation proposals, surfacing/overdue, OAuth-client GC,
-  # the session lease-expiry sweep (closes crashed sessions, clears stored
-  # excerpts) and — behind SESSION_CLOSER_ENABLED — the resolve-only closer
-  # (docs/concepts/session-continuity.mdx layer 5). Without this service those
-  # jobs have no runner: the server enqueues nothing and the closer cannot exist
-  # for a self-host deployment.
+  # the session lease-expiry sweep (closes crashed sessions) and, behind
+  # FORGETTING_PASS_ENABLED, the forgetting pass. Without this service
+  # those jobs have no runner.
   worker:
     build:
       context: .
       dockerfile: apps/worker/Dockerfile
     restart: unless-stopped
     # Same split as `server`: app-level secrets (NODE_ENV, LOG_HASH_SALT, the
-    # optional LLM gateway keys the closer needs) come from .env.selfhost, while
+    # optional LLM gateway keys the forgetting pass needs) come from .env.selfhost, while
     # the DB/Redis URLs are derived below from the discrete password var.
     env_file:
       - .env.selfhost
@@ -211,11 +209,6 @@ services:
       # one-shot migrations init, and `environment:` overrides `env_file:`, so it
       # is blanked here. This long-running container connects as app_user only.
       POSTGRES_PASSWORD: ""
-      # Session closer: DEFAULT OFF until its validation bar is measured. Turning
-      # it on also needs LLM_GATEWAY_URL + LLM_GATEWAY_API_KEY (from
-      # .env.selfhost); with either missing every pass reports `no-gateway` and
-      # writes nothing.
-      SESSION_CLOSER_ENABLED: ${SESSION_CLOSER_ENABLED:-false}
       # Forgetting pass: DEFAULT OFF (docs/concepts/forgetting-pass.mdx). Stages
       # proposals only, for tenants that opted in to judgment; needs JEV_*.
       FORGETTING_PASS_ENABLED: ${FORGETTING_PASS_ENABLED:-false}

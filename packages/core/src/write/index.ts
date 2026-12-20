@@ -2,7 +2,6 @@
 export { archiveMemory } from './archive.js'
 export {
   BlockerNotFoundError,
-  type ClosedRunResolveOutcome,
   CommitmentExistsError,
   CommitmentNotFoundError,
   CommitmentStateChangedError,
@@ -14,8 +13,6 @@ export {
   ResolveReasonNotSupportedError,
   type ResolveStatus,
   resolveByMemoryId,
-  // `resolveForClosedRun` is deliberately NOT re-exported — see its doc comment.
-  // The session closer reaches it by deep import; nothing else may.
   transition,
   type WrittenCommitment,
 } from './commitments.js'

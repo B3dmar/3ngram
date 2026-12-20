@@ -292,7 +292,6 @@ export interface ExportAgentSessionRow {
   lastTriagedEventIds: string[]
   briefingDeliveredAt: Date | null
   briefedMemories: BriefedMemory[]
-  lastMessageExcerpt: string | null
   needsLook: boolean
   closerFailureCount: number
   closerNextAttemptAt: Date | null
@@ -553,7 +552,6 @@ export async function readUserDataExport(
       lastTriagedEventIds: agentSessions.lastTriagedEventIds,
       briefingDeliveredAt: agentSessions.briefingDeliveredAt,
       briefedMemories: agentSessions.briefedMemories,
-      lastMessageExcerpt: agentSessions.lastMessageExcerpt,
       needsLook: agentSessions.needsLook,
       closerFailureCount: agentSessions.closerFailureCount,
       closerNextAttemptAt: agentSessions.closerNextAttemptAt,

@@ -23,29 +23,14 @@ export const METERED_EMBED_OPERATIONS = ['memory.embed', 'import.embed', 'search
 export type MeteredEmbedOperation = (typeof METERED_EMBED_OPERATIONS)[number]
 
 /**
- * Canonical metered GENERATION-operation keys — `gateway.complete()` callers.
- * These MUST equal the operation strings the core call sites pass:
- *   - `session.closer` → the resolve-only session closer's single classification
- *     pass (packages/core/src/admin/session-closer.ts).
- * The same drift-guard unit test that pins the embed keys pins these.
- */
-export const METERED_GENERATION_OPERATIONS = ['session.closer'] as const
-export type MeteredGenerationOperation = (typeof METERED_GENERATION_OPERATIONS)[number]
-
-/**
  * Canonical metered JUDGMENT-operation keys — `gateway.decide()` callers
- * (issue #225). Kept apart from the generation keys because the provider, and
+ * (issue #225). Kept apart from the embed keys because the provider, and
  * therefore the price, differs: an `llm_usage` row must say which path billed.
- *   - `session.closer.decide` → the closer's typed pass for tenants that opted
- *     into judgment (issue #229; packages/core/src/admin/session-closer.ts).
  *   - `memory.forget.decide` → one batch of the forgetting pass, for tenants
  *     that opted into judgment (packages/core/src/admin/forgetting-pass.ts).
- * Pinned by the same drift-guard unit test as the other two lists.
+ * Pinned by the same drift-guard unit test as the embed list.
  */
-export const METERED_JUDGMENT_OPERATIONS = [
-  'session.closer.decide',
-  'memory.forget.decide',
-] as const
+export const METERED_JUDGMENT_OPERATIONS = ['memory.forget.decide'] as const
 export type MeteredJudgmentOperation = (typeof METERED_JUDGMENT_OPERATIONS)[number]
 
 /**
@@ -86,25 +71,10 @@ const MAX_EMBED_INPUT_TOKENS = 8192
 const MOST_EXPENSIVE_EMBED_RATE_USD_PER_TOKEN = 0.13 / 1_000_000
 const MAX_EMBED_CALL_COST_USD = MAX_EMBED_INPUT_TOKENS * MOST_EXPENSIVE_EMBED_RATE_USD_PER_TOKEN
 
-// Basis for the closer's generation ceiling: gpt-4o-mini bills $0.60/1M output
-// tokens and $0.15/1M input. The closer's prompt is bounded by construction (a
-// 4,000-char excerpt, at most 100 briefed rows, at most 500 event kinds) and its
-// reply is a short id list, so ~16K input + ~1K output is already generous.
-// Priced at the pessimistic rate for both halves and rounded up, one call cannot
-// plausibly exceed a third of a cent.
-const MAX_CLOSER_CALL_COST_USD = 0.003
-
-// Basis for the closer's JUDGMENT ceiling: the same bounded state (~16K input
-// tokens at most); the provider bills input only. No vendor list price is pinned
-// in this repo, so the ceiling assumes $0.15/1M input — over three times the
-// ~$0.042/1M observed in the 2026-09-19 spike — and rounds up to the
-// generation ceiling. Re-derive it when a list price is published.
-const MAX_CLOSER_DECIDE_CALL_COST_USD = 0.003
-
 // Basis for the forgetting pass's JUDGMENT ceiling: one batch's state is split
 // above 48k characters and Jev refuses more than 64k, so at most ~16K input
 // tokens, plus 12 short server-authored questions. Same pessimistic $0.15/1M
-// input as the closer's judgment, rounded up to the same value.
+// input, rounded up.
 const MAX_FORGET_DECIDE_CALL_COST_USD = 0.003
 
 /**
@@ -117,11 +87,6 @@ export const llmOperations: Readonly<Record<string, LlmOperation>> = {
   'memory.embed': { maxCostUsd: MAX_EMBED_CALL_COST_USD, capabilityClass: 'embed' },
   'import.embed': { maxCostUsd: MAX_EMBED_CALL_COST_USD, capabilityClass: 'embed' },
   search: { maxCostUsd: MAX_EMBED_CALL_COST_USD, capabilityClass: 'embed' },
-  'session.closer': { maxCostUsd: MAX_CLOSER_CALL_COST_USD, capabilityClass: 'generation' },
-  'session.closer.decide': {
-    maxCostUsd: MAX_CLOSER_DECIDE_CALL_COST_USD,
-    capabilityClass: 'generation',
-  },
   'memory.forget.decide': {
     maxCostUsd: MAX_FORGET_DECIDE_CALL_COST_USD,
     capabilityClass: 'generation',
@@ -177,11 +142,7 @@ export function maxRegisteredCostUsd(): number {
  * runtime surprise on the first metered op.
  */
 export function assertMeteredOperationsRegistered(): void {
-  const metered: readonly string[] = [
-    ...METERED_EMBED_OPERATIONS,
-    ...METERED_GENERATION_OPERATIONS,
-    ...METERED_JUDGMENT_OPERATIONS,
-  ]
+  const metered: readonly string[] = [...METERED_EMBED_OPERATIONS, ...METERED_JUDGMENT_OPERATIONS]
   for (const operation of metered) {
     const entry = llmOperations[operation]
     if (entry === undefined) {

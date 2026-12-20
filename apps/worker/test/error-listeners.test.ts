@@ -47,11 +47,6 @@ vi.mock('../src/jobs/session-sweep.js', () => ({
   SESSION_SWEEP_JOB: 'session-sweep',
   runSessionSweep: vi.fn(),
 }))
-vi.mock('../src/jobs/session-closer.js', () => ({
-  SESSION_CLOSER_JOB: 'session-closer',
-  runSessionCloser: vi.fn(),
-  sessionCloserJobId: vi.fn(),
-}))
 vi.mock('../src/jobs/forgetting-pass.js', () => ({
   FORGETTING_PASS_JOB: 'forgetting-pass',
   runForgettingPassJob: vi.fn(),

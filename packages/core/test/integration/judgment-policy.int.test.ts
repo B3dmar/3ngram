@@ -2,7 +2,7 @@
 // Integration — the judgment opt-in (issue #225) through core against the real
 // runtime role: no row reads off, a set is isolated to its tenant, and every set
 // appends a content-free consent record to audit_log. isJudgmentEnabled is what
-// the session closer's production repo delegates to (issue #229).
+// the forgetting pass's production repo delegates to.
 import { closeDb } from '@3ngram/db'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import {
@@ -11,7 +11,6 @@ import {
   resetDomainTables,
   seedUser,
 } from '../../../db/test/integration/helpers.js'
-import { dbSessionCloserRepo } from '../../src/admin/session-closer.js'
 import {
   getJudgmentPolicy,
   isJudgmentEnabled,
@@ -34,16 +33,14 @@ afterAll(async () => {
 })
 
 describe('judgment opt-in through core (runtime role)', () => {
-  it('reads off with no row, for the closer repo too', async () => {
+  it('reads off with no row', async () => {
     expect(await getJudgmentPolicy(userA)).toEqual({ mode: 'off', updatedAt: null })
     expect(await isJudgmentEnabled(userA)).toBe(false)
-    expect(await dbSessionCloserRepo.isJudgmentEnabled(userA)).toBe(false)
   })
 
   it('opts in one tenant only and records each change', async () => {
     await setJudgmentPolicy(userA, 'on', 'user_api')
     expect(await isJudgmentEnabled(userA)).toBe(true)
-    expect(await dbSessionCloserRepo.isJudgmentEnabled(userA)).toBe(true)
     expect(await isJudgmentEnabled(userB)).toBe(false)
 
     await setJudgmentPolicy(userA, 'off', 'user_api')

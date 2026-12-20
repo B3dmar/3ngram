@@ -57,7 +57,7 @@ afterEach(() => {
 describe('createJevGateway decide()', () => {
   it('posts the pinned model, Bearer auth and wire questions to /v1/systemone', async () => {
     const mock = stub(fixture.response)
-    await createJevGateway(CONFIG).decide(fixture.request, 'session.closer.decide')
+    await createJevGateway(CONFIG).decide(fixture.request, 'memory.forget.decide')
     const [url, init] = mock.mock.calls[0] ?? []
     expect(url).toBe('https://jev.test/v1/systemone')
     expect(new Headers(init?.headers).get('authorization')).toBe('Bearer k-secret')

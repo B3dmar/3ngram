@@ -82,61 +82,11 @@ async function readSession(
   return row
 }
 
-/**
- * RE-ARM ON WRITE (docs/concepts/session-continuity.mdx, "Debounce"): *a later
- * provenance event of create / supersede / resolve / unresolve / archive whose
- * id is not in `last_triaged_event_ids` … atomically sets `triage_status` back
- * to `idle`*. `completed` is not terminal.
- *
- * NO SET RESCAN, AND NONE IS POSSIBLE TO NEED. The transaction this expression
- * rides in is INSERTing brand-new `memory_events` rows whose uuidv7 ids are
- * minted now, after the watermark was stamped — so those ids are BY DEFINITION
- * not in the stored set. Membership is already decided by construction;
- * re-reading the jsonb array to confirm it would spend a scan per write to learn
- * something the insert guarantees.
- *
- * FOLDED INTO THE UPDATE THE ATTACH ALREADY RUNS, so the flip is atomic with the
- * lease refresh: one statement, no extra lock, and under READ COMMITTED the CASE
- * is evaluated against the row version this UPDATE takes. The fast attach path
- * holds no row lock, which is exactly why this must be an expression rather than
- * a read-then-write.
- *
- * ONLY `completed` FLIPS.
- *   - `pending` is an attempt in flight, and the events this transaction is
- *     writing are precisely what its `triage/complete` will absorb. Flipping it
- *     would strand the attempt and lose the zero-write check.
- *   - `expired` is left alone ON PURPOSE. The nudge's entry rule
- *     (session-triage.ts) already re-admits an `expired` run on this same
- *     untriaged-event signal, so the observable behaviour matches the page —
- *     while leaving the status alone keeps the page's other rule intact, that a
- *     zero-write continuation must not re-inject on every later Stop. `expired`
- *     is unconditionally closer-eligible either way, so nothing is lost.
- *   - `overflowed` is terminal; `idle` is already armed.
- */
-const rearmTriage = sql`CASE WHEN ${agentSessions.triageStatus} = 'completed' THEN 'idle' ELSE ${agentSessions.triageStatus} END`
-
-/**
- * THE SAME SIGNAL, RECORDED FOR THE CLOSER'S SCAN (issue #183). `needs_look` is
- * what keeps a `completed` row in `agent_sessions_closer_idx`; settled ones are
- * not in it at all, so an attach that lands on a `completed` row must raise it in
- * the same statement that re-arms the status.
- *
- * The two expressions read the SAME old row version and therefore agree, which
- * is the point: {@link rearmTriage} covers the row THIS transaction leaves
- * behind, and the flag covers the row a stamper commits UNDER us — a watermark
- * stamp blocked on our row lock resumes, sees `completed` (its own write), and
- * `settleNeedsLook` cannot see our event because we have not committed. Raising
- * the flag here is the half of that handshake this side owns.
- */
-const flagNeedsLook = sql<boolean>`CASE WHEN ${agentSessions.triageStatus} = 'completed' THEN true ELSE ${agentSessions.needsLook} END`
-
 async function heartbeat(tx: TenantTx, userId: string, id: string, now: Date): Promise<void> {
   await tx
     .update(agentSessions)
     .set({
       lastSeenAt: monotonicLastSeen(now),
-      triageStatus: rearmTriage,
-      needsLook: flagNeedsLook,
     })
     .where(and(eq(agentSessions.userId, userId), eq(agentSessions.id, id)))
 }
@@ -144,7 +94,7 @@ async function heartbeat(tx: TenantTx, userId: string, id: string, now: Date): P
 /**
  * Reopen a stale-lease row and advance its activation epoch. Callers MUST hold
  * the attach lock keyed by the row's CURRENT project (see attachKnownRun) —
- * the epoch is a fence, so a double increment invalidates a closer's claim.
+ * the epoch is a fence, so a double increment would skip an epoch.
  * `lastSeenAt` uses the same monotonic floor as heartbeat: a resurrect that
  * loses a race to a newer heartbeat must not shorten the lease it just revived.
  */
@@ -155,18 +105,6 @@ async function resurrect(tx: TenantTx, userId: string, id: string, now: Date): P
       closedAt: null,
       lastSeenAt: monotonicLastSeen(now),
       activationEpoch: sql`${agentSessions.activationEpoch} + 1`,
-      // Same re-arm as heartbeat: this write attaches a new event id, and the
-      // resurrect branch is still an attach. See {@link rearmTriage}.
-      triageStatus: rearmTriage,
-      needsLook: flagNeedsLook,
-      // GENUINELY RE-ARMED BY NEW WORK (issue #184): the row was closed, is
-      // reopening for a reason that has nothing to do with why a past closer
-      // pass may have failed, and the epoch bump below fences off any backoff
-      // stamp still in flight for the old (closed) generation — see
-      // `recordCloserFailure`. Unconditional, not read-modify-write: this is
-      // the one write in the file that always clears it.
-      closerFailureCount: 0,
-      closerNextAttemptAt: null,
     })
     .where(and(eq(agentSessions.userId, userId), eq(agentSessions.id, id)))
 }

@@ -9,8 +9,7 @@ import { type Account, accountByApiKey, type Store } from './store.ts'
 // The REST calls `3ngram-hook` makes, answered for the account its X-API-Key
 // names (THREENGRAM_API_BASE points the hook here). Session rows are kept
 // apart from memory writes: opening, refreshing and closing one is never
-// logged as a write. Routes the hook calls only behind an opt-in (the Stop
-// nudge's triage and prompt) answer 404, which the hook treats as off.
+// logged as a write.
 
 export type RestReply = { status: number; body?: unknown }
 
