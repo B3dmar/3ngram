@@ -246,3 +246,19 @@ export async function assertPending(promise: Promise<unknown>, label: string): P
   if (state !== pending)
     throw new Error(`${label}: expected still pending, but it ${String(state)}`)
 }
+
+/**
+ * The write order of edge apply and archive: the memory row `FOR UPDATE`, then
+ * (after `proceed` opens) its commitment row. `locked` opens once the memory is held.
+ */
+export async function lockMemoryThenTouchCommitment(
+  tx: TenantTx,
+  memoryId: string,
+  locked: Gate,
+  proceed: Gate,
+): Promise<void> {
+  await tx.execute(sql`SELECT id FROM memories WHERE id = ${memoryId} FOR UPDATE`)
+  locked.open()
+  await proceed.opened
+  await tx.execute(sql`UPDATE commitments SET updated_at = now() WHERE memory_id = ${memoryId}`)
+}
