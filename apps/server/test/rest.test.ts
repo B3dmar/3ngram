@@ -3216,6 +3216,24 @@ describe('GET /api/v1/agent-sessions/:sessionRunId/events', () => {
 // read. Thin-adapter contract only — ownership (UnknownSessionRunError) and the
 // row projection are core/db's job; the route validates the path id, calls core
 // once, and shapes ISO timestamps.
+// Session-closer deprecation step 3 (issue #673): the Stop-nudge handshake and
+// its history read are gone. An authenticated caller gets a plain 404, which a
+// hook installed before the removal treats as "no nudge" (its Stop exits 0).
+describe('removed Stop-nudge routes (issue #673)', () => {
+  it.each([
+    ['POST', '/api/v1/agent-sessions/triage/begin'],
+    ['POST', '/api/v1/agent-sessions/triage/complete'],
+    ['GET', `/api/v1/agent-sessions/${NEW_ID}/triage-attempts`],
+  ])('%s %s answers 404', async (method, path) => {
+    const res = await call(path, {
+      method,
+      key: VALID_KEY,
+      ...(method === 'POST' ? { body: { agent: 'claude-code', sessionId: 'conv-abc' } } : {}),
+    })
+    expect(res.status).toBe(404)
+  })
+})
+
 describe('agent-session run reads (issue #203)', () => {
   const RUN = crypto.randomUUID()
   const ATTEMPT = crypto.randomUUID()
