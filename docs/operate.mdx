@@ -177,20 +177,13 @@ path before declaring the incident closed.
 
 - Metrics counters are wired, but dashboards and alert policies are not
   complete.
-- The session closer is deprecated: its commitment-recall validation bar was
-  measured and not met, and it will be removed (see
-  [Session continuity](/concepts/session-continuity#deprecation)). It ships on
-  the worker with `SESSION_CLOSER_ENABLED=false` by default. With the flag on
-  the resident worker logs a deprecation warning at boot, and so does each
-  one-shot `session-sweep` run. With it off closer jobs
-  no-op and the sweep enqueues none, while the sweep itself, consolidation,
-  surfacing and OAuth-client GC always run. Turning it on later hands the
-  closer every session that closed while it was off and was never triaged,
-  without its excerpt, which the sweep has already cleared; the budget cap
-  bounds that spend. Deploy step 2 of the deprecation (the Stop hook stops sending
-  the last message and the heartbeat route ignores it) only with the flag off:
-  with it on, sessions opened afterwards reach the closer with an empty excerpt,
-  and its passes can still auto-resolve commitments.
+- The session closer was removed in step 3 of its deprecation: its
+  commitment-recall validation bar was measured and not met (see
+  [Session continuity](/concepts/session-continuity#deprecation)).
+  `SESSION_CLOSER_ENABLED` has no effect. Set to true, it makes the resident
+  worker log a warning at boot, and each one-shot `session-sweep` run too. A
+  `session-closer` job that an older worker left in the queue completes as a
+  no-op. The sweep, consolidation, surfacing and OAuth-client GC always run.
 - The forgetting pass ships on the worker but stays `FORGETTING_PASS_ENABLED=false`
   until its eval sets the thresholds and proposals can be reviewed through
   `review_proposals`; with it off the scheduler is removed and its jobs no-op.
