@@ -704,7 +704,8 @@ export async function sweepCommitments(
   // the locked ids so a row that became overdue between the statements (and was
   // never locked) is not expired on a stale view. Evidence staging takes the same
   // row lock (readCommitmentForEvidence, after the memory row); this transaction
-  // takes commitment rows only, in id order, and no memory or lifecycle lock.
+  // takes commitment rows in id order, then a key share on each expired
+  // row's memory via the audit insert; no lifecycle lock.
   const locked = await tx
     .select({ id: commitments.id })
     .from(commitments)
