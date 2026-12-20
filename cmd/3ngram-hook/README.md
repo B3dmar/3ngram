@@ -21,7 +21,7 @@ decisions/commitments) is handled by the `/debrief` skill, not a mechanical hook
 |---------|-----------|-------------|
 | `3ngram-hook briefing` | SessionStart | Fetch `GET /api/v1/briefing?mode=full`, render + locally truncate the markdown briefing, open/refresh the session row, and inject the `sessionRunId` |
 | `3ngram-hook stop` | Stop | Refresh the session lease (`POST /api/v1/agent-sessions/heartbeat`). Never blocks, never prints, always exits 0 |
-| `3ngram-hook heartbeat` | Stop | **Alias for `stop`** — identical behavior. Kept so existing registrations keep working; **Register one or the other, never both** (see below) |
+| `3ngram-hook heartbeat` | Stop | **Alias for `stop`** — identical behavior. Kept so existing registrations keep working. **Register one or the other, never both** (see below) |
 | `3ngram-hook close` | SessionEnd | Stamp `closed_at` by natural key (`POST /api/v1/agent-sessions/close`). One POST with a 1 s timeout, fire-and-forget |
 | `3ngram-hook precheck` | PreToolUse | Surface related memories before Write/Edit/apply_patch (`POST /api/v1/search`) |
 | `3ngram-hook sync [--push\|--pull\|--both]` | (none) | **Deferred** — a no-op (prints "not yet supported" and exits 0); the sync routes do not exist yet. SessionEnd now runs `close` instead |
@@ -103,8 +103,8 @@ Nothing here writes a memory.
   open session. The instruction never tells the agent to switch accounts to fit
   the ID. Propagation remains
   **model-mediated and best-effort**; the server still rejects foreign run IDs.
-- **Stop** (`stop`) keeps the lease live across completed turns. That half is
-  always silent; it never blocks a turn.
+- **Stop** (`stop`) keeps the lease live across completed turns. It never writes to
+  stdout and never blocks a turn.
 - **SessionEnd** (`close`) is best-effort by construction: a killed terminal or a
   failed POST just leaves the row for the lease-expiry sweep.
 

@@ -76,16 +76,6 @@ vi.mock('@3ngram/db', () => ({
       this.expectedFrom = expectedFrom
     }
   },
-  SessionEpochFencedError: class SessionEpochFencedError extends Error {
-    readonly sessionRunId: string
-    readonly expectedEpoch: number
-    constructor(sessionRunId: string, expectedEpoch: number) {
-      super('session activation_epoch no longer matches the epoch this pass is fenced at')
-      this.name = 'SessionEpochFencedError'
-      this.sessionRunId = sessionRunId
-      this.expectedEpoch = expectedEpoch
-    }
-  },
 }))
 
 // Pulled from the mocked module so the thrown shape matches what core catches.
