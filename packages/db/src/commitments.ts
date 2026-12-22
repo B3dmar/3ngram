@@ -402,6 +402,15 @@ const TRANSITION_EVENT_KIND = {
   expired: 'archive',
 } as const satisfies Record<CommitmentStatus, string>
 
+const MAX_MEMORY_MOVE_ATTEMPTS = 3
+
+class CommitmentMemoryMovedError extends Error {
+  constructor() {
+    super('commitment parent memory moved concurrently')
+    this.name = 'CommitmentMemoryMovedError'
+  }
+}
+
 /**
  * Transition a commitment to `to`, in one tenant-scoped transaction. Sets
  * `resolved_at` when entering 'resolved' (and clears it on any other target so a
@@ -421,6 +430,22 @@ const TRANSITION_EVENT_KIND = {
  * @throws {@link IllegalCommitmentTransitionError} DB FSM backstop rejected it.
  */
 export async function transitionCommitment(
+  input: CommitmentTransition,
+): Promise<{ id: string; status: CommitmentStatus }> {
+  for (let attempt = 0; attempt < MAX_MEMORY_MOVE_ATTEMPTS; attempt++) {
+    try {
+      return await transitionCommitmentOnce(input)
+    } catch (error) {
+      if (error instanceof CommitmentMemoryMovedError && attempt + 1 < MAX_MEMORY_MOVE_ATTEMPTS) {
+        continue
+      }
+      throw error
+    }
+  }
+  throw new CommitmentMemoryMovedError()
+}
+
+async function transitionCommitmentOnce(
   input: CommitmentTransition,
 ): Promise<{ id: string; status: CommitmentStatus }> {
   const resolvedAt = input.to === 'resolved' ? sql`now()` : null
@@ -489,10 +514,28 @@ export async function transitionCommitment(
         const [lockedCommitment] = await tx
           .select({ id: commitments.id })
           .from(commitments)
-          .where(and(eq(commitments.userId, input.userId), eq(commitments.id, input.commitmentId)))
+          .where(
+            and(
+              eq(commitments.userId, input.userId),
+              eq(commitments.id, input.commitmentId),
+              eq(commitments.memoryId, existing.memoryId),
+            ),
+          )
           .limit(1)
           .for('update')
-        if (!lockedCommitment) throw new CommitmentNotFoundError(input.commitmentId)
+        if (!lockedCommitment) {
+          const [current] = await tx
+            .select({ memoryId: commitments.memoryId })
+            .from(commitments)
+            .where(
+              and(eq(commitments.userId, input.userId), eq(commitments.id, input.commitmentId)),
+            )
+            .limit(1)
+          if (!current) throw new CommitmentNotFoundError(input.commitmentId)
+          // Parent transfer (carry) moved this commitment while we waited on
+          // the old memory; roll back to release that memory lock and retry.
+          throw new CommitmentMemoryMovedError()
+        }
 
         // THE RESOLVE-PATH EPOCH FENCE (issue #185), now that the lock above is
         // held. A SEPARATE statement, deliberately — it must run on a FRESH
@@ -526,18 +569,24 @@ export async function transitionCommitment(
           .limit(1)
         runId = stampedRunId
       } else {
-        const [memory] = await tx
-          .select({ project: memories.project })
-          .from(memories)
-          .where(and(eq(memories.userId, input.userId), eq(memories.id, existing.memoryId)))
-          .limit(1)
-        // Non-stamped path: attach lock FIRST (via resolveSessionProvenance),
-        // then parent memory FOR KEY SHARE, then UPDATE commitments.
-        runId = await resolveSessionProvenance(tx, input.userId, {
-          sessionRunId: input.sessionRunId,
-          project: memory?.project,
-          now: input.now ?? new Date(),
-        })
+        // ID-only stamped callers bypass resolveSessionProvenance too, even
+        // when stampedSessionEpoch is omitted.
+        if (input.stampedSessionRunId !== undefined) {
+          runId = input.stampedSessionRunId
+        } else {
+          const [memory] = await tx
+            .select({ project: memories.project })
+            .from(memories)
+            .where(and(eq(memories.userId, input.userId), eq(memories.id, existing.memoryId)))
+            .limit(1)
+          // Non-stamped path: attach lock FIRST (via resolveSessionProvenance),
+          // then parent memory FOR KEY SHARE, then UPDATE commitments.
+          runId = await resolveSessionProvenance(tx, input.userId, {
+            sessionRunId: input.sessionRunId,
+            project: memory?.project,
+            now: input.now ?? new Date(),
+          })
+        }
         await tx
           .select({ id: memories.id })
           .from(memories)
@@ -546,21 +595,9 @@ export async function transitionCommitment(
       }
 
       // `expectedFrom` makes the caller's live re-read and this write ATOMIC.
-      // Without it a caller that read the row in an earlier transaction — which
-      // is every caller, since the read has its own withTenant — can lose a race
-      // and still write: the FSM trigger passes `OLD.status = NEW.status`
-      // straight through, so a resolved -> resolved UPDATE succeeds, bumps
-      // `resolved_at`/`updated_at`, and appends a SECOND `resolve` event under a
-      // different session's provenance. Putting the observed status in the WHERE
-      // turns that into a zero-row update the caller can classify. On the
-      // STAMPED path, `locked` means this transaction has held this row's lock
-      // since the SELECT above, so nothing NEW can race this predicate between
-      // then and now either — the WHERE still matters (it is the guard against
-      // the STALE status the caller observed before this transaction even
-      // began), but no concurrent writer can additionally sneak in during this
-      // transaction's own lifetime. The non-stamped path holds no such lock
-      // (see above), so for it the WHERE is doing the whole job, same as
-      // before this file ever added a lock here.
+      // Pinning `memory_id = existing.memoryId` also ensures a concurrent
+      // parent transfer cannot leave us writing a memory_events row against
+      // the superseded parent.
       const [row] = await tx
         .update(commitments)
         .set({
@@ -573,6 +610,7 @@ export async function transitionCommitment(
           and(
             eq(commitments.userId, input.userId),
             eq(commitments.id, input.commitmentId),
+            eq(commitments.memoryId, existing.memoryId),
             ...(input.expectedFrom === undefined
               ? []
               : [eq(commitments.status, input.expectedFrom)]),
@@ -580,13 +618,13 @@ export async function transitionCommitment(
         )
         .returning({ id: commitments.id, status: commitments.status })
       if (!row) {
-        // The row exists (the SELECT above found it), so with `expectedFrom`
-        // set a zero-row update means only one thing: somebody moved it
-        // first — on the stamped path, this transaction has held the row's
-        // lock ever since that SELECT, so "somebody" moved it before this
-        // transaction started, not during it. The epoch fence above already
-        // ran to completion — an epoch mismatch never reaches this branch, it
-        // aborts earlier with SessionEpochFencedError.
+        const [current] = await tx
+          .select({ memoryId: commitments.memoryId })
+          .from(commitments)
+          .where(and(eq(commitments.userId, input.userId), eq(commitments.id, input.commitmentId)))
+          .limit(1)
+        if (!current) throw new CommitmentNotFoundError(input.commitmentId)
+        if (current.memoryId !== existing.memoryId) throw new CommitmentMemoryMovedError()
         if (input.expectedFrom !== undefined) {
           throw new CommitmentStateChangedError(input.commitmentId, input.expectedFrom)
         }

@@ -503,4 +503,151 @@ describe('memories -> commitments lock order barriers (#726)', () => {
     ])
     expect(row.rows[0].status).toBe('resolved')
   })
+
+  it('transitionCommitment retries cleanly when a concurrent carry transfers memory_id', async () => {
+    const m1 = await seedCommitmentMemory(userA, 'predecessor commitment')
+    const m2 = await seedCommitmentMemory(userA, 'successor commitment')
+    const { id: commitmentId } = await createCommitment({
+      userId: userA,
+      memoryId: m1,
+      actorKind: ACTOR,
+    })
+
+    const locked = gate()
+    const proceed = gate()
+    const held = holdOpen(userA, async (tx) => {
+      await tx.execute(sql`SELECT id FROM memories WHERE id = ${m1} FOR UPDATE`)
+      locked.open()
+      await proceed.opened
+      await tx.execute(
+        sql`UPDATE commitments SET memory_id = ${m2}, updated_at = now() WHERE id = ${commitmentId}`,
+      )
+    })
+    await locked.opened
+
+    const transition = track(
+      transitionCommitment({
+        userId: userA,
+        commitmentId,
+        to: 'resolved',
+        actorKind: 'user_mcp',
+        expectedFrom: 'open',
+      }),
+    )
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: held.pid })
+    await assertPending(transition, 'transitionCommitment waiting on m1')
+
+    proceed.open()
+    await held.ready
+    await held.commit()
+
+    await expect(transition).resolves.toEqual({ id: commitmentId, status: 'resolved' })
+    const m1Events = await ownerPool.query(
+      "SELECT count(*) AS n FROM memory_events WHERE memory_id = $1 AND event_kind = 'resolve'",
+      [m1],
+    )
+    const m2Events = await ownerPool.query(
+      "SELECT count(*) AS n FROM memory_events WHERE memory_id = $1 AND event_kind = 'resolve'",
+      [m2],
+    )
+    expect(Number(m1Events.rows[0].n)).toBe(0)
+    expect(Number(m2Events.rows[0].n)).toBe(1)
+  })
+
+  it('stamped transitionCommitment retries cleanly when a concurrent carry transfers memory_id', async () => {
+    const m1 = await seedCommitmentMemory(userA, 'stamped predecessor')
+    const m2 = await seedCommitmentMemory(userA, 'stamped successor')
+    const { id: commitmentId } = await createCommitment({
+      userId: userA,
+      memoryId: m1,
+      actorKind: ACTOR,
+    })
+    const runId = '01890b6e-0000-7000-8000-00000000c727'
+    await ownerPool.query(
+      `INSERT INTO agent_sessions
+         (id, user_id, agent, session_id, source, project, selector, last_seen_at, activation_epoch)
+       VALUES ($1, $2, 'codex', 'conv-727', 'startup', '3ngram', '{"kind":"all"}'::jsonb, $3, 1)`,
+      [runId, userA, NOW],
+    )
+
+    const locked = gate()
+    const proceed = gate()
+    const held = holdOpen(userA, async (tx) => {
+      await tx.execute(sql`SELECT id FROM memories WHERE id = ${m1} FOR UPDATE`)
+      locked.open()
+      await proceed.opened
+      await tx.execute(
+        sql`UPDATE commitments SET memory_id = ${m2}, updated_at = now() WHERE id = ${commitmentId}`,
+      )
+    })
+    await locked.opened
+
+    const stamped = track(
+      transitionCommitment({
+        userId: userA,
+        commitmentId,
+        to: 'resolved',
+        actorKind: 'worker',
+        expectedFrom: 'open',
+        stampedSessionRunId: runId,
+        stampedSessionEpoch: 1,
+      }),
+    )
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: held.pid })
+    await assertPending(stamped, 'stamped transitionCommitment waiting on m1')
+
+    proceed.open()
+    await held.ready
+    await held.commit()
+
+    await expect(stamped).resolves.toEqual({ id: commitmentId, status: 'resolved' })
+    const m1Events = await ownerPool.query(
+      "SELECT count(*) AS n FROM memory_events WHERE memory_id = $1 AND event_kind = 'resolve'",
+      [m1],
+    )
+    const m2Events = await ownerPool.query(
+      "SELECT count(*) AS n FROM memory_events WHERE memory_id = $1 AND event_kind = 'resolve'",
+      [m2],
+    )
+    expect(Number(m1Events.rows[0].n)).toBe(0)
+    expect(Number(m2Events.rows[0].n)).toBe(1)
+  })
+
+  it('id-only stampedSessionRunId stamps provenance without resolveSessionProvenance', async () => {
+    const memoryId = await seedCommitmentMemory(userA, 'id-only stamped run')
+    const { id: commitmentId } = await createCommitment({
+      userId: userA,
+      memoryId,
+      actorKind: ACTOR,
+    })
+    const runId = '01890b6e-0000-7000-8000-00000000c728'
+    // Explicitly closed session: resolveSessionProvenance would drop attribution.
+    await ownerPool.query(
+      `INSERT INTO agent_sessions
+         (id, user_id, agent, session_id, source, project, selector, last_seen_at, closed_at, activation_epoch)
+       VALUES ($1, $2, 'codex', 'conv-728', 'startup', '3ngram', '{"kind":"all"}'::jsonb, $3, $3, 1)`,
+      [runId, userA, NOW],
+    )
+
+    const out = await transitionCommitment({
+      userId: userA,
+      commitmentId,
+      to: 'resolved',
+      actorKind: 'worker',
+      stampedSessionRunId: runId,
+    })
+    expect(out.status).toBe('resolved')
+
+    const ev = await ownerPool.query(
+      "SELECT payload FROM memory_events WHERE memory_id = $1 AND event_kind = 'resolve'",
+      [memoryId],
+    )
+    expect(ev.rows[0]?.payload).toEqual({ sessionRunId: runId })
+    const sess = await ownerPool.query(
+      'SELECT closed_at, activation_epoch FROM agent_sessions WHERE id = $1',
+      [runId],
+    )
+    expect(sess.rows[0].closed_at).not.toBeNull()
+    expect(sess.rows[0].activation_epoch).toBe(1)
+  })
 })

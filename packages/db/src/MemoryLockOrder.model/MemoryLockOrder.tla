@@ -410,6 +410,14 @@ EvCommit ==
 \* Actor 7: EraseAccount (packages/db/src/account-delete.ts)
 \*   account_lifecycle EXCLUSIVE -> memories {M1, M2} NO_KEY_UPDATE
 \*   -> commitments {C1, C2} NO_KEY_UPDATE -> agent_sessions epoch bump
+\*
+\*   MODELING ASSUMPTIONS (documented boundaries, not proven by this spec):
+\*   1. EraseAccount models memories (M1 -> M2) and commitments (C1 -> C2) in
+\*      canonical id order; account-delete.ts issues unordered bulk UPDATEs
+\*      over a tenant's rows (modifying account-delete.ts is out of scope).
+\*   2. CommitmentMemory(c) is fixed in this model; runtime carry transfers
+\*      (M1 -> M2) are guarded in commitments.ts by pinning memory_id in the
+\*      commitment lock/UPDATE predicate and retrying the tx on transfer.
 \* =========================================================================
 \* src: account-delete.ts: await lockAccountLifecycle(tx, userId)
 EraseLockAcct ==
