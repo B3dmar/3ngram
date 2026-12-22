@@ -90,6 +90,7 @@ export async function incrementWindowCounter(
 ): Promise<number> {
   assertKey(key)
   const expire = nowMs + ttlMs
+  // TRUSTED: rate_limits is a pre-tenant system table without RLS
   const result = await getAdminDb().execute<{ points: number | string }>(
     sql`INSERT INTO rate_limits (key, points, expire) VALUES (${key}, 1, ${expire})
         ON CONFLICT (key) DO UPDATE SET
@@ -104,6 +105,7 @@ export async function incrementWindowCounter(
 /** The live count for `key`; 0 when the row is missing or expired. */
 export async function readWindowCounter(key: string, nowMs: number = Date.now()): Promise<number> {
   assertKey(key)
+  // TRUSTED: rate_limits is a pre-tenant system table without RLS
   const result = await getAdminDb().execute<{ points: number | string }>(
     sql`SELECT points FROM rate_limits WHERE key = ${key} AND expire > ${nowMs}`,
   )
@@ -114,5 +116,6 @@ export async function readWindowCounter(key: string, nowMs: number = Date.now())
 /** Remove the counter row for `key` (a no-op when absent). */
 export async function deleteWindowCounter(key: string): Promise<void> {
   assertKey(key)
+  // TRUSTED: rate_limits is a pre-tenant system table without RLS
   await getAdminDb().execute(sql`DELETE FROM rate_limits WHERE key = ${key}`)
 }

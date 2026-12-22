@@ -67,6 +67,7 @@ export async function insertPasswordResetToken(
  * role) is what bypasses RLS, not us.
  */
 export async function consumePasswordResetToken(tokenHash: string): Promise<string | undefined> {
+  // TRUSTED: pre-tenant consume via SECURITY DEFINER auth_consume_password_reset_token
   const result = await getAdminDb().execute<{ user_id: string }>(
     sql`SELECT user_id FROM auth_consume_password_reset_token(${tokenHash})`,
   )
@@ -87,6 +88,7 @@ export async function consumePasswordResetToken(tokenHash: string): Promise<stri
  * resolver (password_reset_tokens has RLS ON). Never log the hash (hard rule 6).
  */
 export async function peekResetToken(tokenHash: string): Promise<string | undefined> {
+  // TRUSTED: pre-tenant advisory peek via SECURITY DEFINER auth_peek_reset_token
   const result = await getAdminDb().execute<{ user_id: string }>(
     sql`SELECT user_id FROM auth_peek_reset_token(${tokenHash})`,
   )
@@ -152,6 +154,7 @@ export async function resetPasswordAtomic(
   tokenHash: string,
   newPasswordHash: string,
 ): Promise<string | undefined> {
+  // TRUSTED: pre-tenant atomic reset via SECURITY DEFINER auth_reset_password
   const result = await getAdminDb().execute<{ user_id: string }>(
     sql`SELECT user_id FROM auth_reset_password(${tokenHash}, ${newPasswordHash})`,
   )

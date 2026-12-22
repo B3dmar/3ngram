@@ -41,6 +41,7 @@ export async function resolveSession(tokenHash: string): Promise<ResolvedSession
   // Raw `execute` rows bypass drizzle's column type mapping, so expires_at
   // arrives as a string from pg; coerce to Date here to honour the typed
   // wrapper contract (userId is a uuid string, which needs no coercion).
+  // TRUSTED: pre-tenant session lookup via SECURITY DEFINER auth_resolve_session
   const result = await getAdminDb().execute<{ user_id: string; expires_at: string }>(
     sql`SELECT user_id, expires_at FROM auth_resolve_session(${tokenHash})`,
   )
