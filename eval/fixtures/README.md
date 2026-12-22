@@ -139,8 +139,9 @@ the bar leaves no held-out margin.
 
 Step 2 refuses a thresholds file that does not match what step 1 writes for the pinned fixture:
 
-- the file version (2 since the amendment);
+- the file version (3 since `#600`, 2 since the amendment);
 - the fixture hash and the label checksum;
+- the core criteria digest (`source.criteriaSha256`);
 - the excluded slices;
 - the rule;
 - a threshold that is null or on the swept grid;

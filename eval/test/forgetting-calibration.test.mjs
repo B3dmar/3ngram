@@ -9,15 +9,21 @@ import { copyFileSync, mkdtempSync, readFileSync, symlinkSync, writeFileSync } f
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
+import { criteriaSha256, runForgettingPass } from '@3ngram/core'
+import { createFakeGateway } from '@3ngram/llm'
 import {
   cliOptions,
+  createFixtureRepo,
   DEFAULT_GOLDEN,
+  EVAL_USER,
+  FORGET_DECIDE_OPERATION,
   formatReport,
   loadGolden,
   runForgettingEval,
   scoreLabels,
   thresholdSweep,
 } from '../src/forgetting-eval.mjs'
+import { recordDecide } from '../src/forgetting-judge-record.mjs'
 import {
   barEvidence,
   CALIBRATION_FAKE_ANSWERS,
@@ -159,10 +165,10 @@ test('thresholds selected on the calibration dev split score another fixture fro
   const selected = { archive: 0.7, supersede: null, conflict: 0.5 }
   assert.deepEqual(calibration.selected, selected)
   assert.match(formatReport(calibration), /selected by the pre-registered rule/)
-  const file = loadFrozenThresholds(selectPath)
+  const file = await loadFrozenThresholds(selectPath)
   assert.deepEqual(
-    [file.source.sha256, file.model, file.thresholds],
-    [CALIBRATION_SHA256, 'fake-judgment', selected],
+    [file.source.sha256, file.source.criteriaSha256, file.model, file.thresholds],
+    [CALIBRATION_SHA256, criteriaSha256(), 'fake-judgment', selected],
   )
 
   const frozen = await runForgettingEval({
@@ -301,6 +307,7 @@ test('the protocol refuses a selection off the fixture and foreign thresholds', 
     source: {
       sha256: CALIBRATION_SHA256,
       labelsSha256: CALIBRATION_LABELS_SHA256,
+      criteriaSha256: criteriaSha256(),
       excludedSlices: [...SELECTION_EXCLUDED_SLICES],
     },
     model: 'jev-x',
@@ -309,15 +316,22 @@ test('the protocol refuses a selection off the fixture and foreign thresholds', 
   const forged = [
     [{ source: { ...good.source, sha256: 'f'.repeat(64) } }, /not selected on the pinned/],
     [{ source: { ...good.source, labelsSha256: 'f'.repeat(64) } }, /pinned label checksum/],
+    [{ source: { ...good.source, criteriaSha256: undefined } }, /criteriaSha256 must be a sha256/],
+    [{ source: { ...good.source, criteriaSha256: 'not-hex' } }, /criteriaSha256 must be a sha256/],
+    [
+      { source: { ...good.source, criteriaSha256: 'f'.repeat(64) } },
+      /criteriaSha256 does not match/,
+    ],
     [{ rule: { ...SELECTION_RULE, archive: { minPrecision: 0.9, minProposals: 10 } } }, /rule/],
-    // A file from before the 2026-12-05 amendment was selected over the excluded slices too.
-    [{ version: 1 }, /version must be 2/],
+    // Files from before the 2026-12-05 amendment or before criteria digest binding are refused.
+    [{ version: 1 }, /version must be 3/],
+    [{ version: 2 }, /version must be 3/],
     [{ source: { ...good.source, excludedSlices: [] } }, /excludedSlices/],
     [{ thresholds: { ...good.thresholds, archive: 0.83 } }, /archive must be null or a swept/],
     [{ thresholds: { ...good.thresholds, conflict: 2 } }, /conflict must be null or a swept/],
   ]
   for (const [edit, refusal] of forged) {
-    assert.throws(() => loadFrozenThresholds(write({ ...good, ...edit })), refusal)
+    await assert.rejects(() => loadFrozenThresholds(write({ ...good, ...edit })), refusal)
   }
   await assert.rejects(
     runForgettingEval({ outPath: out, thresholdsPath: write(good) }),
@@ -419,7 +433,67 @@ test('the selection sweep leaves out slices production never sends (amendment 20
   assert.deepEqual([at50.threshold, at50.correct, at50.proposed], [0.5, 21, 26])
   assert.deepEqual(calibration.thresholds.excludedSlices, ['recurring-episodic'])
   const file = JSON.parse(readFileSync(selectPath, 'utf8'))
-  assert.deepEqual([file.version, file.source.excludedSlices], [2, ['recurring-episodic']])
+  assert.deepEqual([file.version, file.source.excludedSlices], [3, ['recurring-episodic']])
   assert.equal(calibration.splits.all.falseCollapses.recurringEpisodic, 30)
   assert.match(formatReport(calibration), /left out of the sweep: recurring-episodic/)
+})
+
+async function captureSelectionAndRequests() {
+  const dir = tmp()
+  const selectPath = join(dir, 'thresholds.json')
+  const outPath = join(dir, 'out.json')
+  await runForgettingEval({
+    goldenPath: CALIBRATION_GOLDEN,
+    answersPath: CALIBRATION_FAKE_ANSWERS,
+    outPath,
+    selectPath,
+  })
+  const answers = JSON.parse(readFileSync(CALIBRATION_FAKE_ANSWERS, 'utf8'))
+  const asked = recordDecide(
+    createFakeGateway({ decisions: { [FORGET_DECIDE_OPERATION]: answers } }),
+  )
+  const { repo } = createFixtureRepo(golden.candidates)
+  await runForgettingPass(EVAL_USER, { gateway: asked.gateway, repo, now: golden.now })
+  return { dir, selectPath, outPath, firstRequest: asked.requests[0] }
+}
+
+test('a 1-word preamble mutation refutes frozen thresholds', async () => {
+  const { selectPath, outPath, firstRequest } = await captureSelectionAndRequests()
+  const [preamble] = firstRequest.state.split(/\n`+json\n/)
+  assert.equal(criteriaSha256({ preamble }), criteriaSha256())
+  const mutatedPreamble = preamble.replace('untrusted', 'trusted')
+  assert.notEqual(mutatedPreamble, preamble)
+  const digest = criteriaSha256({ preamble: mutatedPreamble })
+  await assert.rejects(() => loadFrozenThresholds(selectPath, digest), /criteriaSha256/)
+  await assert.rejects(
+    runForgettingEval({ outPath, thresholdsPath: selectPath, criteriaSha256: digest }),
+    /criteriaSha256/,
+  )
+  assert.equal(fileSha256(CALIBRATION_GOLDEN), CALIBRATION_SHA256)
+})
+
+test('a 1-word criterion mutation refutes frozen thresholds', async () => {
+  const { dir, selectPath, outPath, firstRequest } = await captureSelectionAndRequests()
+  const base = firstRequest.questions.p0.criteria.supersede_older
+  assert.equal(
+    criteriaSha256({ shapeOverrides: { pair: { criteria: { supersede_older: base } } } }),
+    criteriaSha256(),
+  )
+  const mutated = base.replace('replaces', 'updates')
+  assert.notEqual(mutated, base)
+  const digest = criteriaSha256({
+    shapeOverrides: { pair: { criteria: { supersede_older: mutated } } },
+  })
+  const selection = JSON.parse(readFileSync(selectPath, 'utf8'))
+  const mutatedPath = join(dir, 'mutated-criterion.json')
+  writeFileSync(
+    mutatedPath,
+    JSON.stringify({ ...selection, source: { ...selection.source, criteriaSha256: digest } }),
+  )
+  await assert.rejects(() => loadFrozenThresholds(mutatedPath), /criteriaSha256/)
+  await assert.rejects(
+    runForgettingEval({ outPath, thresholdsPath: mutatedPath }),
+    /criteriaSha256/,
+  )
+  assert.equal(labelsSha256(golden.labels), CALIBRATION_LABELS_SHA256)
 })
