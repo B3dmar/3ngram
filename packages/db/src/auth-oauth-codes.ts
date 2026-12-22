@@ -144,6 +144,7 @@ export async function deleteOauthCode(userId: string, codeHash: string): Promise
  * verify): a failed exchange burns the code, it can never be retried.
  */
 export async function consumeOauthCode(codeHash: string): Promise<ConsumedOauthCode | undefined> {
+  // TRUSTED: pre-tenant code consumption via SECURITY DEFINER auth_consume_oauth_code
   const result = await getAdminDb().execute<{
     user_id: string
     client_id: string

@@ -71,6 +71,7 @@ const clientColumns = {
  * violation is a programming bug and may surface as the generic 500.
  */
 export async function registerClient(client: NewOAuthClient): Promise<OAuthClientRow> {
+  // TRUSTED: oauth_clients is a pre-auth system table without RLS
   const [row] = await getAdminDb()
     .insert(oauthClients)
     .values({
@@ -94,6 +95,7 @@ export async function registerClient(client: NewOAuthClient): Promise<OAuthClien
 export async function materializeClientMetadata(
   document: ClientIdMetadataDocument,
 ): Promise<OAuthClientRow | undefined> {
+  // TRUSTED: oauth_clients is a pre-auth system table; upserts CIMD metadata rows
   const [row] = await getAdminDb()
     .insert(oauthClients)
     .values({
@@ -118,6 +120,7 @@ export async function materializeClientMetadata(
 
 /** Fetch one registration by its unique client_id, or undefined when none exists. */
 export async function getClientByClientId(clientId: string): Promise<OAuthClientRow | undefined> {
+  // TRUSTED: oauth_clients is a pre-auth system table; lookup precedes tenant binding
   const [row] = await getAdminDb()
     .select(clientColumns)
     .from(oauthClients)
@@ -135,6 +138,7 @@ export async function getClientByClientId(clientId: string): Promise<OAuthClient
  * exchange and its rejection is the caller's to catch + log redacted.
  */
 export async function updateLastUsedAt(clientId: string): Promise<void> {
+  // TRUSTED: oauth_clients is a global system table; stamps last_used_at for GC
   await getAdminDb()
     .update(oauthClients)
     .set({ lastUsedAt: sql`now()` })
@@ -367,6 +371,7 @@ function hasNoTokensOrCodes() {
  * only — the caller (core gc) logs counts (hard rule 6).
  */
 export async function listGarbageCollectableClients(cutoff: Date): Promise<string[]> {
+  // TRUSTED: oauth_clients is a system table; auth_client_has_grants checks RLS tables
   const rows = await getAdminDb()
     .select({ clientId: oauthClients.clientId })
     .from(oauthClients)
@@ -407,6 +412,7 @@ export async function listGarbageCollectableClients(cutoff: Date): Promise<strin
  */
 export async function deleteClients(clientIds: string[]): Promise<number> {
   if (clientIds.length === 0) return 0
+  // TRUSTED: oauth_clients is a system table; auth_lock_collectable_client_codes guards grants
   return getAdminDb().transaction(async (tx) => {
     const picked = await tx.execute<{ ids: string[] }>(
       sql`SELECT auth_lock_collectable_client_codes(${sql.param(clientIds)}::text[]) AS ids`,
@@ -446,6 +452,7 @@ export const OAUTH_CODE_PURGE_BATCH = 1000
  * unlocked.
  */
 export async function purgeExpiredOauthCodes(limit = OAUTH_CODE_PURGE_BATCH): Promise<number> {
+  // TRUSTED: tenant-less GC purge via SECURITY DEFINER auth_purge_expired_oauth_codes
   const result = await getAdminDb().execute<{ n: number }>(
     sql`SELECT auth_purge_expired_oauth_codes(${limit}::integer) AS n`,
   )

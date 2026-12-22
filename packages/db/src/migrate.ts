@@ -28,6 +28,7 @@ function migrationUrl(): string {
 }
 
 export async function runMigrations(): Promise<void> {
+  // TRUSTED: owner migration pool used solely for DDL migrations and role provisioning
   const pool = new pg.Pool({ connectionString: migrationUrl(), max: 1 })
   try {
     const db = drizzle(pool)

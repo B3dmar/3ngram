@@ -22,6 +22,7 @@ export function getPool(): pg.Pool {
   if (!pool) {
     const url = process.env.DATABASE_URL
     if (!url) throw new Error('DATABASE_URL is not set')
+    // TRUSTED: package-internal runtime pool; callers bind tenant via withTenant()
     pool = new pg.Pool({ connectionString: url })
   }
   return pool
@@ -159,6 +160,7 @@ export async function lockEmailVerification(tx: TenantTx, userId: string): Promi
  * do NOT touch user-owned tables through this handle (their RLS would fail
  * closed with no app.user_id set, which is the point).
  */
+// TRUSTED: pre-tenant system-table handle; RLS fails closed on user-owned tables
 export function getAdminDb(): NodePgDatabase {
   return getDb()
 }

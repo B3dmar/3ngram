@@ -70,6 +70,7 @@ export async function replaceEmailVerificationTokens(
   userId: string,
   token: NewEmailVerificationToken,
 ): Promise<boolean> {
+  // TRUSTED: pre-tenant resend via SECURITY DEFINER auth_resend_email_verification
   const result = await getAdminDb().execute<{ minted: boolean }>(
     sql`SELECT auth_resend_email_verification(${userId}, ${token.tokenHash}, ${token.clientProofHash}, ${token.expiresAt}) AS minted`,
   )
@@ -80,6 +81,7 @@ export async function peekEmailVerificationToken(
   tokenHash: string,
   clientProofHash: string,
 ): Promise<string | undefined> {
+  // TRUSTED: pre-tenant token check via SECURITY DEFINER auth_peek_email_verification_token
   const result = await getAdminDb().execute<{ user_id: string }>(
     sql`SELECT user_id FROM auth_peek_email_verification_token(${tokenHash}, ${clientProofHash})`,
   )
@@ -90,6 +92,7 @@ export async function verifyEmailTokenAtomic(
   tokenHash: string,
   clientProofHash: string,
 ): Promise<string | undefined> {
+  // TRUSTED: pre-tenant verify via SECURITY DEFINER auth_verify_email
   const result = await getAdminDb().execute<{ user_id: string }>(
     sql`SELECT user_id FROM auth_verify_email(${tokenHash}, ${clientProofHash})`,
   )

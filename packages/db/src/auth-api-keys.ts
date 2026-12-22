@@ -44,6 +44,7 @@ export interface ApiKeyMetadata {
  * function filters `revoked_at IS NULL`), so a revoked key never resolves.
  */
 export async function resolveApiKey(keyHash: string): Promise<ResolvedApiKey | undefined> {
+  // TRUSTED: pre-tenant API key resolution via SECURITY DEFINER auth_resolve_api_key
   const result = await getAdminDb().execute<{ user_id: string }>(
     sql`SELECT user_id FROM auth_resolve_api_key(${keyHash})`,
   )

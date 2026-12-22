@@ -71,7 +71,9 @@ function toVectorLiteral(vector) {
 async function main() {
   const golden = JSON.parse(readFileSync(goldenSetPath, 'utf8'))
   const embeddings = JSON.parse(readFileSync(embeddingsPath, 'utf8')).memories
+  // TRUSTED: dev seed uses owner client solely to upsert the dev user row
   const owner = new pg.Client({ connectionString: requireEnv('DATABASE_URL_UNPOOLED') })
+  // TRUSTED: dev seed opens runtime app_user client and sets app.user_id in tx
   const runtime = new pg.Client({ connectionString: requireEnv('DATABASE_URL') })
   await owner.connect()
   await runtime.connect()

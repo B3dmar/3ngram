@@ -107,6 +107,7 @@ type ForcedRow = {
  * silent catch — a probe error propagates as a plain Error to the caller.
  */
 export async function assertRlsInForce(options: RlsGuardOptions = {}): Promise<void> {
+  // TRUSTED: live RLS health probe queries pg_roles and pg_class without tenant context
   const db = options.db ?? getAdminDb()
   const expectedRole = options.expectedRole ?? process.env.RUNTIME_DB_ROLE ?? DEFAULT_RUNTIME_ROLE
   const forcedTables = options.forcedTables ?? readForcedTenantTables()

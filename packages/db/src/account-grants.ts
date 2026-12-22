@@ -44,6 +44,7 @@ export interface AccountGrant {
  * must. It throws on a database error; never turn that into an empty list.
  */
 export async function listAccountGrants(loginUserId: string): Promise<AccountGrant[]> {
+  // TRUSTED: account_grants is a system table; auth_list_account_grants is SECURITY DEFINER
   const result = await getAdminDb().execute<{ account_user_id: string; label: string }>(
     sql`SELECT account_user_id, label FROM auth_list_account_grants(${loginUserId}::uuid)`,
   )
@@ -64,6 +65,7 @@ export async function grantAccount(
 ): Promise<boolean> {
   const parsed = accountGrantLabelSchema.parse(label)
   try {
+    // TRUSTED: account_grants is a system table; auth_grant_account is SECURITY DEFINER
     const result = await getAdminDb().execute<{ inserted: boolean }>(
       sql`SELECT auth_grant_account(${loginUserId}::uuid, ${accountUserId}::uuid, ${parsed}) AS inserted`,
     )
@@ -88,6 +90,7 @@ export async function withdrawAccount(
   loginUserId: string,
   accountUserId: string,
 ): Promise<boolean> {
+  // TRUSTED: account_grants is a system table; auth_withdraw_account is SECURITY DEFINER
   const result = await getAdminDb().execute<{ existed: boolean }>(
     sql`SELECT auth_withdraw_account(${loginUserId}::uuid, ${accountUserId}::uuid) AS existed`,
   )
