@@ -100,9 +100,8 @@ export async function lockAccountLifecycleShared(tx: TenantTx, userId: string): 
 }
 
 /**
- * Serialize the single-open-session attach decision for a tenant/project.
- * Uniqueness is on (user_id, agent, session_id), not project — FOR SHARE on an
- * existing row cannot block a concurrent INSERT of a different session.
+ * Serialize stale-run resurrection for a tenant/project so concurrent writers
+ * carrying the same stale run ID bump activation_epoch once (#178).
  */
 export async function lockSessionAttach(
   tx: TenantTx,

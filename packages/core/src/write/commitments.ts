@@ -250,7 +250,7 @@ export async function resolveCommitmentByMemoryId(
     current,
     'resolved',
     actorKind,
-    undefined,
+    null,
     resolutionReason,
     sourceProposal,
   )

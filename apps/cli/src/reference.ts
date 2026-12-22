@@ -56,7 +56,7 @@ export const CLI_COMMANDS: readonly CliCommandReference[] = [
   {
     name: 'remember',
     usage:
-      'remember  --type <t> --topic <t> --content <c> [--scope --project --tags --due --owner]',
+      'remember  --type <t> --topic <t> --content <c> [--scope --project --tags --due --owner --session-run-id]',
     summary: 'Append a typed memory through the REST-backed SDK client.',
     sdkCall: 'client.remember(input)',
     requestSchema: 'remember',
@@ -107,6 +107,12 @@ export const CLI_COMMANDS: readonly CliCommandReference[] = [
         name: '--owner',
         value: '<owner>',
         description: 'Commitments only: who owns the commitment.',
+      },
+      {
+        name: '--session-run-id',
+        value: '<uuid>',
+        description:
+          'Optional session run UUID to attribute the write to. Omitted defaults to null (unattributed).',
       },
     ],
     examples: [

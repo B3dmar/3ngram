@@ -29,7 +29,7 @@ Flags override environment variables. `--base-url` expects the REST origin witho
 
 Append a typed memory through the REST-backed SDK client.
 
-**Usage:** `3ngram remember  --type <t> --topic <t> --content <c> [--scope --project --tags --due --owner]`  
+**Usage:** `3ngram remember  --type <t> --topic <t> --content <c> [--scope --project --tags --due --owner --session-run-id]`  
 **SDK call:** `client.remember(input)`
 
 ### Options
@@ -44,6 +44,7 @@ Append a typed memory through the REST-backed SDK client.
 | `--tags &lt;tag[,tag]>` | no | yes | Repeatable; comma-separated values are flattened and trimmed. |
 | `--due &lt;iso-instant>` | no | no | Commitments only: explicit deadline as a UTC ISO-8601 instant ending in Z (at most millisecond precision). Past it, briefing reports the commitment overdue. |
 | `--owner &lt;owner>` | no | no | Commitments only: who owns the commitment. |
+| `--session-run-id &lt;uuid>` | no | no | Optional session run UUID to attribute the write to. Omitted defaults to null (unattributed). |
 
 ### Examples
 

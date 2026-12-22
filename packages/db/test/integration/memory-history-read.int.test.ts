@@ -283,8 +283,7 @@ function eventsByKind(history: Awaited<ReturnType<typeof historyOf>>) {
 }
 
 describe('memory history session provenance (#262)', () => {
-  // Two leased-open runs on the project, so the single-open-session floor
-  // never attaches a write that omitted the id: "without provenance" stays so.
+  // Seed two runs so bound RUN_A provenance contrasts with unattributed writes (#745).
   beforeEach(async () => {
     await seedRun(userId, RUN_A, '3ngram')
     await seedRun(userId, RUN_B, '3ngram')

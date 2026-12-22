@@ -262,7 +262,7 @@ export const sessionRunIdField = sessionRunIdSchema
   .nullable()
   .optional()
   .describe(
-    'Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write.',
+    'Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write.',
   )
 
 /**

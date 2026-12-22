@@ -492,9 +492,10 @@ inputs. `.strict()` stays; stored provenance payloads still accept only UUIDs.
 
 **How the value gets there.**
 
-1. The caller may pass an opaque `sessionRunId` or explicit null as a
-   **native-only** field. Null saves without attribution and bypasses all
-   session lookup, attachment, lease refresh, resurrection and triage re-arming.
+1. The caller may pass an opaque `sessionRunId` or explicit `null` (or omit it) as a
+   **native-only** field. Both `null` and omission save without attribution and
+   bypass all session lookup, attachment, lock acquisition, lease refresh and
+   resurrection.
    A UUID resolves to a tenant-owned `agent_sessions` row. Session
    provenance (`agent` on the row) is derived server-side; a client-supplied
    provenance agent is rejected. **`project` on `remember` / `revise` is the
@@ -505,9 +506,11 @@ inputs. `.strict()` stays; stored provenance payloads still accept only UUIDs.
    ours) **fails the write** — that is a cross-tenant probe. An **explicitly
    closed** row of *this* tenant: the write succeeds with payload unset. A
    **stale-lease or implicitly closed** row of this tenant: treat as implicit
-   close, resurrect, then attach, in one transaction (see Lease). Bookkeeping
-   going stale must not destroy curated writes, and must not silently drop
-   attribution because a sweeper has not run yet.
+   close, resurrect, then attach, in one transaction serialized under the
+   `(user_id, row.project)` advisory attach lock and `SELECT ... FOR UPDATE` on
+   the session row (see Lease). Bookkeeping going stale must not destroy curated
+   writes, and must not silently drop attribution because a sweeper has not run
+   yet.
 2. Transports copy, they do not invent. MCP writes stay `user_mcp`; REST writes stay
    `user_api`. Session provenance is payload, not `actor_kind`. Reintroducing
    `capture_hook` is forbidden (migration 0010).
@@ -519,26 +522,28 @@ inputs. `.strict()` stays; stored provenance payloads still accept only UUIDs.
    the lifecycle call share one captured backend and credential. The instruction
    permits attribution only when the intended connector's
    `describe_environment.account.id` matches. An unavailable identity or
-   credential exposes no run ID. Agents verify the intended connector's account;
+   credential exposes no run ID, and suppressed sessions (secondary git worktrees
+   and `THREENGRAM_HOOK_ROLE=subagent`) skip all network and lifecycle calls while
+   still emitting the no-run fallback instruction on `SessionStart` when stdin
+   carries a `session_id`. Agents verify the intended connector's account;
    an unverified target defers the write. For a verified account without a
    matching run ID, the instruction permits `sessionRunId: null` only when the
-   target tool's input schema accepts null. Unsupported or unknown support
-   defers the write. Omission is not a fallback for this case: (4) may attach
-   another conversation's run and re-arm its closer. The hook's
-   account selection stays with the launch environment; the connector selects
-   the write's account, never the scope or project. Concurrent hooked
-   sessions and agents that omit the field fall through to (4). Do not claim the
+   target tool's input schema accepts null (omission also stays unattributed on
+   current servers, while `null` protects writes against older servers too).
+   The hook's account selection stays with the launch environment; the connector
+   selects the write's account, never the scope or project. Do not claim the
    hooked path always sends the id. The Stop hook heartbeats **unconditionally**,
    so the lease stays fresh during *completed* turns.
-4. **Single-open-session default is the floor** (vanilla MCP and hooked sessions
-   that omitted the id). If the write omits `sessionRunId` and the tenant has
-   exactly one leased-open row for that project, the write path MAY attach it.
-   Zero or many → leave payload unset. Time-window guesses are out; they collide.
-   Serialize that decision with a **tenant/project advisory lock** (the same
-   genus as `auth_resend_email_verification`). `FOR SHARE` on the existing row
-   does not block a concurrent INSERT of a different session — uniqueness is on
-   `(user_id, agent, session_id)`, not project — so it cannot prevent the
-   phantom. Zero or many at commit → leave payload unset.
+4. **No single-open heuristic on omitted `sessionRunId`** (#745). MCP and REST
+   write requests carry no verified caller harness, worktree or conversation
+   identity, so omitting `sessionRunId` cannot distinguish a foreground run from
+   an unrelated background caller, CLI invocation or surviving `2 -> 1` session
+   after a sibling closes or expires — nor `project IS NULL` when `project` is
+   omitted — and attaching on omission would silently refresh an unrelated run's
+   lease and delay `sweepExpiredLeases`. Unidentified writes (`sessionRunId`
+   omitted or `null`) stay unattributed and leave `agent_sessions` untouched.
+   Stale-lease resurrection of an explicit owned `sessionRunId` still serializes
+   under the `(user_id, project)` advisory attach lock + `FOR UPDATE`.
 
 Payload schema (JSON keys are spelling-sensitive — the index must use the same
 spelling):
@@ -1298,7 +1303,7 @@ prose here.
 | 0 | ~~Verify Codex blocking `Stop`~~ | **Done** |
 | 1 | ~~Settle stores vs trigger vs closer~~ | **This page** (converged 2026-08-21) |
 | 2 | Migration: `agent_sessions` (lease, unique `(user_id, agent, session_id)`, RLS) + `sessionRunId` expression index + payload schema + import-boundary `sessionRunId` reject | Table count 26 → 27 |
-| 3 | ~~Native-only `sessionRunId` plumbing; model-mediated pass-through as best-effort; single-open default as the floor~~ | Attribution is server-validated; hooked path is not "always" |
+| 3 | ~~Native-only `sessionRunId` plumbing; model-mediated pass-through as best-effort; explicit-ID-only attribution (revised in #745)~~ | Attribution is server-validated; omitted/null writes never borrow an open run |
 | 4 | ~~Typed provenance read (bounded, paginated)~~ | Closer and nudge can list this run's writes |
 | 5a | ~~REST open / close (natural key, no epoch) / heartbeat / prompt render~~ | Natural-key addressing, idempotency and the lease/epoch rules hold under RLS |
 | 5b | ~~Hook SessionStart **and a heartbeat-only Stop** that also snapshots `last_assistant_message`. Compact re-injects `sessionRunId`~~ | Lease stays live across completed turns; resume/compact/crash still hold |

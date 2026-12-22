@@ -191,23 +191,32 @@ describe('revise archive disposition (issue #217, runtime role)', () => {
     expect(await archiveEvents(userB)).toEqual([])
   })
 
-  it('attributes the event to the single leased-open session for the project', async () => {
+  it('attributes the archive event only when sessionRunId is passed explicitly (#745)', async () => {
     const { row: session } = await openAgentSession(userA, {
       agent: 'claude-code',
       sessionId: 'disposition-session',
       source: 'startup',
       project: PROJECT,
     })
-    const id = await write(userA, 'decision', 'attributed archive', { project: PROJECT })
+    const omittedId = await write(userA, 'decision', 'unattributed archive', { project: PROJECT })
+    const boundId = await write(userA, 'decision', 'attributed archive', { project: PROJECT })
 
-    await archive(userA, [id])
+    await archive(userA, [omittedId])
+    await archive(userA, [boundId], { sessionRunId: session.id })
 
     const events = await archiveEvents(userA)
-    expect(events.at(-1)).toEqual({
-      memory_id: id,
-      actor_kind: 'user_mcp',
-      payload: { disposition: 'archive', sessionRunId: session.id },
-    })
+    expect(events.slice(-2)).toEqual([
+      {
+        memory_id: omittedId,
+        actor_kind: 'user_mcp',
+        payload: { disposition: 'archive' },
+      },
+      {
+        memory_id: boundId,
+        actor_kind: 'user_mcp',
+        payload: { disposition: 'archive', sessionRunId: session.id },
+      },
+    ])
   })
 
   it('an unowned sessionRunId fails the whole batch before anything is archived', async () => {
