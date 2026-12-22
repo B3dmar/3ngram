@@ -70,8 +70,7 @@ function makeTx(reads: SessionRead[]) {
   const read = async (rowLocked: boolean) => {
     rowLocks.push(rowLocked)
     const row = queue.shift()
-    // A queue entry may be an ARRAY to script a multi-row result — the
-    // single-open probe selects up to two rows and branches on the count.
+    // A queue entry may be an ARRAY when scripting a multi-row SELECT result.
     if (Array.isArray(row)) return row
     return row === undefined ? [] : [row]
   }
@@ -313,49 +312,27 @@ describe('assertSessionRunOwned', () => {
   })
 })
 
-describe('attachSingleOpen (omitted sessionRunId)', () => {
-  const attachOmitted = (tx: FakeTx, now = NOW) =>
-    resolveSessionProvenance(tx, USER, { project: PROJECT, now })
+describe('unidentified writes (omitted or null sessionRunId)', () => {
+  it.each([undefined, null] as const)(
+    'returns undefined without locking or querying tx when sessionRunId is %s',
+    async (sessionRunId) => {
+      const throwingTx = new Proxy(
+        {},
+        {
+          get() {
+            throw new Error('tx should not be accessed when sessionRunId is unidentified')
+          },
+        },
+      ) as FakeTx
 
-  it('row-locks the single-open probe, then heartbeats and attaches', async () => {
-    // Same read->write gap the attachKnownRun re-read closes: close is a bare
-    // UPDATE of closed_at that never takes the advisory lock, so without the row
-    // lock this write could attribute itself to a session just ended.
-    const { tx, updates, rowLocks } = makeTx([[leased()]])
-
-    await expect(attachOmitted(tx)).resolves.toBe(RUN)
-
-    expect(lockSessionAttach).toHaveBeenCalledTimes(1)
-    expect(rowLocks).toEqual([true])
-    expect(updates).toHaveLength(1)
-    expectMonotonicLastSeen(updates[0] as Record<string, unknown>, NOW)
-  })
-
-  it('leaves the write unattributed when the locked row turns out closed', async () => {
-    // Belt to the planner's braces: state the decision in code rather than rely
-    // on EvalPlanQual having excluded the row from the result.
-    const { tx, updates } = makeTx([[leased(NOW)]])
-
-    await expect(attachOmitted(tx)).resolves.toBeUndefined()
-
-    expect(updates).toHaveLength(0)
-  })
-
-  it('leaves the write unattributed when the locked row lease has expired', async () => {
-    const { tx, updates } = makeTx([[stale()]])
-
-    await expect(attachOmitted(tx)).resolves.toBeUndefined()
-
-    expect(updates).toHaveLength(0)
-  })
-
-  it('leaves the write unattributed on zero or many open sessions', async () => {
-    for (const rows of [[], [leased(), { ...leased(), id: 'other' }]]) {
-      const { tx, updates } = makeTx([rows])
-      await expect(attachOmitted(tx)).resolves.toBeUndefined()
-      expect(updates).toHaveLength(0)
-    }
-  })
+      for (const project of [PROJECT, null, undefined]) {
+        await expect(
+          resolveSessionProvenance(throwingTx, USER, { sessionRunId, project, now: NOW }),
+        ).resolves.toBeUndefined()
+      }
+      expect(lockSessionAttach).not.toHaveBeenCalled()
+    },
+  )
 })
 
 describe('attachKnownRun fast paths (no lock taken)', () => {

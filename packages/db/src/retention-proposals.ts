@@ -260,6 +260,7 @@ export async function acceptRetentionProposal(
       memoryId: open.memoryId,
       actorKind,
       policy: 'disposition',
+      sessionRunId: null,
       sourceProposal: { proposalKind: 'retention', proposalId },
     })
     if (archived.outcome === 'rejected') {

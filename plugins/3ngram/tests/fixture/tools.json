@@ -293,7 +293,7 @@
           }
         },
         "sessionRunId": {
-          "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write.",
+          "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write.",
           "anyOf": [
             {
               "type": "string",
@@ -375,7 +375,7 @@
           "enum": ["open", "waiting", "resolved", "expired"]
         },
         "sessionRunId": {
-          "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write.",
+          "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write.",
           "anyOf": [
             {
               "type": "string",
@@ -433,7 +433,7 @@
               "description": "The memories to act on, 1-50 unique ids. Each id gets its own outcome; one bad id never fails the others."
             },
             "sessionRunId": {
-              "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write.",
+              "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write.",
               "anyOf": [
                 {
                   "type": "string",
@@ -486,7 +486,7 @@
               }
             },
             "sessionRunId": {
-              "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write.",
+              "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write.",
               "anyOf": [
                 {
                   "type": "string",
@@ -562,7 +562,7 @@
               "enum": ["supersedes", "updates"]
             },
             "sessionRunId": {
-              "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write.",
+              "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write.",
               "anyOf": [
                 {
                   "type": "string",

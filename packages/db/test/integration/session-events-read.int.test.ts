@@ -141,8 +141,7 @@ describe('listSessionEvents', () => {
 
   it('never surfaces an event whose payload lacks the key', async () => {
     await write(uidA, { sessionRunId: RUN_A })
-    // A project with no leased-open session: the single-open default finds zero
-    // rows, so this write's event carries no payload at all.
+    // A write without sessionRunId lands unattributed with no payload key.
     const unattributed = await write(uidA, { project: 'no-open-session' })
     const page = await read(uidA, RUN_A, { limit: 10 })
 
