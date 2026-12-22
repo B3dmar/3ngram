@@ -279,9 +279,16 @@ test('the deterministic per-task totals match the committed fixtures (both cost 
       // `pendingResolution`. Input and description unchanged (no embeddings
       // regen); CLI and REST unchanged. MEASURED on pre-staging b7808d2 plus
       // this change, not summed.
-      mcp: [45984, 369688, 91485],
+      // MCP -65/-520/-127, REST -65/-65/-65 (#745, explicit sessionRunId):
+      // `sessionRunIdField` drops the "Omit to attach the single leased-open
+      // session..." sentence and aligns omission with null. Tool descriptions
+      // unchanged (no embeddings regen); CLI runtime added `--session-run-id`
+      // while CLI_SURFACE fixture stays unchanged. MEASURED on staging 9861d894.
+      // +308/+2464/+601 (issue #768): the optional `outsideFilter` pointer on
+      // the search output schema.
+      mcp: [46227, 371632, 91959],
       cli: [333, 1236, 1236],
-      rest: [5566, 6583, 6583],
+      rest: [5501, 6518, 6518],
     },
   )
 })

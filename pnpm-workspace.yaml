@@ -50,8 +50,18 @@ overrides:
   # GHSA-6pq8-jhm2-2vcw (<=6.16.0). Transitive under express (^6.14.0) and body-parser
   # (^6.15.2); nothing direct can reach it. Re-cut 2026-11-05 from <6.16.0.
   qs@<6.16.1: ^6.16.1
+  # GHSA-rfgr-cjwv-66j6 (>=7.0.0 <7.8.6): quadratic ReDoS when parsing a crafted range string.
+  # Transitive under bullmq 5.81.6, which pins semver 7.8.5 exactly; bullmq parses only Redis
+  # server version strings, never user input. Every other consumer already resolves 7.8.6.
+  # Added 2026-12-21 (7.8.6 published 2026-11-02; Dependabot #98).
+  semver@>=7.0.0 <7.8.6: ^7.8.6
   # GHSA-68fv-2mgg-jv7q (<1.2.2). Transitive under postcss (vite/vitest); nothing direct reaches it.
   source-map-js@<1.2.2: ^1.2.2
+  # GHSA-p4f5-76q4-ffq7 (critical, >=8.3.0 <8.3.7): unescaped virtual-module IDs let an HTTP
+  # request to a network-exposed dev server execute code. Dev only: transitive under vitest
+  # 4.1.12 (^6 || ^7 || ^8); nothing here runs a Vite dev server, let alone with --host. Held to
+  # the 8.3 line. Added 2026-12-21 (8.3.7 published 2026-11-09; Dependabot #99).
+  vite@>=8.3.0 <8.3.7: '>=8.3.7 <8.4.0'
 
 # Supply-chain posture (docs/contributing.mdx — active npm worm era).
 # pnpm 11 reads these from pnpm-workspace.yaml, NOT .npmrc (.npmrc is auth/registry only in v11).

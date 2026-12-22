@@ -90,6 +90,7 @@ async function runRemember(argv: string[], io: Io): Promise<void> {
       tags: { type: 'string', multiple: true },
       due: { type: 'string' },
       owner: { type: 'string' },
+      'session-run-id': { type: 'string' },
     },
     allowPositionals: false,
   })
@@ -109,6 +110,7 @@ function rememberArgs(values: Record<string, unknown>): RememberToolArgsV2 {
     memoryType: memoryType as RememberToolArgsV2['memoryType'],
     topic,
     content,
+    sessionRunId: typeof values['session-run-id'] === 'string' ? values['session-run-id'] : null,
   }
   if (typeof values.scope === 'string') args.scope = values.scope
   if (typeof values.project === 'string') args.project = values.project

@@ -1,5 +1,19 @@
 # @3ngram/core
 
+## 0.27.0
+
+### Minor Changes
+
+- 08a0921: MCP `search` can name one clearly stronger match that a type or project filter excluded, in a new optional `outsideFilter` field (id, type, topic, score, scope and project; no content). Off by default behind `SEARCH_OUTSIDE_FILTER_HINT_ENABLED`; `hits`, ranking and paging are unchanged, and the pointer never crosses the scope filter.
+
+### Patch Changes
+
+- 9100a04: Require an explicit tenant-owned `sessionRunId` to attach, heartbeat, or resurrect a session run on native memory writes (`attachSingleOpen` removed). Omitting `sessionRunId` now behaves like `null`: writes save unattributed without borrowing or refreshing any unrelated open run (including across sole-open foreground runs, `2 -> 1` close/expiry transitions, and `project: null`), resolution/retention proposal acceptance passes `sessionRunId: null`, and `3ngram remember` defaults `sessionRunId` to `null` with a new optional `--session-run-id <uuid>` flag.
+- Updated dependencies [9100a04]
+- Updated dependencies [08a0921]
+  - @3ngram/schema@0.21.0
+  - @3ngram/db@0.24.0
+
 ## 0.26.0
 
 ### Minor Changes

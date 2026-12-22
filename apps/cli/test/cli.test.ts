@@ -124,7 +124,12 @@ describe('remember command', () => {
     expect(calls).toEqual([
       {
         method: 'remember',
-        payload: { memoryType: 'note', topic: 'tsconfig', content: 'use NodeNext' },
+        payload: {
+          memoryType: 'note',
+          topic: 'tsconfig',
+          content: 'use NodeNext',
+          sessionRunId: null,
+        },
       },
     ])
     expect(out.join('\n')).toContain('remembered note 11111111-1111-1111-1111-111111111111')
@@ -163,6 +168,7 @@ describe('remember command', () => {
       scope: 'work',
       project: '3ngram',
       tags: ['a', 'b', 'c'],
+      sessionRunId: null,
     })
   })
 
@@ -193,7 +199,54 @@ describe('remember command', () => {
       content: 'c',
       dueAt: '2026-11-30T17:00:00Z',
       owner: 'release-captain',
+      sessionRunId: null,
     })
+  })
+
+  it('forwards --session-run-id verbatim and surfaces 400 validation errors from the server', async () => {
+    const runId = '01890b6e-0000-7000-8000-0000000000aa'
+    const { client, calls } = stubClient({ remember: REMEMBER_OUT })
+    const { io } = captureIo(client)
+
+    const okCode = await run(
+      ['remember', '--type', 'note', '--topic', 't', '--content', 'c', '--session-run-id', runId],
+      io,
+    )
+    expect(okCode).toBe(0)
+    expect(calls[0]?.payload).toEqual({
+      memoryType: 'note',
+      topic: 't',
+      content: 'c',
+      sessionRunId: runId,
+    })
+
+    const badClient = stubClient({
+      throws: new ThreengramApiError(400, 'invalid_input', 'sessionRunId: Invalid UUID'),
+    })
+    const bad = captureIo(badClient.client)
+    const badCode = await run(
+      [
+        'remember',
+        '--type',
+        'note',
+        '--topic',
+        't',
+        '--content',
+        'c',
+        '--session-run-id',
+        'not-a-uuid',
+      ],
+      bad.io,
+    )
+    expect(badCode).toBe(1)
+    expect(badClient.calls[0]?.payload).toEqual({
+      memoryType: 'note',
+      topic: 't',
+      content: 'c',
+      sessionRunId: 'not-a-uuid',
+    })
+    expect(bad.err.join('\n')).toContain('400 invalid_input')
+    expect(bad.err.join('\n')).toContain('sessionRunId')
   })
 
   it('--json prints the raw SDK response', async () => {

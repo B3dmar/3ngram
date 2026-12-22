@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 // Native write-time session provenance (docs/concepts/session-continuity.mdx).
 // Runtime role, real RLS. Import never calls this path.
-import { SESSION_LEASE_MS } from '@3ngram/schema'
+import { SESSION_LEASE_MS, SESSION_SWEEP_GRACE_MS } from '@3ngram/schema'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { withTenant } from '../../src/client.js'
 import { writeMemory } from '../../src/memory-write.js'
 import { UnknownSessionRunError } from '../../src/session-provenance.js'
+import { sweepExpiredLeases } from '../../src/session-sweep.js'
 import { closePools, ownerPool, resetDomainTables, seedUser } from './helpers.js'
 
 const RUN_A = '01890b6e-0000-7000-8000-0000000000aa'
@@ -35,6 +37,7 @@ async function seedSession(opts: {
   userId: string
   id: string
   sessionId: string
+  agent?: string
   project: string | null
   lastSeenAt: Date
   closedAt: Date | null
@@ -42,9 +45,22 @@ async function seedSession(opts: {
   await ownerPool.query(
     `INSERT INTO agent_sessions
        (id, user_id, agent, session_id, source, project, selector, last_seen_at, closed_at, activation_epoch)
-     VALUES ($1, $2, 'codex', $3, 'startup', $4, '{"kind":"all"}'::jsonb, $5, $6, 1)`,
-    [opts.id, opts.userId, opts.sessionId, opts.project, opts.lastSeenAt, opts.closedAt],
+     VALUES ($1, $2, $3, $4, 'startup', $5, '{"kind":"all"}'::jsonb, $6, $7, 1)`,
+    [
+      opts.id,
+      opts.userId,
+      opts.agent ?? 'codex',
+      opts.sessionId,
+      opts.project,
+      opts.lastSeenAt,
+      opts.closedAt,
+    ],
   )
+}
+
+async function sessionRow(id: string) {
+  const r = await ownerPool.query('SELECT * FROM agent_sessions WHERE id = $1', [id])
+  return r.rows[0]
 }
 
 async function eventPayload(memoryId: string): Promise<unknown> {
@@ -164,40 +180,112 @@ describe('writeMemory session provenance', () => {
     expect(row.rows[0].activation_epoch).toBe(1)
   })
 
-  it('omitted id attaches the single leased-open session for the project', async () => {
+  it('stamps only the bound run when two runs are open across harnesses', async () => {
+    const seenA = new Date(NOW.getTime() - 60_000)
+    const seenB = new Date(NOW.getTime() - 90_000)
     await seedSession({
       userId: uid,
       id: RUN_A,
-      sessionId: 'only',
+      sessionId: 'claude-live',
+      agent: 'claude-code',
       project: '3ngram',
-      lastSeenAt: NOW,
-      closedAt: null,
-    })
-    const written = await writeMemory(memoryInput(uid))
-    expect(await eventPayload(written.id)).toEqual({ sessionRunId: RUN_A })
-  })
-
-  it('omitted id leaves payload unset when zero or many open sessions match', async () => {
-    const none = await writeMemory(memoryInput(uid, { project: 'empty-project' }))
-    expect(await eventPayload(none.id)).toBeNull()
-
-    await seedSession({
-      userId: uid,
-      id: RUN_A,
-      sessionId: 'one',
-      project: '3ngram',
-      lastSeenAt: NOW,
+      lastSeenAt: seenA,
       closedAt: null,
     })
     await seedSession({
       userId: uid,
       id: RUN_B,
-      sessionId: 'two',
+      sessionId: 'codex-live',
+      agent: 'codex',
+      project: '3ngram',
+      lastSeenAt: seenB,
+      closedAt: null,
+    })
+    const beforeB = await sessionRow(RUN_B)
+    const written = await writeMemory(memoryInput(uid, { sessionRunId: RUN_A }))
+    expect(await eventPayload(written.id)).toEqual({ sessionRunId: RUN_A })
+    expect((await sessionRow(RUN_A)).last_seen_at.toISOString()).toBe(NOW.toISOString())
+    expect(await sessionRow(RUN_B)).toEqual(beforeB)
+  })
+
+  it('omitted and null sessionRunId leave the sole open run untouched and do not delay sweep', async () => {
+    const seen = new Date(NOW.getTime() - 60_000)
+    await seedSession({
+      userId: uid,
+      id: RUN_A,
+      sessionId: 'only-foreground',
+      agent: 'claude-code',
+      project: '3ngram',
+      lastSeenAt: seen,
+      closedAt: null,
+    })
+    const before = await sessionRow(RUN_A)
+    const omitted = await writeMemory(memoryInput(uid))
+    const explicitNull = await writeMemory(memoryInput(uid, { sessionRunId: null }))
+
+    expect(await eventPayload(omitted.id)).toBeNull()
+    expect(await eventPayload(explicitNull.id)).toBeNull()
+    expect(await sessionRow(RUN_A)).toEqual(before)
+
+    const sweepAt = new Date(seen.getTime() + SESSION_LEASE_MS + SESSION_SWEEP_GRACE_MS + 1_000)
+    const swept = await withTenant(uid, (tx) => sweepExpiredLeases(tx, uid, sweepAt, 10))
+    expect(swept.map((s) => s.sessionRunId)).toEqual([RUN_A])
+    expect((await sessionRow(RUN_A)).closed_at?.toISOString()).toBe(sweepAt.toISOString())
+  })
+
+  it('2 -> 1 transition across harnesses leaves the sole survivor untouched on omitted id', async () => {
+    const seenA = new Date(NOW.getTime() - 60_000)
+    const expiredB = new Date(NOW.getTime() - SESSION_LEASE_MS - 60_000)
+    await seedSession({
+      userId: uid,
+      id: RUN_A,
+      sessionId: 'survivor',
+      agent: 'claude-code',
+      project: '3ngram',
+      lastSeenAt: seenA,
+      closedAt: null,
+    })
+    await seedSession({
+      userId: uid,
+      id: RUN_B,
+      sessionId: 'other',
+      agent: 'codex',
       project: '3ngram',
       lastSeenAt: NOW,
       closedAt: null,
     })
-    const many = await writeMemory(memoryInput(uid))
-    expect(await eventPayload(many.id)).toBeNull()
+    const beforeA = await sessionRow(RUN_A)
+    const twoOpen = await writeMemory(memoryInput(uid))
+    expect(await eventPayload(twoOpen.id)).toBeNull()
+    expect(await sessionRow(RUN_A)).toEqual(beforeA)
+
+    await ownerPool.query('UPDATE agent_sessions SET closed_at = $2 WHERE id = $1', [RUN_B, NOW])
+    const afterClose = await writeMemory(memoryInput(uid))
+    expect(await eventPayload(afterClose.id)).toBeNull()
+    expect(await sessionRow(RUN_A)).toEqual(beforeA)
+
+    await ownerPool.query(
+      'UPDATE agent_sessions SET closed_at = NULL, last_seen_at = $2 WHERE id = $1',
+      [RUN_B, expiredB],
+    )
+    const afterExpiry = await writeMemory(memoryInput(uid))
+    expect(await eventPayload(afterExpiry.id)).toBeNull()
+    expect(await sessionRow(RUN_A)).toEqual(beforeA)
+  })
+
+  it('omitted sessionRunId with missing project never attaches to an open null-project run', async () => {
+    const seen = new Date(NOW.getTime() - 60_000)
+    await seedSession({
+      userId: uid,
+      id: RUN_A,
+      sessionId: 'unscoped',
+      project: null,
+      lastSeenAt: seen,
+      closedAt: null,
+    })
+    const before = await sessionRow(RUN_A)
+    const written = await writeMemory(memoryInput(uid, { project: undefined }))
+    expect(await eventPayload(written.id)).toBeNull()
+    expect(await sessionRow(RUN_A)).toEqual(before)
   })
 })

@@ -4520,7 +4520,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                   },
                   "tags": {
                     "default": [],
@@ -4892,7 +4892,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                   }
                 },
                 "type": "object"
@@ -6617,7 +6617,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                   },
                   "status": {
                     "enum": [
@@ -6726,7 +6726,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                       }
                     },
                     "required": [
@@ -6766,7 +6766,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                       },
                       "tags": {
                         "description": "New tag list, replacing the old one (order is significant). Omitted: unchanged.",
@@ -6872,7 +6872,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                       },
                       "tags": {
                         "description": "Tags of the successor. Omitted: inherited from the predecessor.",

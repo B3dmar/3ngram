@@ -92,9 +92,6 @@ async function committed(id = RUN): Promise<SessionState> {
 const attachKnown = (now = NOW) =>
   track(withTenant(uid, (tx) => resolveSessionProvenance(tx, uid, { sessionRunId: RUN, now })))
 
-const attachOmitted = (now = NOW) =>
-  track(withTenant(uid, (tx) => resolveSessionProvenance(tx, uid, { project: PROJECT, now })))
-
 const startErase = () => track(withTenant(uid, (tx) => eraseAccountData(tx, uid, NOW)))
 
 /** Park a transaction holding the session row's lock, as a pause point for others. */
@@ -215,7 +212,7 @@ describe('attach vs explicit close (claim 2)', () => {
   })
 })
 
-describe('omitted-id attach: zero/one/many holds at commit (claim 3)', () => {
+describe('omitted and null sessionRunId do not lock or attach (claim 3)', () => {
   const openSecond = (tx: TenantTx) =>
     openSession(
       tx,
@@ -230,55 +227,36 @@ describe('omitted-id attach: zero/one/many holds at commit (claim 3)', () => {
       NOW,
     )
 
-  it('an in-flight open of a second session makes the attach wait, then count many', async () => {
-    await seedSession({ lastSeenAt: NOW })
+  it('omitted and null complete immediately while openSession holds the attach lock', async () => {
+    const seen = new Date(NOW.getTime() - 60_000)
+    await seedSession({ lastSeenAt: seen })
     const opener = holdOpen(uid, openSecond)
     await opener.ready
 
-    const attach = attachOmitted()
-    await waitForLockWait({ locktype: 'advisory', blockedBy: opener.pid })
-    await assertPending(attach, 'attach')
+    await expect(
+      withTenant(uid, (tx) => resolveSessionProvenance(tx, uid, { project: PROJECT, now: NOW })),
+    ).resolves.toBeUndefined()
+    await expect(
+      withTenant(uid, (tx) =>
+        resolveSessionProvenance(tx, uid, { sessionRunId: null, project: PROJECT, now: NOW }),
+      ),
+    ).resolves.toBeUndefined()
 
     await opener.commit()
-    // Two leased-open sessions in the project at commit: ambiguous, so the
-    // write lands unattributed and refreshes neither lease.
-    expect(await attach).toBeUndefined()
-    expect((await committed()).last_seen_at.toISOString()).toBe(NOW.toISOString())
+    expect((await committed()).last_seen_at.toISOString()).toBe(seen.toISOString())
   })
 
-  it('an attach that counted one holds that count until commit: a concurrent open queues', async () => {
-    await seedSession({ lastSeenAt: NOW })
-    const attach = holdOpen(uid, (tx) =>
-      resolveSessionProvenance(tx, uid, { project: PROJECT, now: NOW }),
-    )
-    expect(await attach.ready).toBe(RUN)
-
-    const opener = withTenant(uid, openSecond)
-    await waitForLockWait({ locktype: 'advisory', blockedBy: attach.pid })
-    await assertPending(opener, 'open')
-    const open = await ownerPool.query(
-      `SELECT count(*)::int AS n FROM agent_sessions WHERE user_id = $1 AND closed_at IS NULL`,
-      [uid],
-    )
-    expect((open.rows[0] as { n: number }).n).toBe(1)
-
-    await attach.commit()
-    expect((await opener).created).toBe(true)
-  })
-
-  it('a close holding the only open row makes the attach wait, then attribute nothing', async () => {
+  it('omitted sessionRunId completes immediately while close holds the sole open row', async () => {
     const seen = new Date(NOW.getTime() - 60_000)
     await seedSession({ lastSeenAt: seen })
     const close = holdOpen(uid, (tx) => closeSession(tx, uid, KEY, NOW))
     await close.ready
 
-    const attach = attachOmitted()
-    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: close.pid })
-    await assertPending(attach, 'attach')
+    await expect(
+      withTenant(uid, (tx) => resolveSessionProvenance(tx, uid, { project: PROJECT, now: NOW })),
+    ).resolves.toBeUndefined()
 
     await close.commit()
-    expect(await attach).toBeUndefined()
-    // No heartbeat onto the session the tenant just ended.
     expect((await committed()).last_seen_at.toISOString()).toBe(seen.toISOString())
   })
 })

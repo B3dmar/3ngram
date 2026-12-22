@@ -81,6 +81,11 @@ export interface DashboardPageOptions {
   access?: AccessGate | undefined
   /** Scope policy re-applied on every page so continuations cannot widen. */
   retrievalPolicy?: RetrievalPolicy | undefined
+  /**
+   * Look for a clearly stronger match outside the type/project filter on the
+   * first page (issue #768). Default off; never crosses the scope filter.
+   */
+  outsideFilterHint?: boolean | undefined
 }
 
 interface PolicyBoundOptions {

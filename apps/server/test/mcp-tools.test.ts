@@ -938,6 +938,28 @@ describe('search tool', () => {
     })
   })
 
+  it('passes the outside-filter flag to core and emits a content-free pointer (#768)', async () => {
+    const outside = { ...HIT, id: '33333333-3333-4333-8333-333333333333', memoryType: 'note' }
+    searchDashboardPage.mockResolvedValue(pageOf([HIT], { outsideFilter: outside }))
+    const result = await call(
+      'search',
+      { query: 'sdk pin', memoryType: 'decision' },
+      ctx({ outsideFilterHint: true }),
+    )
+    expect(result.isError).toBeFalsy()
+    expect(searchDashboardPage.mock.calls[0]?.[3]).toMatchObject({ outsideFilterHint: true })
+    expect(result.structuredContent).toMatchObject({ count: 1, hits: [{ id: MEMO_ID }] })
+    const { content, contentLength, truncated, ...pointer } = outside
+    expect(result.structuredContent?.outsideFilter).toEqual(pointer)
+  })
+
+  it('omits the outside-filter pointer when core returns none (#768)', async () => {
+    searchDashboardPage.mockResolvedValue(pageOf([HIT]))
+    const result = await call('search', { query: 'sdk pin', memoryType: 'decision' }, ctx())
+    expect(searchDashboardPage.mock.calls[0]?.[3]).not.toHaveProperty('outsideFilterHint')
+    expect(result.structuredContent).not.toHaveProperty('outsideFilter')
+  })
+
   // #319: commitment lifecycle is a separate axis from memory status — every
   // projection x order labels a commitment hit, and never fabricates one.
   const RESOLVED = {

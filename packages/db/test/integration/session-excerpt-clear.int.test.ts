@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Migration 0060 (closer deprecation step 3, issue #673): every stored
 // `agent_sessions.last_message_excerpt` is NULLed, FORCE ROW LEVEL SECURITY is
-// back on afterwards, and the column itself is still there (v1.20.0 drops it).
+// back on afterwards, and the column itself is still there (a later release (#728) drops it).
 //
 // WHAT THE REPLAY PROVES. `agent_sessions` is FORCE RLS and its policy matches no
 // row while `app.user_id` is unset, so an owner UPDATE that is NOT a superuser
@@ -58,7 +58,7 @@ describe('migration 0060 clears session excerpts', () => {
   })
 
   it('keeps the column in the database but out of the Drizzle schema', async () => {
-    // The column drops in v1.20.0. Until then v1.18.0 code, which still names it,
+    // The column drops in a later release (#728). Until then v1.18.0 code, which still names it,
     // runs against this schema, and v1.19.0 code must not (Drizzle INSERTs name
     // every column in the TS table).
     const result = await ownerPool.query(

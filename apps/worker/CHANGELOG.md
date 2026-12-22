@@ -1,5 +1,15 @@
 # @3ngram/worker
 
+## 1.20.0
+
+### Patch Changes
+
+- Updated dependencies [9100a04]
+- Updated dependencies [08a0921]
+  - @3ngram/schema@0.21.0
+  - @3ngram/core@0.27.0
+  - @3ngram/config@0.10.0
+
 ## 1.19.0
 
 ### Minor Changes

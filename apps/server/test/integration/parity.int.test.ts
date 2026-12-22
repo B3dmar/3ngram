@@ -155,52 +155,194 @@ afterAll(async () => {
 // --- SUCCESS-PAYLOAD parity for the 5 mirrored ops -------------------------
 
 describe('A4 remember parity (REST x-api-key ≡ MCP Bearer, same tenant)', () => {
-  it('explicit null works through both transports and accounts without borrowing an open run', async () => {
-    const project = 'explicit-unattributed-parity'
+  it('omitted and null stay unattributed across 1-run and 2->1 transitions while bound and foreign enforce parity', async () => {
+    const project = 'explicit-attribution-parity'
     for (const [userId, key, token] of [
       [userAId, keyA, tokenA],
       [userBId, keyB, tokenB],
     ] as const) {
-      const runId = crypto.randomUUID()
+      const runA = crypto.randomUUID()
+      const runB = crypto.randomUUID()
       await ownerPool.query(
         `INSERT INTO agent_sessions
          (id, user_id, agent, session_id, source, project, selector, last_seen_at, triage_status, needs_look)
-         VALUES ($1, $2, 'codex', $4, 'startup', $3, '{"kind":"all"}', now() - interval '1 minute', 'completed', false)`,
-        [runId, userId, project, runId],
+         VALUES
+           ($1, $2, 'claude-code', $4, 'startup', $3, '{"kind":"all"}', now() - interval '2 minutes', 'completed', false),
+           ($5, $2, 'codex', $6, 'startup', $3, '{"kind":"all"}', now() - interval '2 minutes', 'completed', false)`,
+        [runA, userId, project, runA, runB, runB],
       )
-      const before = await ownerPool.query('SELECT * FROM agent_sessions WHERE id = $1', [runId])
-      const input = {
-        memoryType: 'note',
-        topic: 'unattributed',
-        scope: 'work',
-        project,
-        sessionRunId: null,
-      }
-      const restRes = await rest('/api/v1/memories', {
+      await ownerPool.query('UPDATE agent_sessions SET closed_at = now() WHERE id = $1', [runB])
+      const before = await ownerPool.query('SELECT * FROM agent_sessions WHERE id = $1', [runA])
+
+      const restNull = await rest('/api/v1/memories', {
         method: 'POST',
         key,
-        body: { ...input, content: `rest-${crypto.randomUUID()}` },
+        body: {
+          memoryType: 'note',
+          topic: 'null',
+          content: `rest-null-${crypto.randomUUID()}`,
+          scope: 'work',
+          project,
+          sessionRunId: null,
+        },
       })
-      expect(restRes.status).toBe(201)
+      expect(restNull.status).toBe(201)
+      const restOmitted = await rest('/api/v1/memories', {
+        method: 'POST',
+        key,
+        body: {
+          memoryType: 'commitment',
+          topic: 'omitted-commit',
+          content: `rest-omit-${crypto.randomUUID()}`,
+          scope: 'work',
+          project,
+        },
+      })
+      expect(restOmitted.status).toBe(201)
+      const restCommitId = ((await restOmitted.json()) as { memory: { id: string } }).memory.id
+      expect(
+        (
+          await rest(`/api/v1/memories/${restCommitId}/resolve`, {
+            method: 'POST',
+            key,
+            body: { status: 'resolved' },
+          })
+        ).status,
+      ).toBe(200)
+      const restArchiveNote = await rest('/api/v1/memories', {
+        method: 'POST',
+        key,
+        body: {
+          memoryType: 'note',
+          topic: 'arch-target',
+          content: `rest-arch-${crypto.randomUUID()}`,
+          scope: 'work',
+          project,
+        },
+      })
+      const archId = ((await restArchiveNote.json()) as { memory: { id: string } }).memory.id
+      expect(
+        (await rest(`/api/v1/memories/${archId}/archive`, { method: 'POST', key, body: {} }))
+          .status,
+      ).toBe(200)
+
       const client = await connect(token)
       try {
-        const result = await client.callTool({
+        const mcpOmit = await client.callTool({
           name: 'remember',
-          arguments: { ...input, content: `mcp-${crypto.randomUUID()}` },
+          arguments: {
+            memoryType: 'commitment',
+            topic: 'mcp-omit',
+            content: `mcp-omit-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+          },
         })
-        expect(result.isError).not.toBe(true)
+        expect(mcpOmit.isError).not.toBe(true)
+        const mcpCommitId = (mcpOmit.structuredContent as { memory: { id: string } }).memory.id
+
+        const closedSrc = crypto.randomUUID()
+        await ownerPool.query(
+          `INSERT INTO agent_sessions (id, user_id, agent, session_id, source, selector, closed_at)
+           VALUES ($1, $2, 'codex', $3, 'startup', '{"kind":"all"}', now())`,
+          [closedSrc, userId, closedSrc],
+        )
+        const prop = await ownerPool.query(
+          `INSERT INTO resolution_proposals (user_id, memory_id, source, session_run_id, probability)
+           VALUES ($1, $2, 'closer', $3, 0.8) RETURNING id`,
+          [userId, mcpCommitId, closedSrc],
+        )
+        const accepted = await client.callTool({
+          name: 'review_proposals',
+          arguments: { action: 'accept', proposalId: (prop.rows[0] as { id: string }).id },
+        })
+        expect(accepted.isError).not.toBe(true)
+
+        const afterUnattributed = await ownerPool.query(
+          'SELECT * FROM agent_sessions WHERE id = $1',
+          [runA],
+        )
+        expect(afterUnattributed.rows).toEqual(before.rows)
+
+        for (const memId of [restCommitId, mcpCommitId, archId]) {
+          const hist = await rest(`/api/v1/memories/${memId}/history`, { key })
+          expect(hist.status).toBe(200)
+          expect(
+            ((await hist.json()) as { createdBySessionRunId: string | null }).createdBySessionRunId,
+          ).toBeNull()
+        }
+
+        const foreignId = crypto.randomUUID()
+        const restForeign = await rest('/api/v1/memories', {
+          method: 'POST',
+          key,
+          body: {
+            memoryType: 'note',
+            topic: 'foreign',
+            content: `rest-foreign-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+            sessionRunId: foreignId,
+          },
+        })
+        expect(restForeign.status).toBe(400)
+        const mcpForeign = await client.callTool({
+          name: 'remember',
+          arguments: {
+            memoryType: 'note',
+            topic: 'foreign',
+            content: `mcp-foreign-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+            sessionRunId: foreignId,
+          },
+        })
+        expect(mcpForeign.isError).toBe(true)
+
+        const restBound = await rest('/api/v1/memories', {
+          method: 'POST',
+          key,
+          body: {
+            memoryType: 'note',
+            topic: 'bound-rest',
+            content: `rest-bound-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+            sessionRunId: runA,
+          },
+        })
+        expect(restBound.status).toBe(201)
+        const restBoundId = ((await restBound.json()) as { memory: { id: string } }).memory.id
+        const mcpBound = await client.callTool({
+          name: 'remember',
+          arguments: {
+            memoryType: 'note',
+            topic: 'bound-mcp',
+            content: `mcp-bound-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+            sessionRunId: runA,
+          },
+        })
+        expect(mcpBound.isError).not.toBe(true)
+        const mcpBoundId = (mcpBound.structuredContent as { memory: { id: string } }).memory.id
+
+        for (const boundId of [restBoundId, mcpBoundId]) {
+          const hist = await rest(`/api/v1/memories/${boundId}/history`, { key })
+          expect(
+            ((await hist.json()) as { createdBySessionRunId: string | null }).createdBySessionRunId,
+          ).toBe(runA)
+        }
+        const afterBound = await ownerPool.query(
+          'SELECT last_seen_at FROM agent_sessions WHERE id = $1',
+          [runA],
+        )
+        expect((afterBound.rows[0].last_seen_at as Date).getTime()).toBeGreaterThan(
+          (before.rows[0].last_seen_at as Date).getTime(),
+        )
       } finally {
         await client.close()
       }
-      const after = await ownerPool.query('SELECT * FROM agent_sessions WHERE id = $1', [runId])
-      expect(after.rows).toEqual(before.rows)
-      const events = await ownerPool.query(
-        `SELECT e.payload FROM memory_events e JOIN memories m ON m.id = e.memory_id AND m.user_id = e.user_id
-         WHERE e.user_id = $1 AND m.project = $2 AND e.event_kind = 'create'`,
-        [userId, project],
-      )
-      expect(events.rows).toHaveLength(2)
-      for (const event of events.rows) expect(event.payload?.sessionRunId).toBeUndefined()
     }
   })
 

@@ -93,24 +93,32 @@ Nothing here writes a memory.
   when the intended connector's `describe_environment.account.id` matches.
   If identity or the credential is unavailable, no run ID is exposed. A session
   event with no credential emits the same optional-attribution instruction without a
-  network call; manual calls without a session ID and suppressed hooks stay
-  silent. Agents verify the intended account through `describe_environment`.
+  network call; manual calls without a session ID stay
+  silent, while suppressed hooks (secondary worktrees and
+  `THREENGRAM_HOOK_ROLE=subagent`) skip the briefing and all lifecycle or network
+  calls while still emitting the no-run fallback instruction when stdin carries a
+  `session_id`. Agents verify the intended account through `describe_environment`.
   An unverified target defers the write; a verified account without a matching
-  run ID may receive writes with `sessionRunId: null` only when the target
-  tool's input schema accepts null. This explicitly skips attribution and all
-  session lifecycle changes. Older servers, or unknown support, defer the write.
-  Omission is not a fallback here: it may attach to another conversation's sole
-  open session. The instruction never tells the agent to switch accounts to fit
-  the ID. Propagation remains
-  **model-mediated and best-effort**; the server still rejects foreign run IDs.
+  run ID may receive writes with `sessionRunId: null` when the target tool's
+  input schema accepts null (omission and `null` both save unattributed without
+  touching `agent_sessions` on current servers, while `null` also protects writes
+  against older pre-fix servers). Older servers lacking null support or unknown
+  support defer the write; do not omit the field as a fallback against them. The
+  server attaches, heartbeats, or resurrects only on an explicit tenant-owned
+  `sessionRunId`, serializing stale-lease resurrection under `(user_id,
+  row.project)` and `FOR UPDATE`. The instruction never tells the agent to
+  switch accounts to fit the ID. Propagation remains **model-mediated and
+  best-effort**; the server still rejects foreign run IDs.
 - **Stop** (`stop`) keeps the lease live across completed turns. It never writes to
   stdout and never blocks a turn.
 - **SessionEnd** (`close`) is best-effort by construction: a killed terminal or a
   failed POST just leaves the row for the lease-expiry sweep.
 
-Sub-agents (`THREENGRAM_HOOK_ROLE=subagent`) and secondary git worktrees are
-skipped by all three, exactly as the briefing auto-pull already was. Register
-main-agent `Stop` only — never `SubagentStop`.
+Sub-agents (`THREENGRAM_HOOK_ROLE=subagent`) and secondary git worktrees skip
+the briefing auto-pull and every session-lifecycle or network call (`briefing`
+still emits the no-run fallback instruction when stdin carries a `session_id`;
+`stop` and `close` remain silent no-ops). Register main-agent `Stop` only —
+never `SubagentStop`.
 
 Account selection belongs to the launch environment: use the same API key for
 SessionStart, Stop and SessionEnd. Scope and project only filter that account;
@@ -362,7 +370,7 @@ definition.
 | `THREENGRAM_SCOPE` | `personal` | Scope for briefing/search (`personal`/`work`/…) |
 | `THREENGRAM_BRIEFING_KIND` | (auto) | Briefing selector: `all`, `scope`, or `project` |
 | `THREENGRAM_AGENT` | (auto) | Harness name for the session natural key (kebab-case). `--agent` on the subcommand wins; Claude Code is auto-detected; anything else falls back to `unknown-agent` with a one-time stderr note |
-| `THREENGRAM_HOOK_ROLE` | (none) | Set to `subagent` to suppress the briefing auto-pull and every session-lifecycle call |
+| `THREENGRAM_HOOK_ROLE` | (none) | Set to `subagent` to suppress the briefing auto-pull and every session-lifecycle call while still emitting the no-run fallback on `SessionStart` |
 | `THREENGRAM_STOP_NUDGE` | (ignored) | Removed. The Stop debrief nudge no longer exists; setting this has no effect |
 | `THREENGRAM_HOOK_DEBUG` | `0` | Set to `1` to dump payloads to `/tmp/3ngram-hook-debug/` |
 | `THREENGRAM_PRECHECK_DISABLE` | `0` | Set to `1` to disable the PreToolUse surfacing |
@@ -373,10 +381,12 @@ API key lookup order: `THREENGRAM_API_KEY` env →
 `$XDG_CONFIG_HOME/3ngram/api-key` → `~/.config/3ngram/api-key`.
 
 When the hook runs from a secondary git worktree it suppresses the briefing
-auto-pull — and every session-lifecycle call — so an orchestrator's sub-agents
-inherit context without re-pulling and never open, lease or close a row of their
-own (also via `THREENGRAM_HOOK_ROLE=subagent` for Task-dispatched sub-agents that
-inherit the main worktree cwd).
+auto-pull — and every session-lifecycle or network call — while still emitting
+the no-run fallback attribution instruction on `SessionStart` when stdin carries
+a `session_id`, so an orchestrator's sub-agents inherit context without
+re-pulling and never open, lease or close a row of their own (also via
+`THREENGRAM_HOOK_ROLE=subagent` for Task-dispatched sub-agents that inherit the
+main worktree cwd).
 
 ## Local development
 
