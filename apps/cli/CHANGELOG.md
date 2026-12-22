@@ -1,5 +1,18 @@
 # @3ngram/cli
 
+## 1.20.0
+
+### Minor Changes
+
+- 9100a04: Require an explicit tenant-owned `sessionRunId` to attach, heartbeat, or resurrect a session run on native memory writes (`attachSingleOpen` removed). Omitting `sessionRunId` now behaves like `null`: writes save unattributed without borrowing or refreshing any unrelated open run (including across sole-open foreground runs, `2 -> 1` close/expiry transitions, and `project: null`), resolution/retention proposal acceptance passes `sessionRunId: null`, and `3ngram remember` defaults `sessionRunId` to `null` with a new optional `--session-run-id <uuid>` flag.
+
+### Patch Changes
+
+- Updated dependencies [9100a04]
+- Updated dependencies [08a0921]
+  - @3ngram/schema@0.21.0
+  - @3ngram/sdk@1.20.0
+
 ## 1.19.0
 
 ### Patch Changes
