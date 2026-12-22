@@ -6,18 +6,31 @@
 // recurring-episodic slice, that dismissed verdicts are counted, and that the
 // out file carries ids, counts and scores only (hard rule 6).
 import assert from 'node:assert/strict'
-import { mkdtempSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { fileURLToPath } from 'node:url'
+import { criteriaSha256, runForgettingPass } from '@3ngram/core'
+import { createFakeGateway } from '@3ngram/llm'
 import {
   assertAnswersMatchQuestions,
+  createFixtureRepo,
+  DEFAULT_ANSWERS,
   DEFAULT_GOLDEN,
+  EVAL_USER,
+  FORGET_DECIDE_OPERATION,
   formatReport,
   loadGolden,
   runForgettingEval,
 } from '../src/forgetting-eval.mjs'
+import { recordDecide } from '../src/forgetting-judge-record.mjs'
+import {
+  CALIBRATION_FAKE_ANSWERS,
+  CALIBRATION_GOLDEN,
+  CALIBRATION_SHA256,
+  fileSha256,
+} from '../src/forgetting-thresholds.mjs'
 
 const FORBIDDEN_KEYS = new Set(['content', 'topic'])
 
@@ -112,4 +125,51 @@ test('loadGolden rejects a bad schema and a missing file', () => {
     () => loadGolden(fileURLToPath(new URL('../package.json', import.meta.url))),
     /version must be 1/,
   )
+})
+
+test('runForgettingEval fails closed on v2 thresholds and 1-word criteria digest mismatches', async () => {
+  const dir = tmpdir()
+  const work = mkdtempSync(join(dir, 'forgetting-eval-provenance-'))
+  const selectPath = join(work, 'thresholds.json')
+  await runForgettingEval({
+    goldenPath: CALIBRATION_GOLDEN,
+    answersPath: CALIBRATION_FAKE_ANSWERS,
+    outPath: join(work, 'calibration.json'),
+    selectPath,
+  })
+  const selection = JSON.parse(readFileSync(selectPath, 'utf8'))
+  const v2Path = join(work, 'v2.json')
+  const { criteriaSha256: _drop, ...v2Source } = selection.source
+  writeFileSync(v2Path, JSON.stringify({ ...selection, version: 2, source: v2Source }))
+  await assert.rejects(
+    runForgettingEval({ outPath: join(work, 'out-v2.json'), thresholdsPath: v2Path }),
+    /version must be 3/,
+  )
+
+  const golden = loadGolden(DEFAULT_GOLDEN)
+  const answers = JSON.parse(readFileSync(DEFAULT_ANSWERS, 'utf8'))
+  const asked = recordDecide(
+    createFakeGateway({ decisions: { [FORGET_DECIDE_OPERATION]: answers } }),
+  )
+  const { repo } = createFixtureRepo(golden.candidates)
+  await runForgettingPass(EVAL_USER, { gateway: asked.gateway, repo, now: golden.now })
+  const baseCriterion = asked.requests[0].questions.p0.criteria.supersede_older
+  const mutatedDigest = criteriaSha256({
+    shapeOverrides: {
+      pair: { criteria: { supersede_older: baseCriterion.replace('replaces', 'updates') } },
+    },
+  })
+  const mismatchedPath = join(work, 'mismatched.json')
+  writeFileSync(
+    mismatchedPath,
+    JSON.stringify({
+      ...selection,
+      source: { ...selection.source, criteriaSha256: mutatedDigest },
+    }),
+  )
+  await assert.rejects(
+    runForgettingEval({ outPath: join(work, 'out-mismatch.json'), thresholdsPath: mismatchedPath }),
+    /criteriaSha256/,
+  )
+  assert.equal(fileSha256(CALIBRATION_GOLDEN), CALIBRATION_SHA256)
 })

@@ -12,6 +12,7 @@
 // verdict, carry no user text.
 //
 // Observability (hard rule 6): nothing here logs.
+import { createHash } from 'node:crypto'
 import type {
   ConflictPair,
   ForgettingMemory,
@@ -288,4 +289,118 @@ function fenceJson(json: string): string {
   const longest = (payload.match(/`+/g) ?? []).reduce((max, run) => Math.max(max, run.length), 0)
   const fence = '`'.repeat(Math.max(3, longest + 1))
   return [`${fence}json`, payload, fence].join('\n')
+}
+
+export type ForgettingCriteriaShapeName =
+  | 'single'
+  | 'singleWithNeighbour'
+  | 'blockerWithNeighbour'
+  | 'pair'
+
+export type ForgettingCriteriaShapeOverride = Partial<
+  Pick<Extract<DecideQuestion, { type: 'choice' }>, 'instructions' | 'criteria'>
+>
+
+export interface ForgettingCriteriaDigestOptions {
+  /** Override rendered preamble (used for refuted-twin mutation tests). */
+  preamble?: string | undefined
+  /** Override per-shape question instructions/criteria (used for refuted-twin mutation tests). */
+  shapeOverrides?:
+    | Partial<Record<ForgettingCriteriaShapeName, ForgettingCriteriaShapeOverride>>
+    | undefined
+}
+
+const CANONICAL_EPOCH = new Date(0)
+const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0)
+
+function canonicalMemory(id: string, memoryType: string): ForgettingMemory {
+  return {
+    id,
+    memoryType,
+    scope: '',
+    project: null,
+    topic: '',
+    content: '',
+    recordedAt: CANONICAL_EPOCH,
+    lastTouchedAt: CANONICAL_EPOCH,
+  }
+}
+
+function canonicalNeighbour(forId: string, id: string, memoryType: string): NewerNeighbour {
+  return {
+    forId,
+    id,
+    memoryType,
+    topic: '',
+    content: '',
+    recordedAt: CANONICAL_EPOCH,
+    similarity: 0.9,
+  }
+}
+
+function canonicalQuestion(
+  item: ForgettingItem,
+  override?: ForgettingCriteriaShapeOverride,
+): { instructions: string; criteria: [string, string | null][] } {
+  const q = question(item)
+  if (q.type !== 'choice') throw new Error(`expected choice question for ${item.kind}`)
+  const merged = { ...q.criteria, ...override?.criteria }
+  const criteria = Object.keys(merged)
+    .sort(byCodeUnit)
+    .map((key): [string, string | null] => [key, merged[key] ?? null])
+  return { instructions: override?.instructions ?? q.instructions, criteria }
+}
+
+/**
+ * Deterministic SHA-256 hex digest of the canonical forgetting judge contract:
+ * rendered `PREAMBLE`, `instructions`, and choice `criteria` across every judged
+ * item shape (`single`, `single` with neighbour, `blocker` single with neighbour, `pair`).
+ */
+export function criteriaSha256(options?: ForgettingCriteriaDigestOptions): string {
+  const decisionMemory = canonicalMemory('00000000-0000-7000-8000-000000000001', 'decision')
+  const decisionMemory2 = canonicalMemory('00000000-0000-7000-8000-000000000002', 'decision')
+  const blockerMemory = canonicalMemory('00000000-0000-7000-8000-000000000003', 'blocker')
+  const decisionNeighbour = canonicalNeighbour(
+    decisionMemory.id,
+    '00000000-0000-7000-8000-000000000004',
+    'decision',
+  )
+  const blockerNeighbour = canonicalNeighbour(
+    blockerMemory.id,
+    '00000000-0000-7000-8000-000000000005',
+    'blocker',
+  )
+  const overrides = options?.shapeOverrides
+  const payload = {
+    version: 1,
+    preamble: options?.preamble ?? PREAMBLE,
+    shapes: {
+      single: canonicalQuestion(
+        { kind: 'single', ref: 's0', memory: decisionMemory, newer: [] },
+        overrides?.single,
+      ),
+      singleWithNeighbour: canonicalQuestion(
+        { kind: 'single', ref: 's1', memory: decisionMemory, newer: [decisionNeighbour] },
+        overrides?.singleWithNeighbour,
+      ),
+      blockerWithNeighbour: canonicalQuestion(
+        { kind: 'single', ref: 's2', memory: blockerMemory, newer: [blockerNeighbour] },
+        overrides?.blockerWithNeighbour,
+      ),
+      pair: canonicalQuestion(
+        {
+          kind: 'pair',
+          ref: 'p0',
+          pair: {
+            older: decisionMemory,
+            newer: decisionMemory2,
+            similarity: 0.9,
+            olderStale: true,
+          },
+        },
+        overrides?.pair,
+      ),
+    },
+  }
+  return createHash('sha256').update(JSON.stringify(payload), 'utf8').digest('hex')
 }

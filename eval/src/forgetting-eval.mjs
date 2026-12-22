@@ -355,15 +355,18 @@ export async function runForgettingEval(options = {}) {
   if (options.personalEvidence === true && (options.thresholdsPath === undefined || calibration)) {
     throw new Error('--personal-evidence requires --thresholds on a non-calibration golden set')
   }
+  const { criteriaSha256, runForgettingPass } = await import('@3ngram/core')
+  const currentCriteriaSha256 = options.criteriaSha256 ?? criteriaSha256()
   const frozen =
-    options.thresholdsPath === undefined ? null : loadFrozenThresholds(options.thresholdsPath)
+    options.thresholdsPath === undefined
+      ? null
+      : await loadFrozenThresholds(options.thresholdsPath, currentCriteriaSha256)
   const judge = await createGateway({
     live: options.live === true,
     answersPath: options.answersPath ?? DEFAULT_ANSWERS,
     env: options.env ?? process.env,
   })
   if (judge.skipReason) return { skipped: judge.skipReason }
-  const { runForgettingPass } = await import('@3ngram/core')
   const { repo, staged } = createFixtureRepo(golden.candidates)
   const pass = await runForgettingPass(EVAL_USER, { gateway: judge.gateway, repo, now: golden.now })
   if (judge.answerRefs) assertAnswersMatchQuestions(judge.answerRefs, judge.gateway.calls.decide)
@@ -381,6 +384,7 @@ export async function runForgettingEval(options = {}) {
     reportOnly: true,
     mode: judge.mode,
     model,
+    criteriaSha256: currentCriteriaSha256,
     golden: {
       sha256: goldenSha256,
       labelsSha256: labelsSha256(golden.labels),
@@ -412,7 +416,7 @@ export async function runForgettingEval(options = {}) {
     metrics.barEvidence = barEvidence(metrics.splits.all, options.personalEvidence === true)
   }
   if (options.selectPath !== undefined) {
-    metrics.selected = writeSelection(options.selectPath, metrics, judge.mode)
+    metrics.selected = await writeSelection(options.selectPath, metrics, judge.mode)
   }
   mkdirSync(dirname(outPath), { recursive: true })
   writeFileSync(outPath, `${JSON.stringify(metrics, null, 2)}\n`)

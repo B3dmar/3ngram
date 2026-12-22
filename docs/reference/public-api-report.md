@@ -275,6 +275,9 @@ its row here even when its name and kind are unchanged.
 | `FactRow` | interface | `e6493ad6346b` |
 | `FactsQuery` | interface | `a1d9d1dcc253` |
 | `ForgettingCandidates` | interface | `95fdd84a114c` |
+| `ForgettingCriteriaDigestOptions` | interface | `b95ab74da7d9` |
+| `ForgettingCriteriaShapeName` | type | `7889a67b00ed` |
+| `ForgettingCriteriaShapeOverride` | type | `cb045253a0a3` |
 | `ForgettingPassOptions` | interface | `0f6797b4fb83` |
 | `ForgettingPassResult` | interface | `d6e421e96c99` |
 | `ForgettingRepo` | interface | `66b546ebc6b4` |
@@ -402,6 +405,7 @@ its row here even when its name and kind are unchanged.
 | `createPostgresRateLimiter` | function | `1eb239efb024` |
 | `createScope` | function | `1e8f58a54fe9` |
 | `createUser` | function | `41cb089db439` |
+| `criteriaSha256` | function | `d3e468e0db99` |
 | `dbConsolidateRepo` | const | `d157d777ed45` |
 | `dbForgettingRepo` | const | `8458a5770e0a` |
 | `dbGcClientsRepo` | const | `9758cf7041e4` |
