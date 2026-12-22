@@ -379,6 +379,11 @@ export const envSchema = z
     // itself. DEFAULT OFF; with the flag off the scheduler is removed and no
     // judgment call is billed.
     FORGETTING_PASS_ENABLED: z.stringbool().default(false),
+    // Outside-filter pointer on MCP search (issue #768). When true, a search
+    // filtered by type or project also names one clearly stronger match outside
+    // that filter, at the cost of a second ranking query. DEFAULT OFF until the
+    // margin is validated on unseen searches.
+    SEARCH_OUTSIDE_FILTER_HINT_ENABLED: z.stringbool().default(false),
     // Overdue grace window for the surfacing sweep (issue #221). The sweep used
     // to expire every open|waiting commitment the moment due_at passed, and no
     // briefing section reads `expired`, so an overdue item was visible for at
@@ -920,6 +925,17 @@ export interface ForgettingPassConfig {
  */
 export function loadForgettingPassConfig(): ForgettingPassConfig {
   return { enabled: loadEnv().FORGETTING_PASS_ENABLED }
+}
+
+/** Resolved search policy toggles (issue #768). */
+export interface SearchConfig {
+  /** Point to a stronger match outside the type/project filter. Default off. */
+  outsideFilterHint: boolean
+}
+
+/** Resolve the search toggles for the server. */
+export function loadSearchConfig(): SearchConfig {
+  return { outsideFilterHint: loadEnv().SEARCH_OUTSIDE_FILTER_HINT_ENABLED }
 }
 
 /** Resolved surfacing-sweep policy (issue #221; docs/concepts/memory-model.mdx). */

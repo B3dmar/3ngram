@@ -25,7 +25,7 @@ import {
 } from './mcp.js'
 import { OPEN_OUTPUT_META } from './output-openness.js'
 import { dashboardSearchResponseSchema } from './rest.js'
-import { searchToolOutputV2Schema } from './search-cursor.js'
+import { searchHitCompactSchema, searchToolOutputV2Schema } from './search-cursor.js'
 
 /**
  * The retrieval-scope enforcement mode. Single source for the DB CHECK
@@ -169,13 +169,25 @@ const appliedScopeField = {
 } as const
 
 /**
+ * A pointer to one stronger match outside the caller's type/project filter
+ * (issue #768). No content or excerpt: read it by id with get_memories.
+ */
+const outsideFilterField = {
+  outsideFilter: searchHitCompactSchema
+    .optional()
+    .describe(
+      'A clearly stronger match that your memoryType(s) or project filter excluded. It is NOT part of hits. Read it with get_memories, or search again without that filter. Never crosses a scope filter or default scope. Absent when there is none.',
+    ),
+} as const
+
+/**
  * MCP `search` output V3: the shipped cursor envelope
  * ({@link searchToolOutputV2Schema} — its count/nextCursor/projection
  * refinements carry through the `.safeExtend()` composition) plus the
- * {@link appliedScopeField} echo.
+ * {@link appliedScopeField} echo and the {@link outsideFilterField} pointer.
  */
 export const searchToolOutputV3Schema = searchToolOutputV2Schema
-  .safeExtend(appliedScopeField)
+  .safeExtend({ ...appliedScopeField, ...outsideFilterField })
   .meta(OPEN_OUTPUT_META)
 export type SearchToolOutputV3 = z.infer<typeof searchToolOutputV3Schema>
 

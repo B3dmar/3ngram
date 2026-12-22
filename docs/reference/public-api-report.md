@@ -47,6 +47,7 @@ its row here even when its name and kind are unchanged.
 | `REDACTED_FIELDS` | const | `2c196f514153` |
 | `RateLimitStoreKind` | type | `3a817b8f7a7c` |
 | `RequestContext` | interface | `7b9320e0e681` |
+| `SearchConfig` | interface | `42fa7c91ca66` |
 | `SessionCloserConfig` | interface | `e99bc1f1e409` |
 | `SmtpConfig` | interface | `c1dc0a71e623` |
 | `Surface` | type | `ec490e7783d6` |
@@ -60,7 +61,7 @@ its row here even when its name and kind are unchanged.
 | `contextBindings` | function | `f5181de7420a` |
 | `createLogger` | function | `c431a54bfdfe` |
 | `debugContentEnabled` | function | `d92eb3b188b3` |
-| `envSchema` | const | `cd52eb8b1b85` |
+| `envSchema` | const | `d65d88fe81cb` |
 | `generationCostObserved` | const | `23f3ea9a6400` |
 | `getContext` | function | `99140fa61322` |
 | `hashUserId` | function | `0a49beeaacde` |
@@ -73,6 +74,7 @@ its row here even when its name and kind are unchanged.
 | `loadMcpAllowedOrigins` | function | `afc825777bf5` |
 | `loadOAuthConfig` | function | `0a57a1174a49` |
 | `loadRateLimitStoreConfig` | function | `5dce569bcc99` |
+| `loadSearchConfig` | function | `4dfbf04b8c82` |
 | `loadSessionCloserConfig` | function | `10a476f22ba7` |
 | `loadSmtpConfig` | function | `cf9ae43e6245` |
 | `loadSurfacingConfig` | function | `cbd828f4ef34` |
@@ -119,10 +121,11 @@ its row here even when its name and kind are unchanged.
 | `OAuthConfig` | interface | `6f9291be795d` |
 | `OAuthJwk` | type | `6e67b6a3dcb5` |
 | `RateLimitStoreKind` | type | `3a817b8f7a7c` |
+| `SearchConfig` | interface | `42fa7c91ca66` |
 | `SessionCloserConfig` | interface | `e99bc1f1e409` |
 | `SmtpConfig` | interface | `c1dc0a71e623` |
 | `SurfacingConfig` | interface | `c27fd84b0133` |
-| `envSchema` | const | `cd52eb8b1b85` |
+| `envSchema` | const | `d65d88fe81cb` |
 | `isAllowedMcpOrigin` | function | `a29e67d5d912` |
 | `loadBudgetConfig` | function | `05a6e2f04de3` |
 | `loadEnv` | function | `5a8a8b05c6de` |
@@ -132,6 +135,7 @@ its row here even when its name and kind are unchanged.
 | `loadMcpAllowedOrigins` | function | `afc825777bf5` |
 | `loadOAuthConfig` | function | `0a57a1174a49` |
 | `loadRateLimitStoreConfig` | function | `5dce569bcc99` |
+| `loadSearchConfig` | function | `4dfbf04b8c82` |
 | `loadSessionCloserConfig` | function | `10a476f22ba7` |
 | `loadSmtpConfig` | function | `cf9ae43e6245` |
 | `loadSurfacingConfig` | function | `cbd828f4ef34` |
@@ -235,8 +239,8 @@ its row here even when its name and kind are unchanged.
 | `DEFAULT_CONSOLIDATION_SIMILARITY` | const | `595d24021528` |
 | `DEFAULT_SEARCH_SUPERSESSION_PENALTY` | const | `35915c51dd0b` |
 | `DEFAULT_SEARCH_WEIGHTS` | const | `84e50dffd060` |
-| `DashboardPageOptions` | interface | `699c20bdddb0` |
-| `DashboardSearchPage` | interface | `77168fc773d5` |
+| `DashboardPageOptions` | interface | `3ccf5bebffa7` |
+| `DashboardSearchPage` | interface | `fbfcc539b5d6` |
 | `DebriefBriefedMemory` | interface | `82f24b49a983` |
 | `DebriefPromptContext` | interface | `8ca9a0260c74` |
 | `DecidedProposal` | type | `af703c94b7ca` |
@@ -782,7 +786,7 @@ its row here even when its name and kind are unchanged.
 | `ScopeNotFoundError` | class | `392f398598d4` |
 | `ScopeRow` | interface | `6874069522c2` |
 | `SearchAsOf` | interface | `dd0fe1ef2631` |
-| `SearchFilters` | interface | `8131acb3c156` |
+| `SearchFilters` | interface | `1dfb52bb8209` |
 | `SearchHit` | interface | `70453d212cd9` |
 | `SessionEpochFencedError` | class | `cc4a11973844` |
 | `SessionEventRow` | interface | `9f8644041030` |
@@ -1687,7 +1691,7 @@ its row here even when its name and kind are unchanged.
 | `searchRestResponseV2Schema` | const | `f21903378843` |
 | `searchToolOutputSchema` | const | `4df1b86b85cf` |
 | `searchToolOutputV2Schema` | const | `26363788d4b2` |
-| `searchToolOutputV3Schema` | const | `0795aa80c8d5` |
+| `searchToolOutputV3Schema` | const | `79238723da69` |
 | `sessionEventSchema` | const | `5c14b7a74e4f` |
 | `sessionEventsQuerySchema` | const | `064d55e63511` |
 | `sessionEventsResponseSchema` | const | `9b9a95ca9f1a` |

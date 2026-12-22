@@ -76,6 +76,8 @@ The `search` tool runs a weighted-sum fusion of three legs (vector, FTS, recency
 
 Short queries (≤2 whitespace tokens) activate a topic entity-match bonus (topicMatch weight 0.5): memories whose topic contains the query string score +0.5. This surfaces person-identity facts for first-name searches without affecting long-query MRR (all golden-set queries are 6+ tokens).
 
+Filters narrow the candidates before ranking, so a much stronger match just outside a filter is invisible by default. With `SEARCH_OUTSIDE_FILTER_HINT_ENABLED=true` (default off, issue #768), the first page of a relevance search filtered by type or project adds `outsideFilter`: a pointer, without content, to one current memory that beats the best filtered hit by more than 0.05. It is never part of `hits` and changes neither ranking nor paging. There is no pointer when the filter returns nothing, or only superseded memories. Only the type and project filters are relaxed; scope (explicit or policy-applied), status and the time filters always hold. A search with no scope at all, under retrieval policy `off`, is unscoped, so its pointer can come from any scope: pass `scope` to keep areas apart.
+
 ## Rate limiting & sessions
 
 Redis- or Postgres-backed (`RATE_LIMIT_STORE`), per-user + per-key. The Node adapter receives only the verified `AuthInfo` produced by bearer middleware; tenant and tool authorization stay inside the per-request handler.
