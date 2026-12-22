@@ -143,6 +143,8 @@ export interface ToolContext {
    * identical to a stored mode of 'off'.
    */
   retrievalPolicy?: (() => Promise<RetrievalPolicy>) | undefined
+  /** Name a stronger match outside a type/project filter (issue #768). Default off. */
+  outsideFilterHint?: boolean | undefined
 }
 
 /**

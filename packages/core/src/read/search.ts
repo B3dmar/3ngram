@@ -41,6 +41,7 @@ import {
   reserveBudgetSlot,
 } from '../budget/index.js'
 import { DEFAULT_EMBEDDING_MODEL, embeddingCostUsd } from '../write/embed.js'
+import { findOutsideFilterHit } from './outside-filter.js'
 import type { RetrievalPolicy } from './retrieval-policy.js'
 import {
   type DashboardPageOptions,
@@ -205,6 +206,8 @@ export interface DashboardSearchPage {
    * so the echo never drifts mid-walk.
    */
   appliedScope: string | null
+  /** First ranked page only: a clearly stronger match outside the type/project filter (#768). */
+  outsideFilter?: SearchHit
 }
 
 type FrozenPageState = NonNullable<DashboardPageOptions['frozen']>
@@ -288,17 +291,17 @@ async function rankDashboardPage(
   userId: string,
   query: string,
   source: EmbeddingSource,
-  budget: BudgetEnforcement | undefined,
+  opts: Pick<DashboardPageOptions, 'budget' | 'outsideFilterHint'>,
   resolved: ResolvedDashboardPageOptions,
 ): Promise<DashboardSearchPage> {
   const { gateway, queryEmbedding: precomputed } = source
   const queryEmbedding =
-    precomputed ?? (await embedQuery(userId, gateway as Gateway, query, budget))
+    precomputed ?? (await embedQuery(userId, gateway as Gateway, query, opts.budget))
   if (queryEmbedding.length !== EMBEDDING_DIMENSIONS) {
     throw new InvalidEmbeddingError(queryEmbedding.length)
   }
-  const ranked = await withTenant(userId, (tx) =>
-    searchFused(
+  const { ranked, outsideFilter } = await withTenant(userId, async (tx) => {
+    const ranked = await searchFused(
       tx,
       userId,
       query,
@@ -309,8 +312,12 @@ async function rankDashboardPage(
       resolved.filters,
       undefined,
       { returnFullPool: true },
-    ),
-  )
+    )
+    const outsideFilter = opts.outsideFilterHint
+      ? await findOutsideFilterHit(tx, userId, query, queryEmbedding, resolved, ranked[0]?.score)
+      : undefined
+    return { ranked, outsideFilter }
+  })
   return {
     hits: ranked.slice(0, resolved.limit).map(shapeSearchHit),
     frozen: {
@@ -321,6 +328,7 @@ async function rankDashboardPage(
     nextOffset: resolved.limit,
     hasMore: ranked.length > resolved.limit,
     appliedScope: resolved.appliedScope,
+    ...(outsideFilter === undefined ? {} : { outsideFilter }),
   }
 }
 
@@ -347,7 +355,7 @@ export async function searchDashboardPage(
   if (opts.frozen !== undefined && !shouldRestartFrozenWalk(opts.frozen, resolved.appliedScope)) {
     return continueDashboardPage(userId, opts.frozen, resolved)
   }
-  return rankDashboardPage(userId, query, source, opts.budget, resolved)
+  return rankDashboardPage(userId, query, source, opts, resolved)
 }
 
 /**

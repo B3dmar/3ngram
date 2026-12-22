@@ -212,6 +212,7 @@ async function handleRelevanceSearch(
       frozen,
       budget: ctx.budget,
       retrievalPolicy,
+      outsideFilterHint: ctx.outsideFilterHint,
     }),
   )
   // Emit a cursor ONLY when a further page exists (searchToolOutputV2Schema
@@ -234,6 +235,9 @@ async function handleRelevanceSearch(
       count: page.hits.length,
       hasMore: page.hasMore,
       nextCursor,
+      // Always compact: a pointer, not a hit (issue #768).
+      outsideFilter:
+        page.outsideFilter === undefined ? undefined : projectHit(page.outsideFilter, 'compact'),
       // Present exactly when the policy narrowed this call (never silent);
       // omitted otherwise so an off/no-policy response stays byte-identical.
       appliedScope: page.appliedScope ?? undefined,

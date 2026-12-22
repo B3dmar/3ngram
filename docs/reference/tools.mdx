@@ -702,6 +702,66 @@ Unified semantic + keyword retrieval over your memories, supersession-aware. Acc
       "minLength": 1,
       "maxLength": 64,
       "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "outsideFilter": {
+      "description": "A clearly stronger match that your memoryType(s) or project filter excluded. It is NOT part of hits. Read it with get_memories, or search again without that filter. Never crosses your scope filter. Absent when there is none.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "format": "uuid",
+          "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+        },
+        "memoryType": {
+          "type": "string"
+        },
+        "topic": {
+          "type": "string"
+        },
+        "score": {
+          "type": "number"
+        },
+        "superseded": {
+          "type": "boolean"
+        },
+        "scope": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-z0-9][a-z0-9-]*$"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 256
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "commitmentStatus": {
+          "type": "string",
+          "enum": [
+            "open",
+            "waiting",
+            "resolved",
+            "expired"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "memoryType",
+        "topic",
+        "score",
+        "superseded",
+        "scope",
+        "project"
+      ],
+      "additionalProperties": true
     }
   },
   "required": [
