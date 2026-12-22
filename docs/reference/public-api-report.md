@@ -333,6 +333,9 @@ its row here even when its name and kind are unchanged.
 | `MissingSelectorError` | class | `a60398202990` |
 | `NotCommitmentMemoryError` | class | `49766470a113` |
 | `OpenSessionResult` | interface | `8bc9849332ff` |
+| `PairDecisionResult` | interface | `7344104d9820` |
+| `PairReadingInput` | interface | `13ab82d6e666` |
+| `PairRuleAction` | type | `397d4c0e75df` |
 | `PostgresRateLimiterOptions` | interface | `47b744d8a434` |
 | `PredecessorAlreadySupersededError` | class | `90531b48591a` |
 | `PredecessorNotFoundError` | class | `2db71afcf812` |
@@ -411,12 +414,14 @@ its row here even when its name and kind are unchanged.
 | `dbGcClientsRepo` | const | `9758cf7041e4` |
 | `dbSessionSweepRepo` | function | `0a07a9c2c0df` |
 | `dbSurfacingRepo` | const | `bd42a3f284fd` |
+| `decidePairFromReading` | function | `136f14ddcacb` |
 | `deleteAccount` | function | `43aafd3f76ea` |
 | `deleteScope` | function | `8e460c0839b0` |
 | `deleteWindowCounter` | function | `13cc4dd10203` |
 | `describeEnvironment` | function | `4ba1439f061f` |
 | `expiryCutoff` | function | `66a0347310b8` |
 | `exportUserData` | function | `8b186867c06b` |
+| `extractGroundedQuote` | function | `1279a428097b` |
 | `forgetAllTenants` | function | `f40d741129a6` |
 | `formatUnscopedRetrievalDetail` | function | `49eb76d99f6a` |
 | `formatUnscopedWriteDetail` | function | `458c8da8d442` |
