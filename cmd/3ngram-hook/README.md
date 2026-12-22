@@ -99,13 +99,16 @@ Nothing here writes a memory.
   calls while still emitting the no-run fallback instruction when stdin carries a
   `session_id`. Agents verify the intended account through `describe_environment`.
   An unverified target defers the write; a verified account without a matching
-  run ID may receive writes with `sessionRunId: null` only when the target
-  tool's input schema accepts null. This explicitly skips attribution and all
-  session lifecycle changes. Older servers, or unknown support, defer the write.
-  Omission is not a fallback here: it may attach to another conversation's sole
-  open session. The instruction never tells the agent to switch accounts to fit
-  the ID. Propagation remains
-  **model-mediated and best-effort**; the server still rejects foreign run IDs.
+  run ID may receive writes with `sessionRunId: null` when the target tool's
+  input schema accepts null (omission and `null` both save unattributed without
+  touching `agent_sessions` on current servers, while `null` also protects writes
+  against older pre-fix servers). Older servers lacking null support or unknown
+  support defer the write; do not omit the field as a fallback against them. The
+  server attaches, heartbeats, or resurrects only on an explicit tenant-owned
+  `sessionRunId`, serializing stale-lease resurrection under `(user_id,
+  row.project)` and `FOR UPDATE`. The instruction never tells the agent to
+  switch accounts to fit the ID. Propagation remains **model-mediated and
+  best-effort**; the server still rejects foreign run IDs.
 - **Stop** (`stop`) keeps the lease live across completed turns. It never writes to
   stdout and never blocks a turn.
 - **SessionEnd** (`close`) is best-effort by construction: a killed terminal or a
