@@ -279,7 +279,7 @@ agent_sessions (
   last_triaged_event_ids jsonb not null default '[]', -- event ids ACCOUNTED FOR by triage: all ids visible at the last complete/expire, and the ids visible when the current attempt began — never a since-attempt-begin slice
   briefing_delivered_at timestamptz null,    -- when a briefing was shown; NOT a change-feed cursor
   briefed_memories     jsonb not null default '[]', -- [{id, topic, status}] bounded, not bare UUIDs
-  -- last_message_excerpt text null           -- no longer in the Drizzle schema (step 3, db layer): migration 0060 NULLed every value, nothing reads or writes it, and the column drops one release later
+  -- last_message_excerpt text null           -- no longer in the Drizzle schema (step 3, db layer): migration 0060 NULLed every value, nothing reads or writes it, and the column drops in a later release (#728)
   needs_look           boolean not null default false, -- closer scan discriminator: this run may hold an event outside the watermark; set by an attach onto a completed run, recomputed by every watermark stamp
   unique (user_id, agent, session_id)
 )
