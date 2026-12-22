@@ -2,7 +2,11 @@
 // Unit — the outside-filter pointer policy (issue #768).
 import type { SearchHit } from '@3ngram/db'
 import { describe, expect, it } from 'vitest'
-import { pickOutsideFilterHit, relaxTypeAndProject } from '../src/read/outside-filter.js'
+import {
+  findOutsideFilterHit,
+  pickOutsideFilterHit,
+  relaxTypeAndProject,
+} from '../src/read/outside-filter.js'
 
 const hit = (overrides: Partial<SearchHit>): SearchHit => ({
   id: 'x',
@@ -55,5 +59,23 @@ describe('pickOutsideFilterHit', () => {
     const both = { memoryType: 'note' as const, project: 'a' }
     expect(pickOutsideFilterHit([hit({ project: 'b' })], both, 0.5)?.project).toBe('b')
     expect(pickOutsideFilterHit([hit({})], both, 0.5)).toBeUndefined()
+  })
+})
+
+describe('findOutsideFilterHit', () => {
+  it('runs no query when the filtered page is empty or only superseded', async () => {
+    const tx = {
+      execute: () => {
+        throw new Error('unexpected query')
+      },
+    } as unknown as Parameters<typeof findOutsideFilterHit>[0]
+    const resolved = {
+      filters: { project: 'a' },
+      weights: { fts: 0.2, recency: 0, vector: 1 },
+      supersessionPenalty: 2,
+    }
+    for (const top of [undefined, hit({ superseded: true, score: -1.5 })]) {
+      expect(await findOutsideFilterHit(tx, 'u', 'q', [], resolved, top)).toBeUndefined()
+    }
   })
 })

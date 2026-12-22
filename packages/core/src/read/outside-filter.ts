@@ -64,7 +64,7 @@ export function pickOutsideFilterHit(
 
 /**
  * Rank without the type/project filters, reusing the query embedding already
- * paid for. With no current filtered hit there is nothing to beat, so no
+ * paid for. With no filtered hit, or only superseded ones, there is nothing to beat, so no
  * pointer: otherwise almost any memory would clear the margin.
  */
 export async function findOutsideFilterHit(
