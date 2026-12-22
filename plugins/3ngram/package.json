@@ -1,6 +1,6 @@
 {
   "name": "@3ngram/claude-code-plugin",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "private": true,
   "description": "Claude Code plugin for 3ngram: setup, brief and debrief, the 3ngram hooks, and the read-only commitment panel.",
   "license": "Apache-2.0",
