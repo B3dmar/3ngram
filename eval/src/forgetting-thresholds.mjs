@@ -117,11 +117,16 @@ export function assertThresholdMode({ selectPath, thresholdsPath }, calibration)
   }
 }
 
-/** 2 since the 2026-12-05 amendment: a version 1 file was selected over the excluded slices too. */
-export const SELECTION_VERSION = 2
+async function coreCriteriaSha256() {
+  const { criteriaSha256 } = await import('@3ngram/core')
+  return criteriaSha256()
+}
+
+/** 3 since #600: binds source.criteriaSha256 to the core forgetting judge criteria. */
+export const SELECTION_VERSION = 3
 
 /** Write the thresholds the rule selects on `metrics`' dev sweep, with their provenance. */
-export function writeSelection(path, metrics, mode) {
+export async function writeSelection(path, metrics, mode) {
   const selection = {
     version: SELECTION_VERSION,
     rule: SELECTION_RULE,
@@ -129,6 +134,7 @@ export function writeSelection(path, metrics, mode) {
       fixture: 'forgetting-calibration.json',
       sha256: metrics.golden.sha256,
       labelsSha256: metrics.golden.labelsSha256,
+      criteriaSha256: metrics.criteriaSha256 ?? (await coreCriteriaSha256()),
       split: metrics.thresholds.split,
       excludedSlices: metrics.thresholds.excludedSlices,
     },
@@ -143,10 +149,11 @@ export function writeSelection(path, metrics, mode) {
 
 /**
  * Read a thresholds file and refuse one that does not match what selection
- * writes for the pinned fixture. An ACCIDENT GUARD against applying the wrong
- * file, not proof of provenance: a hand-written file with these fields passes.
+ * writes for the pinned fixture and current core criteria digest. An ACCIDENT
+ * GUARD against applying the wrong file, not proof of provenance: a
+ * hand-written file with these fields passes.
  */
-export function loadFrozenThresholds(path) {
+export async function loadFrozenThresholds(path, expectedCriteriaSha256) {
   let raw
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'))
@@ -161,6 +168,16 @@ export function loadFrozenThresholds(path) {
   }
   if (raw.source.labelsSha256 !== CALIBRATION_LABELS_SHA256) {
     throw new Error('thresholds: labelsSha256 is not the pinned label checksum')
+  }
+  if (
+    typeof raw.source.criteriaSha256 !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(raw.source.criteriaSha256)
+  ) {
+    throw new Error('thresholds: source.criteriaSha256 must be a sha256 hex digest')
+  }
+  const expected = expectedCriteriaSha256 ?? (await coreCriteriaSha256())
+  if (raw.source.criteriaSha256 !== expected) {
+    throw new Error('thresholds: criteriaSha256 does not match current forgetting judge criteria')
   }
   if (!isDeepStrictEqual(raw.source.excludedSlices, [...SELECTION_EXCLUDED_SLICES])) {
     throw new Error(

@@ -53,6 +53,7 @@ export async function insertUser(
   const emailVerifiedAt =
     options.emailVerifiedAt === undefined ? new Date() : options.emailVerifiedAt
   try {
+    // TRUSTED: users is a pre-tenant system table without RLS
     const [row] = await getAdminDb()
       .insert(users)
       .values({ email, emailVerifiedAt, passwordHash })
@@ -73,6 +74,7 @@ export async function insertUser(
 
 /** Fetch one identity by email, or undefined when none exists. */
 export async function getUserByEmail(email: string): Promise<UserRow | undefined> {
+  // TRUSTED: users is a pre-tenant system table; lookup precedes tenant binding
   const [row] = await getAdminDb()
     .select({
       id: users.id,
@@ -102,6 +104,7 @@ export async function getUserByEmail(email: string): Promise<UserRow | undefined
  * the only column selected; the email is not, to keep the surface minimal.
  */
 export async function getUserPasswordHashById(userId: string): Promise<string | undefined> {
+  // TRUSTED: users is a pre-tenant system table; keyed by authenticated user id
   const [row] = await getAdminDb()
     .select({ passwordHash: users.passwordHash })
     .from(users)
@@ -120,6 +123,7 @@ export async function getUserPasswordHashById(userId: string): Promise<string | 
  * read only keeps a disabled login from getting any further.
  */
 export async function getSignInPasswordHashById(userId: string): Promise<string | undefined> {
+  // TRUSTED: users is a pre-tenant system table; keyed by verified login id
   const [row] = await getAdminDb()
     .select({ passwordHash: users.passwordHash, loginDisabledAt: users.loginDisabledAt })
     .from(users)
@@ -149,6 +153,7 @@ export async function insertUnverifiedUserWithEmailVerificationToken(
   token: SignupEmailVerificationToken,
 ): Promise<UserRow> {
   try {
+    // TRUSTED: pre-tenant signup via SECURITY DEFINER auth_create_unverified_signup
     const result = await getAdminDb().execute<{ user_id: string }>(
       sql`SELECT user_id FROM auth_create_unverified_signup(${email}, ${passwordHash}, ${token.tokenHash}, ${token.clientProofHash}, ${token.expiresAt})`,
     )
@@ -167,6 +172,7 @@ export async function retryUnverifiedSignupWithEmailVerificationToken(
   passwordHash: string,
   token: SignupEmailVerificationToken,
 ): Promise<boolean> {
+  // TRUSTED: pre-tenant retry via SECURITY DEFINER auth_retry_unverified_signup
   const result = await getAdminDb().execute<{ retried: boolean }>(
     sql`SELECT auth_retry_unverified_signup(${userId}, ${expectedHash}, ${passwordHash}, ${token.tokenHash}, ${token.clientProofHash}, ${token.expiresAt}) AS retried`,
   )
@@ -192,6 +198,7 @@ export async function updateUserPassword(
   expectedHash: string,
   passwordHash: string,
 ): Promise<boolean> {
+  // TRUSTED: users is a pre-tenant system table; CAS update keyed by id and expectedHash
   const rows = await getAdminDb()
     .update(users)
     .set({ passwordHash })
@@ -209,6 +216,7 @@ export async function updateUserPassword(
  * content-free (ids only; hard rule 6). Ordered for a stable, resumable fan-out.
  */
 export async function listTenantIds(): Promise<string[]> {
+  // TRUSTED: users is a pre-tenant system table; enumerates tenant ids for worker fan-out
   const rows = await getAdminDb().select({ id: users.id }).from(users).orderBy(users.id)
   return rows.map((r) => r.id)
 }

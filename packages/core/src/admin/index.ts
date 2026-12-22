@@ -25,6 +25,19 @@ export {
   stageEvidenceProposal,
 } from './evidence-proposals.js'
 export {
+  criteriaSha256,
+  type ForgettingCriteriaDigestOptions,
+  type ForgettingCriteriaShapeName,
+  type ForgettingCriteriaShapeOverride,
+} from './forgetting-judgment.js'
+export {
+  decidePairFromReading,
+  extractGroundedQuote,
+  type PairDecisionResult,
+  type PairReadingInput,
+  type PairRuleAction,
+} from './forgetting-pair-rule.js'
+export {
   dbForgettingRepo,
   type ForgettingCandidates,
   type ForgettingPassOptions,

@@ -224,6 +224,8 @@ jobs:
           bash scripts/check-workflow-safety.sh
           bash scripts/check-db-access.sh --self-test
           bash scripts/check-db-access.sh
+          node scripts/check-trusted-boundaries.mjs --self-test
+          node scripts/check-trusted-boundaries.mjs
           bash scripts/check-db-shards.sh --self-test
           bash scripts/check-db-shards.sh
           bash scripts/check-no-skip.sh --self-test

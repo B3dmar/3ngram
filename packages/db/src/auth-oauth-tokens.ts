@@ -65,6 +65,7 @@ export async function resolveOauthToken(
   // Raw `execute` rows bypass drizzle's column type mapping, so expires_at
   // arrives as a string from pg; coerce to Date at the boundary to honour the
   // typed wrapper contract (user_id/client_id/kind/scope are already strings).
+  // TRUSTED: pre-tenant token lookup via SECURITY DEFINER auth_resolve_oauth_token
   const result = await getAdminDb().execute<{
     user_id: string
     client_id: string
