@@ -91,16 +91,17 @@ func runBriefing(args []string) int {
 		project = "unknown"
 	}
 
-	// Skip the auto-pull for Task-dispatched sub-agents (which inherit the main
-	// worktree cwd) and for secondary worktrees. THREENGRAM_HOOK_ROLE=subagent
-	// makes the skip explicit and role-based, independent of the path check.
-	if hookSuppressed(cwd) {
-		return 0
+	// Skip the auto-pull and session lifecycle for Task-dispatched sub-agents
+	// (which inherit the main worktree cwd) and secondary worktrees, while still
+	// emitting the no-run fallback instruction on SessionStart events (#745).
+	suppressed := hookSuppressed(cwd)
+	var cfg readConfig
+	if !suppressed {
+		cfg = resolveReadConfig()
 	}
-
-	cfg := resolveReadConfig()
-	if cfg.key == "" {
-		// Manual no-key calls must not wait on a terminal for hook JSON.
+	if suppressed || cfg.key == "" {
+		// Manual calls without a key or from suppressed sessions must not wait
+		// on a terminal for hook JSON.
 		if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
 			return 0
 		}
@@ -112,7 +113,7 @@ func runBriefing(args []string) int {
 	var input sessionStartInput
 	_ = json.NewDecoder(os.Stdin).Decode(&input)
 
-	if cfg.key == "" {
+	if suppressed || cfg.key == "" {
 		if strings.TrimSpace(input.SessionID) != "" {
 			fmt.Println(sessionRunInstruction("", ""))
 		}

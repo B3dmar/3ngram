@@ -326,9 +326,9 @@ func runeSafeCut(s string, n int) int {
 
 // sessionRunInstruction is the model-mediated half of write-time provenance
 // (layer 2, point 3): SessionStart injects the run id plus the instruction to
-// pass it on writes. Attribution on the hooked path is best-effort — an agent
-// that omits the field falls through to the server's single-open-session
-// default — so the wording names the tools rather than assuming a transport.
+// pass it on writes (or pass sessionRunId: null when no run id is bound, since
+// pre-fix servers could attach an omitted field to a sole open session). The
+// wording names the tools rather than assuming a transport.
 func sessionRunInstruction(sessionRunID, accountID string) string {
 	const fallback = "Choose the account for the task first and verify it with `describe_environment.account.id`; " +
 		"if the intended account cannot be verified, defer the write. " +
