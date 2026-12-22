@@ -2,6 +2,7 @@
 "@3ngram/schema": minor
 "@3ngram/config": minor
 "@3ngram/core": minor
+"@3ngram/db": minor
 "@3ngram/server": minor
 ---
 

@@ -786,7 +786,7 @@ its row here even when its name and kind are unchanged.
 | `ScopeNotFoundError` | class | `392f398598d4` |
 | `ScopeRow` | interface | `6874069522c2` |
 | `SearchAsOf` | interface | `dd0fe1ef2631` |
-| `SearchFilters` | interface | `8131acb3c156` |
+| `SearchFilters` | interface | `1dfb52bb8209` |
 | `SearchHit` | interface | `70453d212cd9` |
 | `SessionEpochFencedError` | class | `cc4a11973844` |
 | `SessionEventRow` | interface | `9f8644041030` |

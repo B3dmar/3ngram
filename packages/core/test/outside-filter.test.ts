@@ -24,6 +24,12 @@ describe('relaxTypeAndProject', () => {
     expect(relaxTypeAndProject({ ...kept, memoryTypes: ['note'] })).toEqual(kept)
   })
 
+  it('requires open validity only when reading the live view', () => {
+    const asOf = { validAt: new Date('2026-01-01T00:00:00Z') }
+    expect(relaxTypeAndProject({ project: 'a' })).toEqual({ openValidityOnly: true })
+    expect(relaxTypeAndProject({ project: 'a', asOf })).toEqual({ asOf })
+  })
+
   it('returns undefined when neither filter is set', () => {
     expect(relaxTypeAndProject({ scope: 'work' })).toBeUndefined()
   })
@@ -49,12 +55,5 @@ describe('pickOutsideFilterHit', () => {
     const both = { memoryType: 'note' as const, project: 'a' }
     expect(pickOutsideFilterHit([hit({ project: 'b' })], both, 0.5)?.project).toBe('b')
     expect(pickOutsideFilterHit([hit({})], both, 0.5)).toBeUndefined()
-  })
-
-  it('does not let a superseded-only or empty page lower the bar below the margin', () => {
-    for (const top of [-1.5, undefined]) {
-      expect(pickOutsideFilterHit([hit({ score: 0.04 })], filters, top)).toBeUndefined()
-      expect(pickOutsideFilterHit([hit({ score: 0.6 })], filters, top)).toBeDefined()
-    }
   })
 })

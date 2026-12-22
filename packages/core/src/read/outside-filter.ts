@@ -31,7 +31,11 @@ export function relaxTypeAndProject(filters: SearchFilters): SearchFilters | und
   if (memoryType === undefined && memoryTypes === undefined && project === undefined) {
     return undefined
   }
-  return rest
+  // A closed row without a revision edge (an import) is not flagged superseded,
+  // so "current" needs open validity too. Time travel and archived reads ask
+  // for history, where closed rows are legitimate.
+  const live = rest.asOf === undefined && rest.status !== 'archived'
+  return live ? { ...rest, openValidityOnly: true } : rest
 }
 
 /** True when `hit` already satisfies the caller's type and project filters. */
@@ -43,29 +47,36 @@ function insideFilter(hit: DbSearchHit, filters: SearchFilters): boolean {
 
 /**
  * Pick the first current candidate outside the filter that clears the margin.
- * The filtered top is floored at 0: a page of only superseded hits scores
- * negative and an empty page has no score, and neither may lower the bar.
+ *
+ * KNOWN LIMIT: the FTS leg is min-max normalised within each query's own
+ * candidates, so the two scores are not on exactly one scale (at most the FTS
+ * weight apart). The margin was measured with this same comparison (issue
+ * #768); changing one means measuring the other again.
  */
 export function pickOutsideFilterHit(
   candidates: DbSearchHit[],
   filters: SearchFilters,
-  filteredTop: number | undefined,
+  filteredTop: number,
 ): DbSearchHit | undefined {
-  const bar = Math.max(0, filteredTop ?? 0) + OUTSIDE_FILTER_MARGIN
+  const bar = filteredTop + OUTSIDE_FILTER_MARGIN
   return candidates.find((hit) => !hit.superseded && !insideFilter(hit, filters) && hit.score > bar)
 }
 
-/** Rank without the type/project filters, reusing the query embedding already paid for. */
+/**
+ * Rank without the type/project filters, reusing the query embedding already
+ * paid for. With no current filtered hit there is nothing to beat, so no
+ * pointer: otherwise almost any memory would clear the margin.
+ */
 export async function findOutsideFilterHit(
   tx: TenantTx,
   userId: string,
   query: string,
   queryEmbedding: number[],
   resolved: RankingOptions,
-  filteredTop: number | undefined,
+  filteredTop: DbSearchHit | undefined,
 ): Promise<SearchHit | undefined> {
   const relaxed = relaxTypeAndProject(resolved.filters)
-  if (relaxed === undefined) return undefined
+  if (relaxed === undefined || filteredTop === undefined || filteredTop.superseded) return undefined
   const candidates = await searchFused(
     tx,
     userId,
@@ -76,6 +87,6 @@ export async function findOutsideFilterHit(
     queryEmbedding,
     relaxed,
   )
-  const hit = pickOutsideFilterHit(candidates, resolved.filters, filteredTop)
+  const hit = pickOutsideFilterHit(candidates, resolved.filters, filteredTop.score)
   return hit === undefined ? undefined : shapeSearchHit(hit)
 }

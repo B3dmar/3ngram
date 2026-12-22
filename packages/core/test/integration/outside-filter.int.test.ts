@@ -93,6 +93,31 @@ describe('searchDashboardPage outside-filter pointer (#768)', () => {
     expect(policy).not.toHaveProperty('outsideFilter')
   })
 
+  it('gives no pointer when the filter matches nothing', async () => {
+    await seed('strong note', 0.9)
+    const page = await searchDashboardPage(userId, QUERY, source, {
+      filters: commitments,
+      outsideFilterHint: true,
+    })
+    expect(page.hits).toHaveLength(0)
+    expect(page).not.toHaveProperty('outsideFilter')
+  })
+
+  it('skips a closed memory that has no revision edge (an imported row)', async () => {
+    await seed('weak commitment', 0.4, { type: 'commitment' })
+    const closed = await seed('expired note', 0.95)
+    const current = await seed('current note', 0.8)
+    await ownerPool.query(
+      `UPDATE memories SET valid_from = now() - interval '2 days', valid_to = now() - interval '1 day' WHERE id = $1`,
+      [closed],
+    )
+    const page = await searchDashboardPage(userId, QUERY, source, {
+      filters: commitments,
+      outsideFilterHint: true,
+    })
+    expect(page.outsideFilter?.id).toBe(current)
+  })
+
   it('finds a match in another project, and is absent on a continuation page', async () => {
     for (const n of [1, 2, 3]) await seed(`weak ${n}`, 0.3 + n / 100)
     const strong = await seed('strong elsewhere', 0.9, { project: 'b' })

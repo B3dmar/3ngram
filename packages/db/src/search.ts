@@ -206,6 +206,12 @@ export interface SearchFilters {
    */
   recordedAfter?: Date
   recordedBefore?: Date
+  /**
+   * Keep only rows whose validity is still open (`valid_to IS NULL`), as the
+   * chronological list does. Internal to core's outside-filter pointer (issue
+   * #768), never a transport input: default ranking demotes, it does not drop.
+   */
+  openValidityOnly?: boolean
 }
 
 export const DEFAULT_FUSION_WEIGHTS: FusionWeights = { fts: 1, recency: 0.3, vector: 0 }
@@ -677,6 +683,7 @@ export function rowEligibility(prefix: '' | 'm.', userId: string, filters: Searc
   }
   if (filters.scope !== undefined) conditions.push(sql`${col('scope')} = ${filters.scope}`)
   if (filters.project !== undefined) conditions.push(sql`${col('project')} = ${filters.project}`)
+  if (filters.openValidityOnly) conditions.push(sql`${col('valid_to')} IS NULL`)
   conditions.push(...recordedRangePredicates(col, filters))
 
   return sql.join(conditions, sql` AND `)

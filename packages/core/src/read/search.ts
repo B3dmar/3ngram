@@ -314,7 +314,7 @@ async function rankDashboardPage(
       { returnFullPool: true },
     )
     const outsideFilter = opts.outsideFilterHint
-      ? await findOutsideFilterHit(tx, userId, query, queryEmbedding, resolved, ranked[0]?.score)
+      ? await findOutsideFilterHit(tx, userId, query, queryEmbedding, resolved, ranked[0])
       : undefined
     return { ranked, outsideFilter }
   })

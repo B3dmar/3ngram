@@ -176,7 +176,7 @@ const outsideFilterField = {
   outsideFilter: searchHitCompactSchema
     .optional()
     .describe(
-      'A clearly stronger match that your memoryType(s) or project filter excluded. It is NOT part of hits. Read it with get_memories, or search again without that filter. Never crosses your scope filter. Absent when there is none.',
+      'A clearly stronger match that your memoryType(s) or project filter excluded. It is NOT part of hits. Read it with get_memories, or search again without that filter. Never crosses a scope filter or default scope. Absent when there is none.',
     ),
 } as const
 
