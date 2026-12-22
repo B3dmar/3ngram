@@ -449,7 +449,7 @@ at SessionEnd. That lesson stays. The feed itself is not this epic.
 the column out of the Drizzle schema and out of every read and write, and
 migration `0060` sets every stored value to `NULL`, so no user text is left in
 it. Account erasure no longer redacts it for the same reason, and the sweep no
-longer clears it. The column itself is dropped one release later (v1.20.0), not
+longer clears it. The column itself is dropped in a later release (planned for v1.21.0), not
 in this one: the migration runs before the server and workers deploy, so the
 previous release's code, which still names the column, runs against the new
 schema for a while, and Drizzle inserts name every column in the table.
@@ -1350,7 +1350,7 @@ Removal, one step per release, tracked in
 |---|---|
 | 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). While `SESSION_CLOSER_ENABLED` is on, the resident worker warns at boot and each one-shot `session-sweep` run warns ([#661](https://github.com/B3dmar/3ngram/pull/661)). |
 | 2 | The Stop hook stops sending `last_assistant_message` ([#679](https://github.com/B3dmar/3ngram/pull/679)), and the heartbeat route ignores the field ([#678](https://github.com/B3dmar/3ngram/pull/678)). Shipped one release after step 1, and only once `SESSION_CLOSER_ENABLED` is off in production: with the closer on, new sessions reach it with no excerpt. The route still accepts the key, since a hook installed before step 2 keeps sending it. |
-| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. Done so far: the hook's nudge ([#721](https://github.com/B3dmar/3ngram/pull/721)), the triage routes ([#722](https://github.com/B3dmar/3ngram/pull/722)) and the worker's closer job ([#723](https://github.com/B3dmar/3ngram/pull/723)), then the db layer ([#727](https://github.com/B3dmar/3ngram/pull/727): the excerpt leaves the Drizzle schema and every read and write, migration `0060` NULLs every stored value, and the sweep stops clearing excerpts). The excerpt column itself drops one release later (v1.20.0), because the migration runs before the deploy and the previous release's code still names it. |
+| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. Done so far: the hook's nudge ([#721](https://github.com/B3dmar/3ngram/pull/721)), the triage routes ([#722](https://github.com/B3dmar/3ngram/pull/722)) and the worker's closer job ([#723](https://github.com/B3dmar/3ngram/pull/723)), then the db layer ([#727](https://github.com/B3dmar/3ngram/pull/727): the excerpt leaves the Drizzle schema and every read and write, migration `0060` NULLs every stored value, and the sweep stops clearing excerpts). The excerpt column itself drops in a later release (planned for v1.21.0), because the migration runs before the deploy and the previous release's code still names it. |
 
 From step 1 a deployment can turn `SESSION_CLOSER_ENABLED` off at any time:
 crashed sessions still close.

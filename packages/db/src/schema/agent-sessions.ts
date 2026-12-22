@@ -80,7 +80,7 @@ export const agentSessions = pgTable(
     // `last_message_excerpt text NULL` is DELIBERATELY ABSENT from this table.
     // The column still exists in the database: closer deprecation step 3
     // (issue #673) removed it from the code in v1.19.0 and migration 0060 NULLed
-    // every stored value; v1.20.0 drops the column. It must stay out of the
+    // every stored value; a later release (#728) drops the column. It must stay out of the
     // schema first because Drizzle INSERTs name every schema column (unset ones
     // as `default`), so a release whose schema still lists a dropped column
     // fails on every INSERT during the migrate-then-deploy window.
