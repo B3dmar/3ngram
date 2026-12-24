@@ -1462,6 +1462,18 @@ describe('resolve reason parity (#234): REST ≡ MCP, read back via history, nev
 
 // --- ERROR-TAXONOMY parity --------------------------------------------------
 
+const tenantRows = async (memoryId: string) => ({
+  memory: (await ownerPool.query('SELECT status, valid_to FROM memories WHERE id = $1', [memoryId]))
+    .rows,
+  commitment: (
+    await ownerPool.query('SELECT status, updated_at FROM commitments WHERE memory_id = $1', [
+      memoryId,
+    ])
+  ).rows,
+  events: (await ownerPool.query('SELECT id FROM memory_events WHERE memory_id = $1', [memoryId]))
+    .rows,
+})
+
 describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
   it('not_found: REST 404 ≡ MCP isError not_found (unknown predecessor)', async () => {
     const ghost = crypto.randomUUID()
@@ -1579,6 +1591,7 @@ describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
     })
     const predecessorId = (written.structuredContent as { memory: { id: string } }).memory.id
     await clientA.close()
+    const before = await tenantRows(predecessorId)
 
     // REST: B's key cannot supersede A's predecessor -> 404 not_found.
     const restRes = await rest(`/api/v1/memories/${predecessorId}/revise`, {
@@ -1609,6 +1622,7 @@ describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
     await clientB.close()
     expect(mcpRes.isError).toBe(true)
     expect(toolText(mcpRes)).toContain('not_found')
+    expect(await tenantRows(predecessorId)).toEqual(before)
   })
 
   it('tenant isolation: cross-tenant commitment resolve is not_found on BOTH (RLS)', async () => {
@@ -1623,6 +1637,7 @@ describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
     })
     const memoryId = (written.structuredContent as { memory: { id: string } }).memory.id
     await clientA.close()
+    const before = await tenantRows(memoryId)
 
     const restRes = await rest(`/api/v1/memories/${memoryId}/resolve`, {
       method: 'POST',
@@ -1639,6 +1654,106 @@ describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
     await clientB.close()
     expect(mcpRes.isError).toBe(true)
     expect(toolText(mcpRes)).toContain('not_found')
+    expect(await tenantRows(memoryId)).toEqual(before)
+  })
+})
+
+// --- CONSEQUENCE-LOOP negative twins (issue #322) ---------------------------
+
+describe.each(['REST', 'MCP'])('%s consequence-loop negative twins (#322)', (transport) => {
+  type Body = Record<string, unknown>
+  /** The same remember/briefing arguments over this transport; `body` is null on rejection. */
+  async function call(
+    tool: 'remember' | 'briefing',
+    args: Body,
+    tenant = 'a',
+  ): Promise<Body | null> {
+    const key = tenant === 'a' ? keyA : keyB
+    if (transport === 'MCP') {
+      const client = await connect(tenant === 'a' ? tokenA : tokenB)
+      const res = await client.callTool({ name: tool, arguments: args })
+      await client.close()
+      return res.isError ? null : (res.structuredContent as Body)
+    }
+    const res =
+      tool === 'remember'
+        ? await rest('/api/v1/memories', { method: 'POST', key, body: args })
+        : await rest(
+            `/api/v1/briefing?kind=project&project=${(args.selector as Body).project}&mode=full`,
+            { key },
+          )
+    if (res.status === 400) return null
+    expect(res.ok).toBe(true)
+    return (await res.json()) as Body
+  }
+  const idOf = (body: Body | null) => (body as { memory: { id: string } }).memory.id
+  const commitment = (extra: Body) => ({ memoryType: 'commitment', topic: 'ship', ...extra })
+
+  it('a completion assertion leaves the commitment open; only resolve closes it', async () => {
+    const task = `ship-${crypto.randomUUID()}`
+    const id = idOf(await call('remember', commitment({ content: task })))
+    const readState = async () => ({
+      commitment: (
+        await ownerPool.query('SELECT status, resolved_at FROM commitments WHERE memory_id = $1', [
+          id,
+        ])
+      ).rows,
+      events: (await ownerPool.query('SELECT id FROM memory_events WHERE memory_id = $1', [id]))
+        .rows,
+      proposals: (
+        await ownerPool.query('SELECT id FROM resolution_proposals WHERE memory_id = $1', [id])
+      ).rows,
+    })
+    const before = await readState()
+    expect(before.commitment).toEqual([{ status: 'open', resolved_at: null }])
+
+    const claim = { memoryType: 'note', topic: 'ship', content: `Done, I finished ${task}` }
+    expect(await call('remember', claim)).not.toBeNull()
+    expect(await readState()).toEqual(before)
+
+    const resolved = await rest(`/api/v1/memories/${id}/resolve`, {
+      method: 'POST',
+      key: keyA,
+      body: { status: 'resolved' },
+    })
+    expect(resolved.status).toBe(200)
+    expect((await readState()).commitment).toMatchObject([{ status: 'resolved' }])
+  })
+
+  it('a prose date is never turned into a deadline: rejected as dueAt, null as content', async () => {
+    const content = `finish by next Friday ${crypto.randomUUID()}`
+    const rows = () =>
+      ownerPool.query(
+        `SELECT c.due_at FROM memories m JOIN commitments c ON c.memory_id = m.id
+         WHERE m.content = $1`,
+        [content],
+      )
+    expect(await call('remember', commitment({ content, dueAt: 'next Friday' }))).toBeNull()
+    expect((await rows()).rows).toEqual([])
+    expect(await call('remember', commitment({ content }))).not.toBeNull()
+    expect((await rows()).rows).toEqual([{ due_at: null }])
+  })
+
+  it('a native past deadline reads overdue only in its own project and tenant', async () => {
+    const project = `recall-${crypto.randomUUID()}`
+    const dueAt = '2020-01-01T00:00:00.000Z'
+    const write = async (target: string) =>
+      idOf(
+        await call(
+          'remember',
+          commitment({ content: `due-${crypto.randomUUID()}`, project: target, dueAt }),
+        ),
+      )
+    const mine = await write(project)
+    const elsewhere = await write(`${project}-other`)
+    const read = async (tenant: string) => {
+      const body = await call('briefing', { selector: { kind: 'project', project } }, tenant)
+      const { commitments, overdue } = body as Record<string, { items: { memoryId: string }[] }>
+      return [commitments, overdue].map((section) => section?.items.map((i) => i.memoryId))
+    }
+    expect(await read('a')).toEqual([[mine], [mine]])
+    expect(await read('a')).not.toContainEqual(expect.arrayContaining([elsewhere]))
+    expect(await read('b')).toEqual([[], []])
   })
 })
 
