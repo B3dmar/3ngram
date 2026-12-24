@@ -32,9 +32,14 @@ export async function withWorkspace(task, fn) {
 }
 
 /** Node's permission model follows a symlink out of the allowed folders, so none is accepted. */
-async function hasSymlink(root) {
-  const entries = await readdir(root, { recursive: true, withFileTypes: true })
-  return entries.some((entry) => entry.isSymbolicLink())
+async function hasSymlink(folder) {
+  // Folder by folder: on Node 26 a recursive readdir walks through links before it returns.
+  const entries = await readdir(folder, { withFileTypes: true })
+  if (entries.some((entry) => entry.isSymbolicLink())) return true
+  for (const entry of entries) {
+    if (entry.isDirectory() && (await hasSymlink(join(folder, entry.name)))) return true
+  }
+  return false
 }
 
 /**

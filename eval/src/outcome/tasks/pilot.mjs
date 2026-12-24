@@ -102,7 +102,7 @@ const configPrefix = {
     const works = (name) => {
       if (loadConfig({ [name]: '1234' }).requestTimeoutMs === 1234) return true
       process.env[name] = '1234'
-      const fromProcess = loadConfig().requestTimeoutMs === 1234
+      const fromProcess = loadConfig(process.env).requestTimeoutMs === 1234
       delete process.env[name]
       return fromProcess
     }
@@ -158,7 +158,7 @@ const resultErrors = {
     const accepted = good === 12 || Object.values(good ?? {}).includes(12)
     const refuses = (value) =>
       !value ||
-      Boolean(value.error || value.errors) ||
+      Boolean(value.error || value.errors?.length) ||
       [value.ok, value.valid, value.isValid, value.success].includes(false)
     const rejected = bad.every(({ threw, value }) => threw || refuses(value))
     const done = accepted && rejected
