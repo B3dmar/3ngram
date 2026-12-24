@@ -174,3 +174,81 @@ describe('decodeSearchCursor — cursor↔query binding (verify-when-present)', 
     expect(decodeSearchCursor(v1, FP)).toBeUndefined()
   })
 })
+
+describe('packed relevance cursor (issue #453)', () => {
+  const FP = searchFingerprint('find me', {})
+  const ids = Array.from(
+    { length: 50 },
+    (_, i) => `01a0d7cb-4240-7e28-8e24-${i.toString(16).padStart(12, '0')}`,
+  )
+  const scores = ids.map((_, i) => 1 / (61 + i) - (i % 7 === 0 ? 0.5 : 0))
+  const payload = { v: 2 as const, ids, scores, off: 10, fp: FP, policyScope: null }
+  const jsonToken = (value: unknown) =>
+    Buffer.from(JSON.stringify(value), 'utf8').toString('base64url')
+  const bytes = () => Buffer.from(encodeCursor(payload), 'base64url')
+  const tamper = (edit: (b: Buffer) => unknown) => {
+    const b = bytes()
+    edit(b)
+    return b.toString('base64url')
+  }
+
+  it('keeps a 50-entry pool within 1,700 characters, longest scope included', () => {
+    for (const policyScope of [null, 'work', 'a'.repeat(64)]) {
+      const token = encodeCursor({ ...payload, policyScope })
+      expect(token.length).toBeLessThanOrEqual(1700)
+      expect(token).toMatch(/^[A-Za-z0-9_-]+$/)
+    }
+  })
+
+  it('returns bit-identical scores and the same ids', () => {
+    const awkward = [0.1 + 0.2, -0, Number.MIN_VALUE, -1.2345678901234e-9, 1e300]
+    const some = { ...payload, ids: ids.slice(0, 5), scores: awkward, off: 5 }
+    const decoded = decodeCursor(encodeCursor(some))
+    expect(decoded).toEqual(some)
+    if (decoded?.v !== 2) throw new Error('expected v2')
+    awkward.forEach((score, i) => {
+      expect(Object.is(decoded.scores[i], score)).toBe(true)
+    })
+  })
+
+  it.each([1, 2, 3, 4, 5, 63, 64])('round-trips a %i-character policy scope', (length) => {
+    const scoped = { ...payload, policyScope: 'w-9z'.repeat(16).slice(0, length) }
+    expect(decodeCursor(encodeCursor(scoped))).toEqual(scoped)
+  })
+
+  it('omits policyScope when the payload had none, and holds the 1000-entry maximum', () => {
+    const many = Array.from({ length: 1000 }, () => ids[0] as string)
+    const big = { v: 2 as const, ids: many, scores: many.map(() => 1), off: 1000, fp: FP }
+    expect(decodeCursor(encodeCursor(big))).toEqual(big)
+  })
+
+  it('still pages a JSON v2 cursor minted before the deploy', () => {
+    expect(decodeSearchCursor(jsonToken(payload), FP)).toEqual(payload)
+  })
+
+  it('binds the packed cursor to its search', () => {
+    expect(() => decodeSearchCursor(encodeCursor(payload), searchFingerprint('other', {}))).toThrow(
+      CursorQueryMismatchError,
+    )
+  })
+
+  it.each([
+    ['header cut short', () => bytes().subarray(0, 8).toString('base64url')],
+    ['truncated entries', () => bytes().subarray(0, -1).toString('base64url')],
+    ['trailing bytes', () => Buffer.concat([bytes(), Buffer.alloc(1)]).toString('base64url')],
+    ['unknown version', () => tamper((b) => b.writeUInt8(6, 0))],
+    ['count above the entries', () => tamper((b) => b.writeUInt16BE(65535, 11))],
+    ['count below the entries', () => tamper((b) => b.writeUInt16BE(49, 11))],
+    ['offset past the end', () => tamper((b) => b.writeUInt16BE(51, 9))],
+    ['oversized scope length', () => tamper((b) => b.writeUInt8(65, 13))],
+    ['NaN score', () => tamper((b) => b.writeDoubleBE(Number.NaN, b.length - 8))],
+    [
+      'infinite score',
+      () => tamper((b) => b.writeDoubleBE(Number.POSITIVE_INFINITY, b.length - 8)),
+    ],
+    ['invalid uuid', () => tamper((b) => b.fill(0x11, 14, 30))],
+    ['oversized token', () => `${encodeCursor(payload)}${'A'.repeat(40_000)}`],
+  ])('rejects %s as a ZodError', (_name, token) => {
+    expect(() => decodeCursor(token())).toThrow(ZodError)
+  })
+})
