@@ -422,12 +422,20 @@ export {
   searchToolOutputSchema,
   writtenMemorySchema,
 } from './mcp.js'
-export type { ActorKind, EdgeType, EventKind, MemoryStatus, MemoryType } from './memory.js'
+export type {
+  ActorKind,
+  EdgeType,
+  EventKind,
+  FactBasis,
+  MemoryStatus,
+  MemoryType,
+} from './memory.js'
 export {
   actorKindSchema,
   EDGE_TYPES,
   edgeTypeSchema,
   eventKindSchema,
+  factBasisSchema,
   MEMORY_TYPES,
   memoryStatusSchema,
   memoryTypeSchema,

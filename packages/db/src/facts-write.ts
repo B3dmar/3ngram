@@ -29,6 +29,7 @@
 //
 // Observability (hard rule 6): ids only — subject/predicate/value are memory
 // content and never reach a log, error message, or metric.
+import type { FactBasis } from '@3ngram/schema'
 import { and, eq, gt, isNull, lte, type SQL, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
 import { facts } from './schema/memory.js'
@@ -48,6 +49,8 @@ export interface FactWrite {
   value: string
   sourceFactProposalId?: string | undefined
   confidence?: number | undefined
+  /** How the writer knows the value; omitted -> NULL (unknown). Never updated. */
+  basis?: FactBasis | undefined
   /** Omitted -> column default now(). */
   validFrom?: Date | undefined
   /** Open-ended (still true) when omitted. */
@@ -146,6 +149,7 @@ function factColumns(row: FactWrite) {
     predicate: row.predicate,
     value: row.value,
     confidence: row.confidence,
+    basis: row.basis,
     sourceFactProposalId: row.sourceFactProposalId,
     // Undefined values are omitted by drizzle, so an unspecified column
     // keeps its schema default (now() / NULL) instead of being written.

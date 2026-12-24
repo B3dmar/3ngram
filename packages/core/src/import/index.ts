@@ -182,6 +182,7 @@ export async function importFact(userId: string, input: unknown): Promise<{ id: 
     predicate: parsed.predicate,
     value: parsed.value,
     confidence: parsed.confidence,
+    basis: parsed.basis,
     validFrom: parsed.validFrom,
     validTo: parsed.validTo,
     recordedAt: parsed.recordedAt,

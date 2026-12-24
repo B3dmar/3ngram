@@ -29,6 +29,7 @@ import {
   importFact,
   importMemory,
 } from '../../src/import/index.js'
+import { exportUserData } from '../../src/read/export.js'
 import { remember } from '../../src/write/remember.js'
 
 let userA: string
@@ -212,6 +213,44 @@ describe('importEvent / importEdge / importFact (runtime role)', () => {
     expect(row.rows[0].confidence).toBeCloseTo(0.8)
     expect(row.rows[0].valid_from.toISOString()).toBe(T0)
     expect(row.rows[0].valid_to.toISOString()).toBe(T1)
+  })
+
+  it('round-trips basis through export and import, older exports included', async () => {
+    const declared = ['stated', 'observed', 'inferred', undefined] as const
+    await remember(
+      userA,
+      {
+        ...baseInput(),
+        facts: declared.map((basis, i) => ({
+          subject: 's',
+          predicate: `p${i}`,
+          value: 'v',
+          basis,
+        })),
+      },
+      'user_api',
+    )
+    const exported = (await exportUserData(userA)).facts
+    expect(exported.map((f) => f.basis).sort()).toEqual(['inferred', null, 'observed', 'stated'])
+
+    // Re-import into a second account, passing the exported values verbatim.
+    const userB = await seedUser('import-b@test.local')
+    const { id } = await importMemory(userB, baseInput(), { skipEmbed: true })
+    const triple = { memoryId: id, subject: 's', value: 'v' }
+    for (const f of exported) {
+      await importFact(userB, { ...triple, predicate: f.predicate, basis: f.basis })
+    }
+    // An export written before `basis` existed has no key at all.
+    await importFact(userB, { ...triple, predicate: 'p4' })
+
+    const imported = (await exportUserData(userB)).facts
+    expect(Object.fromEntries(imported.map((f) => [f.predicate, f.basis]))).toEqual({
+      p0: 'stated',
+      p1: 'observed',
+      p2: 'inferred',
+      p3: null,
+      p4: null,
+    })
   })
 
   it('surfaces a typed not-found for an unknown target memory', async () => {

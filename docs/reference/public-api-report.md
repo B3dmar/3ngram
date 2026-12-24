@@ -263,7 +263,7 @@ its row here even when its name and kind are unchanged.
 | `ExportEdgeRow` | interface | `52c103710277` |
 | `ExportEnricher` | type | `de9dc866a08d` |
 | `ExportFactProposalRow` | interface | `05ef6c3d7a54` |
-| `ExportFactRow` | interface | `7c6656fb8d00` |
+| `ExportFactRow` | interface | `1a7f7415b1c6` |
 | `ExportLlmUsageRow` | interface | `c20cc8fa5bcb` |
 | `ExportMemoryEventRow` | interface | `20e3fc4150e5` |
 | `ExportMemoryRow` | interface | `368a6451ac6f` |
@@ -688,7 +688,7 @@ its row here even when its name and kind are unchanged.
 | `ExportEdgeRow` | interface | `52c103710277` |
 | `ExportEnricher` | type | `de9dc866a08d` |
 | `ExportFactProposalRow` | interface | `05ef6c3d7a54` |
-| `ExportFactRow` | interface | `7c6656fb8d00` |
+| `ExportFactRow` | interface | `1a7f7415b1c6` |
 | `ExportJudgmentPolicyRow` | interface | `c9e8b8400c12` |
 | `ExportLlmUsageRow` | interface | `c20cc8fa5bcb` |
 | `ExportMemoryEventRow` | interface | `20e3fc4150e5` |
@@ -706,7 +706,7 @@ its row here even when its name and kind are unchanged.
 | `FactProposalWrite` | interface | `7414c1765faf` |
 | `FactProposalsQuery` | interface | `e204e3ddc84b` |
 | `FactRow` | interface | `e6493ad6346b` |
-| `FactWrite` | interface | `0ba30222f0dd` |
+| `FactWrite` | interface | `88db9e3f2855` |
 | `FactsQuery` | interface | `a1d9d1dcc253` |
 | `ForgettingMemory` | interface | `5193705c6910` |
 | `FusionWeights` | interface | `43b9b636ce4c` |
@@ -868,7 +868,7 @@ its row here even when its name and kind are unchanged.
 | `eraseAccountData` | function | `f7260a1bd429` |
 | `evalRuns` | const | `1f1bdc3ebc7f` |
 | `factProposals` | const | `5984725be2b2` |
-| `facts` | const | `31ef661a29f7` |
+| `facts` | const | `3bfd19fc941c` |
 | `fetchHitsByIds` | function | `567078eac51f` |
 | `findEvidenceProposal` | function | `3c64be24a2cd` |
 | `findPendingResolutionProposal` | function | `a8cb9a31d60c` |
@@ -1208,6 +1208,7 @@ its row here even when its name and kind are unchanged.
 | `EventKind` | type | `a4929c3215e8` |
 | `EvidenceDoneState` | type | `046720a79b7e` |
 | `EvidenceRefusal` | type | `1418094b74ae` |
+| `FactBasis` | type | `88f4ebf941fb` |
 | `FactOutput` | type | `ad7be0e14e4f` |
 | `FactProposalRecordOutput` | type | `f160a87a7f23` |
 | `FactWriteInput` | type | `a0b3d3ca0ffe` |
@@ -1532,9 +1533,10 @@ its row here even when its name and kind are unchanged.
 | `evidenceResolutionProposalRecordSchema` | const | `b3ca2f6ff316` |
 | `evidenceResolutionReason` | function | `43926db88618` |
 | `exceedsRecordedBoundPrecision` | function | `b6ca070a8ac1` |
+| `factBasisSchema` | const | `826ce5cd9ac9` |
 | `factProposalRecordSchema` | const | `78ec1dbc2134` |
 | `factSchema` | const | `8222b4b77888` |
-| `factWriteSchema` | const | `57d4f949c886` |
+| `factWriteSchema` | const | `7b070625cbe0` |
 | `factsQueryInputSchema` | const | `072db1556589` |
 | `factsQueryInputV2Schema` | const | `7b55759b2b58` |
 | `factsRangeSchema` | const | `68943816c6ea` |
@@ -1563,7 +1565,7 @@ its row here even when its name and kind are unchanged.
 | `importEventInputSchema` | const | `ed74257a2fca` |
 | `importEventKindSchema` | const | `92d847314905` |
 | `importEventPayloadSchema` | const | `2c4d9d79ce28` |
-| `importFactInputSchema` | const | `e694bd431f59` |
+| `importFactInputSchema` | const | `ae1ae68826dd` |
 | `importMemoryInputSchema` | const | `0cc6f9ca330d` |
 | `importTimestampSchema` | const | `46a7d9350b69` |
 | `invalidInputRestErrorResponseSchema` | const | `0667cb9d2d3d` |
@@ -1591,7 +1593,7 @@ its row here even when its name and kind are unchanged.
 | `memoryProvenanceSchema` | const | `40454525e5a0` |
 | `memoryStatusSchema` | const | `6144c674039b` |
 | `memoryTypeSchema` | const | `1e54c74d92f2` |
-| `nativeRememberInputSchema` | const | `f4e539522035` |
+| `nativeRememberInputSchema` | const | `8e2382d966f2` |
 | `nativeReviseDispositionBodySchema` | const | `9ec6b52ebb6c` |
 | `nativeReviseDispositionInputSchema` | const | `1c52662a7d73` |
 | `nativeReviseInputSchema` | const | `7c5ce459f7d1` |
@@ -1627,10 +1629,10 @@ its row here even when its name and kind are unchanged.
 | `redirectUriSchema` | const | `fd884c385be1` |
 | `rememberInputSchema` | const | `16100440a692` |
 | `rememberToolInputSchema` | const | `1489c4354420` |
-| `rememberToolInputV2Schema` | const | `9801ad97a215` |
+| `rememberToolInputV2Schema` | const | `1c48a47f6fd8` |
 | `rememberToolOutputSchema` | const | `7cac4f831880` |
 | `rememberToolOutputV2Schema` | const | `b0f12c43d291` |
-| `rememberWithFactsInputSchema` | const | `bcf589cf23b1` |
+| `rememberWithFactsInputSchema` | const | `112d05aedf32` |
 | `resendVerificationInputSchema` | const | `258740cf44b0` |
 | `resetPasswordInputSchema` | const | `33f21153f1c1` |
 | `resolutionProposalRecordSchema` | const | `4b0cc3664f2d` |

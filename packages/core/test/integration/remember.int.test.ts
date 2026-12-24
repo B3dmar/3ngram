@@ -238,6 +238,41 @@ describe('remember with structured facts (runtime role, real withTenant)', () =>
     expect(new Set(factIds)).toEqual(new Set(rows.rows.map((r) => r.id)))
   })
 
+  it('stores each declared basis, and NULL when none is declared', async () => {
+    const declared = ['stated', 'observed', 'inferred', undefined]
+    await remember(
+      userA,
+      {
+        ...baseInput(),
+        facts: declared.map((basis, i) => ({
+          subject: 's',
+          predicate: `p${i}`,
+          value: 'v',
+          basis,
+        })),
+      },
+      ACTOR,
+    )
+
+    const rows = await ownerPool.query(
+      'SELECT basis FROM facts WHERE user_id = $1 ORDER BY predicate',
+      [userA],
+    )
+    expect(rows.rows.map((r) => r.basis)).toEqual(['stated', 'observed', 'inferred', null])
+  })
+
+  it('has a CHECK that rejects a basis outside the enum', async () => {
+    const { id } = await remember(userA, baseInput(), ACTOR)
+
+    await expect(
+      ownerPool.query(
+        `INSERT INTO facts (user_id, memory_id, subject, predicate, value, basis)
+         VALUES ($1, $2, 's', 'p', 'v', 'guessed')`,
+        [userA, id],
+      ),
+    ).rejects.toMatchObject({ constraint: 'facts_basis_check' })
+  })
+
   it('returns no factIds and writes no facts when none are supplied', async () => {
     // The no-facts result must stay byte-identical to the shipped shape.
     const written = await remember(userA, baseInput(), ACTOR)

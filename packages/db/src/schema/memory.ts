@@ -10,6 +10,7 @@ import {
   edgeTypeSchema,
   eventKindSchema,
   evidenceDoneStateSchema,
+  factBasisSchema,
   MAX_DONE_WHEN_LENGTH,
   MAX_RESOLUTION_REASON_LENGTH,
   memoryStatusSchema,
@@ -292,6 +293,8 @@ export const facts = pgTable(
     predicate: text('predicate').notNull(),
     value: text('value').notNull(),
     confidence: real('confidence'),
+    // Writer-declared, set at insert and never updated; NULL is unknown.
+    basis: text('basis'),
     validFrom: timestamp('valid_from', { withTimezone: true }).notNull().defaultNow(),
     validTo: timestamp('valid_to', { withTimezone: true }),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
@@ -312,6 +315,7 @@ export const facts = pgTable(
     // No uniqueness on (subject, predicate): bi-temporal history keeps every
     // assertion; "currently true" is a validity query, not a constraint.
     index('facts_subject_idx').on(t.userId, t.subject, t.predicate),
+    check('facts_basis_check', enumCheckSql(t.basis, factBasisSchema.options)),
     check('facts_validity_check', sql`${t.validTo} IS NULL OR ${t.validFrom} <= ${t.validTo}`),
     tenantPolicy(),
   ],

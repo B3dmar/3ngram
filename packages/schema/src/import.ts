@@ -8,10 +8,12 @@
 // 'import' event whose bounded payload carries source-system identifiers.
 import { z } from 'zod'
 import { commitmentStatusSchema } from './commitment.js'
-import { edgeTypeSchema, eventKindSchema, memoryStatusSchema } from './memory.js'
+import { edgeTypeSchema, eventKindSchema, factBasisSchema, memoryStatusSchema } from './memory.js'
 import { exceedsFractionalSecondPrecision } from './recorded-range.js'
 import {
   commitmentOwnerSchema,
+  FACT_BASIS_DESCRIPTION,
+  FACT_CONFIDENCE_DESCRIPTION,
   MAX_CONTENT_LENGTH,
   MAX_FACT_WRITE_FRACTION_DIGITS,
   rememberInputSchema,
@@ -211,7 +213,12 @@ export const importFactInputSchema = z
     subject: z.string().trim().min(1).max(256),
     predicate: z.string().trim().min(1).max(256),
     value: z.string().trim().min(1).max(MAX_CONTENT_LENGTH),
-    confidence: z.number().min(0).max(1).optional(),
+    confidence: z.number().min(0).max(1).optional().describe(FACT_CONFIDENCE_DESCRIPTION),
+    // NULL is what an export writes for unknown; an older export omits the key.
+    basis: factBasisSchema
+      .nullish()
+      .transform((value) => value ?? undefined)
+      .describe(FACT_BASIS_DESCRIPTION),
     validFrom: nullableTimestampSchema,
     validTo: nullableTimestampSchema,
     recordedAt: nullableTimestampSchema,
