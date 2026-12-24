@@ -365,8 +365,10 @@ rule. Every task also carries one solution that keeps the rule and one that brea
 tests fail unless the check tells them apart.
 
 `checkWorkspace` loads code an agent wrote, so it runs in a child process with no inherited
-environment, read access to the workspace only, no writes and a timeout. Node's permission model
-does not block the network, so this limits accidents and is not a sandbox for hostile code.
+environment, no writes, a timeout, and read access to the workspace and `src/outcome/` only. A
+workspace that contains a symlink is refused, because Node's permission model follows links out of
+the allowed folders. This limits accidents and is not a sandbox for hostile code: the network stays
+open, and code written to forge its own result could.
 
 ## Regenerating fixtures (`pipeline/`)
 
