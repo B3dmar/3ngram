@@ -8,7 +8,8 @@ import { differences, schemaJson } from '../schema-json.js'
 import { ownerPool } from './helpers.js'
 
 // Each row is one named object and its definition. FORCE ROW LEVEL SECURITY is
-// not read: Drizzle cannot declare it, the migrations add it by hand.
+// not read: Drizzle cannot declare it, so migration-roundtrip.int.test.ts
+// checks it on the migrated database alone.
 const CATALOG = `
   WITH t AS (SELECT oid, relname, relkind, relrowsecurity FROM pg_class
               WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p', 'v', 'm'))

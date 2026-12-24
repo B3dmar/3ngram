@@ -103,6 +103,29 @@ describe('migration round-trip structure', () => {
     expect(await catalogDrift()).toEqual([])
   })
 
+  it('every table with row level security also forces it (#143)', async () => {
+    const r = await ownerPool.query<{ relname: string; forced: boolean }>(
+      `SELECT relname, relforcerowsecurity AS forced FROM pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relrowsecurity
+        ORDER BY relname`,
+    )
+    expect(r.rows.length).toBeGreaterThan(0)
+    // Exact names, so a table that gains FORCE must also leave this list.
+    expect(r.rows.filter((t) => !t.forced).map((t) => t.relname)).toEqual([
+      // 0028: the SECURITY DEFINER auth resolvers look credentials up before any
+      // tenant exists, which needs the owner to bypass RLS.
+      'api_keys',
+      // 0029: owner-side maintenance and the migration connection stay unaffected.
+      'audit_log',
+      // 0028, as api_keys.
+      'email_verification_tokens',
+      'oauth_codes',
+      'oauth_tokens',
+      'password_reset_tokens',
+      'user_sessions',
+    ])
+  })
+
   it('FSM trigger is armed on commitments', async () => {
     const r = await ownerPool.query(
       `SELECT count(*) AS n FROM pg_trigger WHERE tgname = 'commitments_fsm_guard'`,
