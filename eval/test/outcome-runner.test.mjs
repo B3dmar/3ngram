@@ -108,6 +108,7 @@ test('the memory arm refuses a missing database or one on another machine', () =
   assert.doesNotThrow(check(local, local))
   assert.throws(check(remote, local), /on this machine/)
   assert.throws(check(local, remote), /on this machine/)
+  assert.throws(check(`${local}?host=db.example.com`, local), /on this machine/)
   assert.throws(check(local, undefined), /needs DATABASE_URL_UNPOOLED/)
 })
 

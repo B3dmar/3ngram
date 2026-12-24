@@ -14,7 +14,9 @@ const PROJECT = 'harbor'
 export function assertLocalDatabase(env = process.env) {
   for (const name of ['DATABASE_URL', 'DATABASE_URL_UNPOOLED']) {
     if (!env[name]) throw new Error(`the memory arm needs ${name}`)
-    if (!LOCAL_HOSTS.includes(new URL(env[name]).hostname)) {
+    // The driver lets a query parameter such as ?host= override the host, so none is accepted.
+    const url = new URL(env[name])
+    if (!LOCAL_HOSTS.includes(url.hostname) || url.search !== '') {
       throw new Error(`${name} must point at a throwaway database on this machine`)
     }
   }
