@@ -71,6 +71,7 @@ function publicResponse(result: ScopedSearchResult) {
     })),
     count: result.hits.length,
     ...(result.appliedScope === null ? {} : { appliedScope: result.appliedScope }),
+    ...(result.archivedMatches && { archivedMatches: result.archivedMatches }),
   }
 }
 
@@ -93,7 +94,13 @@ async function handlePublicSearch(
     userId,
     input.query,
     { gateway: options.gateway },
-    { limit: input.limit, filters: publicFilters(input), budget: options.budget, retrievalPolicy },
+    {
+      limit: input.limit,
+      filters: publicFilters(input),
+      budget: options.budget,
+      retrievalPolicy,
+      archivedMatchCount: true,
+    },
   )
   res.status(200).json(publicResponse(result))
 }

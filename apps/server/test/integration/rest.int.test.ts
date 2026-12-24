@@ -131,6 +131,26 @@ describe('REST /api/v1 remember + search (runtime role, real DB)', () => {
     expect(hits.some((h) => h.id === memoryId)).toBe(true)
   })
 
+  it('search reports archived matches, but not under a status filter (#607)', async () => {
+    const content = `rest-archived-${crypto.randomUUID()}`
+    const written = await api('/api/v1/memories', {
+      method: 'POST',
+      key: keyA,
+      body: { memoryType: 'note', topic: 'archived', content },
+    })
+    const id = ((await written.json()) as { memory: { id: string } }).memory.id
+    await ownerPool.query(`UPDATE memories SET status = 'archived' WHERE id = $1`, [id])
+    const ask = async (body: object) => {
+      const res = await api('/api/v1/search', { method: 'POST', key: keyA, body })
+      return (await res.json()) as { hits: { id: string }[]; archivedMatches?: unknown }
+    }
+    const plain = await ask({ query: content })
+    expect(plain.archivedMatches).toEqual({ count: 1, capped: false })
+    expect(plain.hits.map((hit) => hit.id)).not.toContain(id)
+    const filtered = await ask({ query: content, status: 'archived' })
+    expect(filtered).not.toHaveProperty('archivedMatches')
+  })
+
   it('TENANT ISOLATION: key A cannot read user B memory (RLS)', async () => {
     const content = `rest-tenant-private-${crypto.randomUUID()}`
     // Seed a B-owned memory directly via core under B's tenant.

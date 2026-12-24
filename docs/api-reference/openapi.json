@@ -8048,6 +8048,26 @@
                       "pattern": "^[a-z0-9][a-z0-9-]*$",
                       "type": "string"
                     },
+                    "archivedMatches": {
+                      "additionalProperties": true,
+                      "description": "Archived memories whose text matches this query under the same filters; none are in hits. To read them, search again with status \"archived\". Absent when not counted: status or asOf set, a cursor, or chronological order. 0 does not rule out a match by meaning alone.",
+                      "properties": {
+                        "capped": {
+                          "description": "True when more than count rows match.",
+                          "type": "boolean"
+                        },
+                        "count": {
+                          "maximum": 20,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "capped"
+                      ],
+                      "type": "object"
+                    },
                     "count": {
                       "maximum": 9007199254740991,
                       "minimum": 0,

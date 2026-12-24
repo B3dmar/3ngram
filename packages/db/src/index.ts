@@ -466,6 +466,7 @@ export {
   searchRecency,
   searchVector,
 } from './search.js'
+export { countArchivedMatches } from './search-archived.js'
 export {
   type ChronologicalCursor,
   type ChronologicalPage,

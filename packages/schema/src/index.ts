@@ -574,6 +574,7 @@ export {
 } from './retention.js'
 // --- retrieval-scope policy (issue #47) — appended block ---
 export type {
+  ArchivedMatches,
   BriefingToolOutputV4,
   ConfigureScopeInputV2,
   ConfigureScopeOutputV2,
@@ -583,10 +584,14 @@ export type {
   RetrievalScopeMode,
   RetrievalScopePolicy,
   SearchRestResponseV2,
+  SearchRestResponseV3,
   SearchToolOutputV3,
+  SearchToolOutputV4,
   SetRetrievalDefaultInput,
 } from './retrieval-scope.js'
 export {
+  ARCHIVED_MATCH_CAP,
+  archivedMatchesSchema,
   briefingToolOutputV4Schema,
   configureScopeInputV2Schema,
   configureScopeOutputV2Schema,
@@ -597,7 +602,9 @@ export {
   retrievalScopePolicySchema,
   retrievalScopePolicyScopeRequirements,
   searchRestResponseV2Schema,
+  searchRestResponseV3Schema,
   searchToolOutputV3Schema,
+  searchToolOutputV4Schema,
   setRetrievalDefaultInputSchema,
 } from './retrieval-scope.js'
 // --- review_proposals V5: evidence resolution proposals (issue #662) — appended block ---

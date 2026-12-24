@@ -58,6 +58,11 @@ export interface SearchOptions {
    * rejects an unscoped request before embedding.
    */
   retrievalPolicy?: RetrievalPolicy | undefined
+  /**
+   * Count archived matches (issue #607). Default off; reported only in the
+   * policy envelope, and never with a cursor, `status` or `asOf`.
+   */
+  archivedMatchCount?: boolean | undefined
 }
 
 /** Options for dashboard search. `frozen` identifies a continuation page. */
@@ -86,6 +91,8 @@ export interface DashboardPageOptions {
    * first page (issue #768). Default off; never crosses the scope filter.
    */
   outsideFilterHint?: boolean | undefined
+  /** Count archived matches on the first page (issue #607). Default off. */
+  archivedMatchCount?: boolean | undefined
 }
 
 interface PolicyBoundOptions {
