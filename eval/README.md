@@ -6,7 +6,7 @@
 > these fixtures are synthetic or substituted; they are not operational contact
 > details or production endpoints.
 
-**Blocking gate** (`pnpm --filter @3ngram/eval run gate`, CI `eval-gate` job): deterministic, zero-dependency, no network — pure exact-cosine retrieval over committed cached embeddings. Exact cosine is the retrieval upper bound; HNSW-approximation parity (incl. the filtered/distractor scenario) is proven by `packages/db/test/integration/hnsw-parity.int.test.ts`. The DB-level tenant-isolation slice lives in the `test` job's `ci-smoke-app.sql` (real RLS, runtime role).
+**Blocking gate** (`pnpm --filter @3ngram/eval run gate`, CI `eval-gate` job): deterministic, zero-dependency, no network — pure exact-cosine retrieval over committed cached embeddings. Exact cosine is the retrieval upper bound; HNSW-approximation parity (incl. the filtered/distractor scenario) is proven by `packages/db/test/integration/hnsw-parity.int.test.ts`. The DB-level tenant-isolation slice is `scripts/ci-smoke-app.sql`, run by each `integration (...)` shard job that is not skipped (real RLS, runtime role).
 
 ## Slices (fixtures/queries.json — queries over anonymized production memories)
 
