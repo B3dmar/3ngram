@@ -64,20 +64,23 @@ picture:
 | `memory-revise.ts` — blocker resolve | `status`, `valid_to`, `updated_at` |
 | `memory-disposition.ts` — archive (revise and REST) | `status`, `updated_at` |
 | `memory-disposition.ts` — reaffirm | `last_reviewed_at` |
+| `memory-revise.ts` — move (refile) | `scope`, `project`, `tags` |
 | `memory-import.ts` — close predecessor | `valid_to`, `updated_at` |
 | `proposals-apply.ts` — accepted consolidation | `valid_to`, `updated_at` |
 | `memory-embedding.ts` — backfill | `embedding`, `updated_at` |
 | `account-delete.ts` — PII erasure | `content`, `topic`, `tags` |
 
-Everything above the last row moves **lifecycle** state. Only account erasure touches
-the substance of a memory, and it is a special case handled below.
+The move changes filing: where a memory is listed, not what it says. Account erasure is
+the only path that touches the substance of a memory. Both are handled below. The other
+rows move **lifecycle** state.
 
 ### The decision
 
-**Address the `id`. Keep a long private TTL. Put only immutable material in the body.**
+**Address the `id`. Keep a long private TTL. Keep lifecycle state out of the body.**
 
 The resource returns `content`, `contentLength`, `memoryType`, `topic`, `scope`,
-`project`, and `recordedAt` — the columns no ordinary write path can change.
+`project`, and `recordedAt`. No write path except erasure changes these, other than a
+move, which [changes `scope` and `project`](#a-moved-memory-can-show-its-old-filing).
 
 It **deliberately omits** `status`, `validTo`, `commitmentStatus`, and `tags`. Those
 are exactly the fields supersession, archiving, and `resolve` move, and they are the
@@ -85,7 +88,8 @@ only reason anyone was tempted to shorten the TTL.
 
 <Warning>
 This omission is a **load-bearing invariant, not an oversight.** The long TTL is sound
-only because nothing in the cached body can go stale. Adding `status` — or any other
+only because a memory's content and lifecycle answer cannot go stale in the cache; the one
+stale case is filing after a move. Adding `status` — or any other
 lifecycle field — to the resource silently converts a correct cache into one that
 serves wrong answers, and would force the TTL down to the point where the feature
 stops paying for itself. If you want lifecycle state in the resource, you are choosing
@@ -97,7 +101,20 @@ Mutable state stays where it can be answered live: `search`, `get_memories`, and
 is a clean split rather than a workaround — "what did this memory say" is a stable
 fact, and "is it still current" is a question about right now.
 
-### The one real exception: PII erasure
+### A moved memory can show its old filing
+
+`revise` with `kind: "move"` changes `scope` and `project` in place. The server reads the
+row on every `resources/read`, but a client that honours the cache hint does not ask
+again: until the 24-hour TTL ends it keeps showing the previous `scope` and `project`.
+The official TypeScript client does this unless the read passes `cacheMode: 'refresh'`.
+No notification invalidates the entry. `get_memories` and `search` report the current
+filing.
+
+This is an accepted limit. A move is a rare correction, and the content is unaffected. If
+current filing ever has to come from the resource, the choices are to drop `scope` and
+`project` from the body or to shorten the TTL.
+
+### PII erasure
 
 `account-delete.ts` overwrites `content`, `topic`, and `tags` with `[erased]`. A
 client holding a cached body would keep displaying erased content until the TTL
@@ -130,7 +147,7 @@ value.
 
 The resource gets its **own constant**, not a reuse of `MCP_CATALOG_CACHE_TTL_MS`.
 
-The catalogs go stale on a deployment. A memory body goes stale essentially never.
+The catalogs go stale on a deployment. A memory body goes stale only when it is moved.
 Coupling them to one number would mean the next person tuning deployment freshness
 silently retunes memory caching, which is a coupling with no upside.
 
@@ -201,7 +218,8 @@ pagination, with `cacheScope` identical across every page.
 
 **Out — `subscriptions/listen`.** Long-lived streams fit poorly with a stateless
 deployment model, which is the property the current architecture is built around.
-Absent invalidation is acceptable precisely because the cached body cannot go stale.
+Absent invalidation is acceptable because the only stale case is the
+[filing of a moved memory](#a-moved-memory-can-show-its-old-filing).
 
 ## Resources are not a substitute for a tool
 

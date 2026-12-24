@@ -312,6 +312,48 @@ describe('conflictPairs', () => {
     expect(rows.map((r) => [r.older.id, r.newer.id].sort())).toEqual([[...reopened].sort()])
   })
 
+  const refile = (
+    userId: string,
+    memoryId: string,
+    to: { scope?: string; project?: string; tags?: string[] },
+  ) => moveMemory({ userId, memoryId, ...to, actorKind: 'user_api' })
+
+  it.each([
+    { label: 'project', from: { project: 'old-name' }, to: { project: '3ngram' } },
+    { label: 'scope', from: { scope: 'personal' }, to: { scope: 'work' } },
+  ])('judges a pair that a $label refile brings together (issue #595)', async ({ from, to }) => {
+    const older = await seed(userA, { createdDaysAgo: 100, ...from })
+    const newer = await seed(userA, { createdDaysAgo: 10 })
+    await verdictOn(userA, older, 10)
+    await verdictOn(userA, newer, 10)
+    expect(await pairs(userA)).toEqual([])
+
+    await refile(userA, older, to)
+    expect((await pairs(userA)).map((p) => [p.older.id, p.newer.id])).toEqual([[older, newer]])
+    // The refile reopens the pair only: neither side comes back as a single.
+    expect(await singles(userA)).toEqual([])
+
+    await verdictOn(userA, older, -1) // a verdict newer than the refile
+    expect(await pairs(userA)).toEqual([])
+  })
+
+  it('keeps a refiled pair blocked while a proposal is open', async () => {
+    const older = await seed(userA, { project: 'old-name' })
+    await seed(userA)
+    await openProposalOn(userA, older, 10)
+    await refile(userA, older, { project: '3ngram' })
+    expect(await pairs(userA)).toEqual([])
+  })
+
+  it("does not reopen a verdict on a tags-only refile or another tenant's refile", async () => {
+    const older = await seed(userA)
+    await seed(userA)
+    await verdictOn(userA, older, 10)
+    await refile(userA, older, { tags: ['retagged'] })
+    await refile(userB, await seed(userB), { project: 'new-name' })
+    expect(await pairs(userA)).toEqual([])
+  })
+
   it('ranks pairs whose older side is stale first, then by similarity, within the limit', async () => {
     const freshOlder = await seed(userA, { createdDaysAgo: 20, touchedDaysAgo: 5, embed: { 0: 1 } })
     await seed(userA, { createdDaysAgo: 10, touchedDaysAgo: 5, embed: { 0: 1 } })

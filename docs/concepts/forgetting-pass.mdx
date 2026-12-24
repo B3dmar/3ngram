@@ -66,9 +66,9 @@ AND (1 - (a.embedding <=> b.embedding)) >= :conflict_floor   -- 0.82 to start, s
 - **Anti-joins:**
   - an existing edge;
   - a consolidation proposal in any status;
-  - a retention proposal in any status created after both memories' freshness.
+  - a retention proposal on either side that is still open, or one in any status created after both memories' freshness and after the last refile of either side that changed its `scope` or `project`.
 
-  So a decision stays final for a pair until a newer memory reopens it (the [memory model](/concepts/memory-model) rule).
+  So a verdict stays final for a pair until one side's freshness moves or a refile changes where one side is filed.
 
 A single that also appears in a pair is judged once, inside the pair. Each memory is judged at most once per run: a pair that shares a memory with a higher-ranked pair waits for a later run, so one run never stages two contradictory verdicts on one memory. A pair verdict is recorded on the older memory. A supersede or conflict verdict also names the newer one, which is skipped while that proposal is open; otherwise the newer one can still come up later as a stale single.
 
@@ -162,13 +162,13 @@ CREATE INDEX retention_proposals_review_idx ON retention_proposals (user_id, sta
 -- runtime grants SELECT, INSERT, UPDATE only (no DELETE); covered by export and account deletion.
 ```
 
-- **Keep verdicts**, and verdicts below their threshold, are stored with status `dismissed` and are never listed. Only the pass sets `dismissed`; a reviewer's no is `rejected`, with `decided_at` set, so calibration can tell the two apart. They stop the pass from re-judging a memory until that memory's freshness moves past the verdict, which on a live memory only a reaffirm does. A refile with `revise` (scope, project or tags) does not move it ([#593](https://github.com/B3dmar/3ngram/issues/593)), so it does not reopen a verdict, and a pair that a refile brings into the same scope and project stays unjudged while an earlier verdict on either side stands. A newer memory does not move it: it can only form a separate pair candidate, whose anti-join compares against both sides' freshness.
+- **Keep verdicts**, and verdicts below their threshold, are stored with status `dismissed` and are never listed. Only the pass sets `dismissed`; a reviewer's no is `rejected`, with `decided_at` set, so calibration can tell the two apart. They stop the pass from re-judging a memory as a single until that memory's freshness moves past the verdict. On a live memory a reaffirm does that, and so does an embedding backfill, which writes `updated_at` (`packages/db/src/memory-embedding.ts`, reached through `retryFailedEmbeds`; no app in this repository calls that repair path). A refile with `revise` does not move freshness ([#593](https://github.com/B3dmar/3ngram/issues/593)), so it does not reopen a single. A pair is skipped only while a verdict on either side is newer than both sides' freshness; one judged side is enough. For pairs, a refile that changes either side's `scope` or `project` also outdates the verdict, so two judged memories brought into one group are judged as a pair ([#595](https://github.com/B3dmar/3ngram/issues/595)). A tags-only refile does not. A newer memory does not move it: it can only form a separate pair candidate, whose anti-join compares against both sides' freshness.
 - **Table count:** this is the 32nd physical table. Its JTBD is "a memory the judge thinks is finished waits for a human yes instead of lingering in every briefing, or being dropped", and no existing proposal table can carry it, as argued above.
 - **Accepting:**
   - **archive:** `archiveMemoryIn` with the `disposition` policy, the same rejection rules and an audited `archive` event.
   - **supersede:** a `supersedes` edge from the newer to the older memory, with `applyProposal`'s predecessor-close semantics. It refuses event-type and no-longer-live memories.
   - **conflict:** records the review only, with no memory change. The user resolves it with `revise`.
-- **Rejecting:** final for that memory and action, until the memory's freshness moves.
+- **Rejecting:** final for that memory and action, until the memory's freshness moves (for a pair, also until a refile changes either side's `scope` or `project`).
 
 **The MCP surface.** A fourth kind changes the strict `review_proposals` output counts, so this ships as a V4 output under ADR-0011. V4 itself left the tool description unchanged; a follow-up rewrote it to name all four kinds, regenerated the tool-selection embeddings, replaced one consolidation scenario with a retention one, and reran the eval gate at the current floors. Hard rule 8 still requires exactly 5 scenarios per tool.
 

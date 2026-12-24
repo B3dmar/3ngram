@@ -5499,7 +5499,7 @@
         "name": "memory",
         "title": "Memory",
         "uriTemplate": "threengram://memory/{id}",
-        "description": "The stored body of one memory by id, addressed as threengram://memory/{id}. Carries only the fields that never change after write (content, topic, type, scope, project, recordedAt) so it can be cached; lifecycle state (status, validity, commitment status, tags) is deliberately absent — read search or get_memories for that.",
+        "description": "The stored body of one memory by id, addressed as threengram://memory/{id}. Carries content, topic, type, scope, project and recordedAt, and is cacheable; a refile changes scope and project, so a cached body can show the previous filing for up to 24 hours. Lifecycle state (status, validity, commitment status, tags) is deliberately absent — read search or get_memories for that and for current filing.",
         "mimeType": "application/json",
         "cacheHint": {
           "ttlMs": 86400000,
