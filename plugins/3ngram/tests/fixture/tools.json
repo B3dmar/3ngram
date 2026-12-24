@@ -252,9 +252,15 @@
                 "maxLength": 2000
               },
               "confidence": {
+                "description": "The writer's probability that the value is correct, from 0 to 1. Self-reported and uncalibrated.",
                 "type": "number",
                 "minimum": 0,
                 "maximum": 1
+              },
+              "basis": {
+                "description": "How the writer knows the value. \"stated\": the owner said it or confirmed it. \"observed\": read from a source the writer can name, such as a file or a tool result. \"inferred\": concluded from other evidence. Omit when unknown.",
+                "type": "string",
+                "enum": ["stated", "observed", "inferred"]
               },
               "validFrom": {
                 "description": "Inclusive START of the fact’s valid-time window, as an ISO-8601 instant. Use at most 3 fractional-second digits (millisecond precision) — a finer instant is rejected, never truncated. Omit (or null) to leave it unset.",

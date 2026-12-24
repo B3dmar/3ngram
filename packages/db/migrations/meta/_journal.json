@@ -428,6 +428,13 @@
       "when": 1797767543802,
       "tag": "0060_clear_session_excerpts",
       "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1798112982860,
+      "tag": "0061_fact_basis",
+      "breakpoints": true
     }
   ]
 }

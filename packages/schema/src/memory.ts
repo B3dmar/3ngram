@@ -30,6 +30,15 @@ export type MemoryStatus = z.infer<typeof memoryStatusSchema>
  * Typed relationships between memories (docs/concepts/memory-model.mdx "Append-and-supersede").
  * The write path appends; meaning lives on edges, never in destructive merges.
  */
+/**
+ * How the writer of a fact knows its value (docs/concepts/fact-basis.mdx):
+ * `stated` by the owner, `observed` in a source the writer can name, or
+ * `inferred` from other evidence. `stated` and `observed` are the grounded
+ * tier. A fact without one is unknown (NULL).
+ */
+export const factBasisSchema = z.enum(['stated', 'observed', 'inferred'])
+export type FactBasis = z.infer<typeof factBasisSchema>
+
 export const edgeTypeSchema = z.enum(['supersedes', 'updates', 'extends', 'derives'])
 export type EdgeType = z.infer<typeof edgeTypeSchema>
 export const EDGE_TYPES = edgeTypeSchema.options

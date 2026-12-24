@@ -2535,6 +2535,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         predicate: 'p',
         value: 'v',
         confidence: 0.9,
+        basis: 'observed',
         validFrom: new Date('2026-01-01T00:00:00.000Z'),
         validTo: null,
         recordedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -2689,7 +2690,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
       format: string
       account: { id: string; email: string }
       memories: Array<{ id: string; content: string }>
-      facts: Array<{ value: string }>
+      facts: Array<{ value: string; basis: string | null }>
       edges: Array<{ edgeType: string }>
       memoryEvents: Array<{ payload: unknown }>
       proposals: Array<{ rationale: string | null }>
@@ -2733,6 +2734,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     })
     expect(body.memories[0]?.content).toBe('export content')
     expect(body.facts[0]?.value).toBe('v')
+    expect(body.facts[0]?.basis).toBe('observed')
     expect(body.facts[0]).toMatchObject({ sourceFactProposalId: NEW_ID })
     expect(body.edges[0]).toMatchObject({
       sourceConsolidationProposalId: COMMIT_ID,

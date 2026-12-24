@@ -4,7 +4,7 @@ description: "Design: how a reader tells a stated fact from an inferred belief, 
 icon: "gauge"
 ---
 
-**Status: design, not built.** No `basis` field, no basis on any tool input or output, and no change to the supersede rule. Tracked as [issue #409](https://github.com/B3dmar/3ngram/issues/409). Sebastian agreed on 2026-11-03 that the idea is worth pursuing, and on 2026-11-06 took every decision in [Decisions for the owner](#decisions-for-the-owner) (both recorded in the issue). The build is split into [#436](https://github.com/B3dmar/3ngram/issues/436) (store `basis`), [#437](https://github.com/B3dmar/3ngram/issues/437) (`get_facts` returns `basis` and `memoryId`) and [#438](https://github.com/B3dmar/3ngram/issues/438) (the supersede gate, which waits on the #369 production evaluation and on a measurable form of decision 4's switch-on point).
+**Status: partly shipped.** Shipped ([issue #436](https://github.com/B3dmar/3ngram/issues/436)): the `basis` field on `remember` facts and import input, stored once at insert, carried through export, set to `stated` by a proposal accept, and the `confidence` input description. Design, not built: no tool returns `basis` ([#437](https://github.com/B3dmar/3ngram/issues/437)), and the supersede rule reads neither basis nor confidence ([#438](https://github.com/B3dmar/3ngram/issues/438), which waits on the #369 production evaluation and on a measurable form of decision 4's switch-on point). The calibration report of question 4 is not built either. Tracked as [issue #409](https://github.com/B3dmar/3ngram/issues/409). Sebastian agreed on 2026-11-03 that the idea is worth pursuing, and on 2026-11-06 took every decision in [Decisions for the owner](#decisions-for-the-owner) (both recorded in the issue).
 
 The job: a reader can tell a stated fact from an inferred belief, and how sure the writer was, before acting on it. The owner wrote "weight is 98 kg"; an extractor only inferred a status from prose. Today `get_facts` returns both as the same kind of row.
 
@@ -14,9 +14,11 @@ This page uses three bases:
 - **observed:** the writer read it from a source it can name, such as a file, a tool result or a device export.
 - **inferred:** the writer concluded it from other evidence, such as prose, a pattern or an estimate.
 
-## What exists today
+## What existed before the build
 
-Each claim cites the code it rests on, as of the commit that added this page.
+Each claim cites the code it rests on, as of the commit that added this page. The status line above says what has shipped since.
+
+Writer-declared `confidence` is the writer's probability that the value is correct. It is self-reported and uncalibrated: the engine does not check it, and no behaviour depends on it. `basis` is the writer's claim too; the server vouches for it only on the accept path.
 
 - **Confidence on writes.** `confidence` in [0, 1] is optional on `remember` facts (`packages/schema/src/write.ts:157`) and on import (`packages/schema/src/import.ts:185`), stored in a nullable `real` column (`packages/db/src/schema/memory.ts:246`). It has bounds and no meaning: the generated `remember` reference lists only its type and range (`docs/reference/tools.mdx:88-92`). No engine code acts on it: it is stored, copied, exported and returned, and the CLI prints it (`apps/cli/src/format.ts:47`).
 - **Confidence on reads.** `get_facts` returns `confidence` as nullable (`packages/schema/src/mcp.ts:509`). It does not return the row's `memoryId` (`apps/server/src/mcp/tools.ts:332-344`, REST `apps/server/src/rest/router.ts:595-604`), so a reader cannot get from a fact to the memory that asserted it.

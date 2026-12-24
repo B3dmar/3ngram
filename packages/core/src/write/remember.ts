@@ -69,6 +69,7 @@ function toFactWrite(fact: FactWriteInput): MemoryFactWrite {
     predicate: fact.predicate,
     value: fact.value,
     confidence: fact.confidence,
+    basis: fact.basis,
     validFrom: fact.validFrom === undefined ? undefined : new Date(fact.validFrom),
     validTo: fact.validTo === undefined ? undefined : new Date(fact.validTo),
     cardinality: fact.cardinality,

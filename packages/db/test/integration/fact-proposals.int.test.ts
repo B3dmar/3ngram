@@ -155,7 +155,7 @@ describe('applyFactProposal', () => {
     expect(proposal.decidedAt).not.toBeNull()
 
     const facts = await ownerPool.query(
-      'SELECT id, user_id, memory_id, subject, predicate, value, confidence, valid_to, source_fact_proposal_id FROM facts WHERE user_id = $1',
+      'SELECT id, user_id, memory_id, subject, predicate, value, confidence, basis, valid_to, source_fact_proposal_id FROM facts WHERE user_id = $1',
       [uid],
     )
     expect(facts.rowCount).toBe(1)
@@ -166,6 +166,8 @@ describe('applyFactProposal', () => {
     expect(facts.rows[0].memory_id).toBe(memoryId)
     expect(facts.rows[0].value).toBe('98')
     expect(facts.rows[0].confidence).toBeCloseTo(0.75)
+    // Accepting is the owner's confirmation; the score stays the extractor's.
+    expect(facts.rows[0].basis).toBe('stated')
     // A newly asserted fact is live.
     expect(facts.rows[0].valid_to).toBeNull()
   })

@@ -388,8 +388,8 @@ async function transitionCommitmentOnce(
   const resolvedAt = input.to === 'resolved' ? sql`now()` : null
   try {
     return await withTenant(input.userId, async (tx) => {
-      // Resolve the memory id unlocked first so both paths can lock the parent
-      // memory (FOR KEY SHARE) BEFORE locking or updating commitments —
+      // Resolve the memory id unlocked first so the parent memory is locked
+      // (FOR KEY SHARE) BEFORE locking or updating commitments —
       // matching the repo-wide memories -> commitments order (proposals-apply.ts,
       // memory-disposition.ts, evidence-proposals.ts). Locking commitments
       // first deadlocks when memory_events' FK takes FOR KEY SHARE on the memory

@@ -54,8 +54,9 @@ export const agentSessions = pgTable(
     // schema first because Drizzle INSERTs name every schema column, so a
     // release still listing a dropped column fails every INSERT during the
     // migrate-then-deploy window. Each is nullable or defaulted, so INSERTs that
-    // omit them work. Until the drop ships, `drizzle-kit generate` emits it: delete
-    // those statements from any other migration.
+    // omit them work. Since the 0061 snapshot, `drizzle-kit generate` no longer
+    // sees them and will NOT emit their removal: that later migration (index,
+    // check, then columns) must be hand-written.
   },
   (t) => [
     unique('agent_sessions_tenant_id_uq').on(t.userId, t.id),

@@ -2,7 +2,7 @@
 import { z } from 'zod'
 import { doneWhenSchema } from './done-when.js'
 import { isoDateTime } from './iso-datetime.js'
-import { actorKindSchema, edgeTypeSchema, memoryTypeSchema } from './memory.js'
+import { actorKindSchema, edgeTypeSchema, factBasisSchema, memoryTypeSchema } from './memory.js'
 import { exceedsFractionalSecondPrecision } from './recorded-range.js'
 import { scopeSchema } from './scope.js'
 import { sessionRunIdSchema } from './session-run-id.js'
@@ -205,6 +205,14 @@ const factInstantSchema = isoDateTime().refine(
 )
 const factTimestampSchema = factInstantSchema.nullish().transform((value) => value ?? undefined)
 
+/** What `confidence` means on a fact input, shared with the import contract. */
+export const FACT_CONFIDENCE_DESCRIPTION =
+  "The writer's probability that the value is correct, from 0 to 1. Self-reported and uncalibrated."
+
+/** What `basis` means on a fact input, shared with the import contract. */
+export const FACT_BASIS_DESCRIPTION =
+  'How the writer knows the value. "stated": the owner said it or confirmed it. "observed": read from a source the writer can name, such as a file or a tool result. "inferred": concluded from other evidence. Omit when unknown.'
+
 /**
  * One structured fact asserted by a write: the (subject, predicate, value)
  * projection of what the memory says, with an optional valid-time window.
@@ -228,7 +236,8 @@ export const factWriteSchema = z
       .trim()
       .min(1)
       .max(MAX_CONTENT_LENGTH, { error: overCapMessage('fact value', FACT_VALUE_ADVICE) }),
-    confidence: z.number().min(0).max(1).optional(),
+    confidence: z.number().min(0).max(1).optional().describe(FACT_CONFIDENCE_DESCRIPTION),
+    basis: factBasisSchema.optional().describe(FACT_BASIS_DESCRIPTION),
     validFrom: factTimestampSchema.describe(factBoundDescription('start')),
     validTo: factTimestampSchema.describe(factBoundDescription('end')),
     cardinality: z

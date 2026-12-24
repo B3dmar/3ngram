@@ -286,9 +286,12 @@ test('the deterministic per-task totals match the committed fixtures (both cost 
       // while CLI_SURFACE fixture stays unchanged. MEASURED on staging 9861d894.
       // +308/+2464/+601 (issue #768): the optional `outsideFilter` pointer on
       // the search output schema.
-      mcp: [46227, 371632, 91959],
+      // MCP +103/+824/+201, REST +103/+103/+103 (issue #436): `basis` and a
+      // `confidence` description on the fact write schema of `remember`. Tool
+      // descriptions unchanged (no embeddings regen); CLI unchanged.
+      mcp: [46330, 372456, 92160],
       cli: [333, 1236, 1236],
-      rest: [5501, 6518, 6518],
+      rest: [5604, 6621, 6621],
     },
   )
 })
