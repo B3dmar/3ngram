@@ -258,8 +258,19 @@ export {
   stageEvidenceProposalResponseSchema,
 } from './evidence-stage.js'
 // --- get_facts range read: time-series reads over bi-temporal facts ---
-export type { FactsQueryArgsV2, FactsQueryInputV2, FactsRangeInput } from './facts-range.js'
-export { factsQueryInputV2Schema, factsRangeSchema } from './facts-range.js'
+export type {
+  FactOutputV2,
+  FactsQueryArgsV2,
+  FactsQueryInputV2,
+  FactsRangeInput,
+  FactsToolOutputV2,
+} from './facts-range.js'
+export {
+  factsQueryInputV2Schema,
+  factsRangeSchema,
+  factsToolOutputV2Schema,
+  factV2Schema,
+} from './facts-range.js'
 // --- get_memories batched bounded-content read (MCP tool IO) ---
 export type {
   GetMemoriesArgs,

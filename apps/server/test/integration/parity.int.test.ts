@@ -1000,8 +1000,10 @@ describe('A4 get_facts parity (projection + bi-temporal as_of)', () => {
     // recordedAt (output-only strict widening for time-series consumers)
     // rides both — see factSchema, packages/schema/src/mcp.ts.
     const expectedKeys = [
+      'basis',
       'confidence',
       'id',
+      'memoryId',
       'predicate',
       'recordedAt',
       'subject',
@@ -1011,6 +1013,9 @@ describe('A4 get_facts parity (projection + bi-temporal as_of)', () => {
     ]
     expect(Object.keys(restLive.facts[0] ?? {}).sort()).toEqual(expectedKeys)
     expect(Object.keys(mcpLive.facts[0] ?? {}).sort()).toEqual(expectedKeys)
+    // Rows written without a basis read back as unknown, under their own memory.
+    expect(restLive).toEqual(mcpLive)
+    expect(mcpLive.facts[0]).toMatchObject({ basis: null, memoryId })
 
     // validAt mid-2021 -> the "lead" generation true then, not the live row.
     const restPit = (await (
@@ -1046,6 +1051,39 @@ describe('A4 get_facts parity (projection + bi-temporal as_of)', () => {
     ).structuredContent as { facts: Array<{ value: string }> }
     expect(restTt.facts.map((f) => f.value)).toEqual(['lead'])
     expect(mcpTt.facts.map((f) => f.value)).toEqual(['lead'])
+    expect(restPit).toEqual(mcpPit)
+    expect(restTt).toEqual(mcpTt)
+    expect(mcpTt.facts[0]).toMatchObject({ basis: null, memoryId })
+    await client.close()
+  })
+
+  it('returns a declared basis and a memoryId that opens its memory, in range mode too', async () => {
+    const subject = `employee:${crypto.randomUUID()}`
+    const written = await rest('/api/v1/memories', {
+      method: 'POST',
+      key: keyA,
+      body: {
+        memoryType: 'fact',
+        topic: 'parity-basis',
+        content: subject,
+        facts: [{ subject, predicate: 'role', value: 'manager', basis: 'stated' }],
+      },
+    })
+    const memoryId = ((await written.json()) as { memory: { id: string } }).memory.id
+    const client = await connect(tokenA)
+    const range = { from: '2000-01-01T00:00:00.000Z' }
+
+    const restRange = await (
+      await rest(`/api/v1/facts?subject=${encodeURIComponent(subject)}&from=${range.from}`, {
+        key: keyA,
+      })
+    ).json()
+    const mcpRange = await client.callTool({ name: 'get_facts', arguments: { subject, range } })
+    expect(mcpRange.structuredContent).toEqual(restRange)
+    expect(restRange).toMatchObject({ facts: [{ basis: 'stated', memoryId }], count: 1 })
+
+    const opened = await client.callTool({ name: 'get_memories', arguments: { ids: [memoryId] } })
+    expect(opened.structuredContent).toMatchObject({ memories: [{ id: memoryId }] })
     await client.close()
   })
 })

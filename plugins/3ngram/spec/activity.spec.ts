@@ -242,7 +242,7 @@ test('handoff is a read of its decisions, preferences and commitments', () => {
   assert.ok(!JSON.stringify(seen).includes('never be kept'))
 })
 
-test('get_facts counts the facts it returned; a fact names no memory', () => {
+test('get_facts counts the facts it returned and lists no memory', () => {
   const seen = observe(call('get_facts', f.facts))
   assert.deepEqual([seen.kind, seen.outcome, seen.returned, seen.entries], ['read', 'ok', 1, []])
 })

@@ -272,7 +272,7 @@ its row here even when its name and kind are unchanged.
 | `ExportUserProfileRow` | interface | `6fdf9a407dac` |
 | `FactProposalRecord` | type | `6627d74a9d46` |
 | `FactProposalSourceNotLiveError` | class | `45b25314500f` |
-| `FactRow` | interface | `e6493ad6346b` |
+| `FactRow` | interface | `09a627a5d5bb` |
 | `FactsQuery` | interface | `a1d9d1dcc253` |
 | `ForgettingCandidates` | interface | `95fdd84a114c` |
 | `ForgettingCriteriaDigestOptions` | interface | `b95ab74da7d9` |
@@ -705,7 +705,7 @@ its row here even when its name and kind are unchanged.
 | `FactProposalSourceNotLiveError` | class | `45b25314500f` |
 | `FactProposalWrite` | interface | `7414c1765faf` |
 | `FactProposalsQuery` | interface | `e204e3ddc84b` |
-| `FactRow` | interface | `e6493ad6346b` |
+| `FactRow` | interface | `09a627a5d5bb` |
 | `FactWrite` | interface | `88db9e3f2855` |
 | `FactsQuery` | interface | `a1d9d1dcc253` |
 | `ForgettingMemory` | interface | `5193705c6910` |
@@ -1210,6 +1210,7 @@ its row here even when its name and kind are unchanged.
 | `EvidenceRefusal` | type | `1418094b74ae` |
 | `FactBasis` | type | `88f4ebf941fb` |
 | `FactOutput` | type | `ad7be0e14e4f` |
+| `FactOutputV2` | type | `79ea090013ff` |
 | `FactProposalRecordOutput` | type | `f160a87a7f23` |
 | `FactWriteInput` | type | `a0b3d3ca0ffe` |
 | `FactsQueryArgs` | type | `01c8d01b5da6` |
@@ -1218,6 +1219,7 @@ its row here even when its name and kind are unchanged.
 | `FactsQueryInputV2` | type | `93b9355c9332` |
 | `FactsRangeInput` | type | `1ec30027aaca` |
 | `FactsToolOutput` | type | `5bec29a9fa22` |
+| `FactsToolOutputV2` | type | `633f84069ed5` |
 | `ForgotPasswordInput` | type | `7c382f068bc3` |
 | `GITHUB_DONE_WHEN_PATTERN` | const | `0d2797fbdd66` |
 | `GetMemoriesArgs` | type | `0eaacea11834` |
@@ -1536,11 +1538,13 @@ its row here even when its name and kind are unchanged.
 | `factBasisSchema` | const | `826ce5cd9ac9` |
 | `factProposalRecordSchema` | const | `78ec1dbc2134` |
 | `factSchema` | const | `8222b4b77888` |
+| `factV2Schema` | const | `f5d0d6c48a09` |
 | `factWriteSchema` | const | `7b070625cbe0` |
 | `factsQueryInputSchema` | const | `072db1556589` |
 | `factsQueryInputV2Schema` | const | `7b55759b2b58` |
 | `factsRangeSchema` | const | `68943816c6ea` |
 | `factsToolOutputSchema` | const | `fe477256bd85` |
+| `factsToolOutputV2Schema` | const | `ad430ce58931` |
 | `forgotPasswordInputSchema` | const | `bd34c5196ff8` |
 | `getMemoriesInputSchema` | const | `2092bd9a73e7` |
 | `getMemoriesItemSchema` | const | `9987a54ca155` |

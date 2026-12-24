@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   factsQueryInputV2Schema,
-  factsToolOutputSchema,
+  factsToolOutputV2Schema,
   rememberToolInputSchema,
   rememberToolOutputSchema,
   searchQuerySchema,
@@ -28,7 +28,7 @@ const OUT_FILE = resolve(HERE, '../../../docs/reference/cli.mdx')
 const SCHEMAS = {
   remember: { input: rememberToolInputSchema, output: rememberToolOutputSchema },
   search: { input: searchQuerySchema.omit({ asOf: true }), output: searchToolOutputSchema },
-  facts: { input: factsQueryInputV2Schema, output: factsToolOutputSchema },
+  facts: { input: factsQueryInputV2Schema, output: factsToolOutputV2Schema },
 } as const
 
 function mdx(text: string): string {

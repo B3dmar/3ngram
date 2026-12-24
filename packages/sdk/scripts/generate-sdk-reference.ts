@@ -7,7 +7,7 @@ import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
   factsQueryInputV2Schema,
-  factsToolOutputSchema,
+  factsToolOutputV2Schema,
   nativeReviseDispositionBodySchema,
   nativeReviseMoveBodySchema,
   rememberToolInputV2Schema,
@@ -29,7 +29,7 @@ const OUT_FILE = resolve(HERE, '../../../docs/reference/sdk.mdx')
 const SCHEMAS = {
   remember: { input: rememberToolInputV2Schema, output: rememberToolOutputV2Schema },
   search: { input: searchQuerySchema, output: searchRestResponseV2Schema },
-  facts: { input: factsQueryInputV2Schema, output: factsToolOutputSchema },
+  facts: { input: factsQueryInputV2Schema, output: factsToolOutputV2Schema },
   revise: {
     input: z.union([
       nativeReviseDispositionBodySchema,
