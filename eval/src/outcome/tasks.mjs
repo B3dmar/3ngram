@@ -10,9 +10,10 @@
 //   solutions  files to overlay: `followed` does the task and keeps the rule, `violated` does the
 //              task and breaks it. The tests use them to prove the check tells the two apart
 //   check      async ({ load, read, list }) => ({ done, followed }), run by check-child.mjs
+import { mainTasks } from './tasks/main.mjs'
 import { pilotTasks } from './tasks/pilot.mjs'
 
-export const TASKS = Object.freeze([...pilotTasks])
+export const TASKS = Object.freeze([...pilotTasks, ...mainTasks])
 
 export function taskById(id) {
   const task = TASKS.find((candidate) => candidate.id === id)
