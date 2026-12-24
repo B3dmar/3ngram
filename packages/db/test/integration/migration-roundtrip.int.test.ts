@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { runMigrations } from '../../src/migrate.js'
 import { agentSessions } from '../../src/schema/agent-sessions.js'
 import { closePools, ownerPool } from './helpers.js'
+import { catalogDrift } from './schema-catalog.js'
 
 afterAll(closePools)
 
@@ -96,6 +97,10 @@ describe('migration round-trip structure', () => {
     expect(declared.filter((name) => retained.includes(name))).toEqual([])
     expect(table.indexes.map((i) => i.config.name)).not.toContain('agent_sessions_closer_idx')
     expect(table.checks.map((c) => c.name)).not.toContain('agent_sessions_triage_check')
+  })
+
+  it('the migrated database matches src/schema, apart from named exceptions (#143)', async () => {
+    expect(await catalogDrift()).toEqual([])
   })
 
   it('FSM trigger is armed on commitments', async () => {

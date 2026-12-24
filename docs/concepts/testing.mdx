@@ -32,7 +32,7 @@ Pure functions only: schema validation, supersession resolution, commitment FSM 
   - **Tenant isolation**: user A writes, user B queries — across every query path including edges, facts, commitments, proposals. Mirrors the eval slice but as fast deterministic tests.
   - **`withTenant` discipline**: concurrent pooled connections cannot leak `app.user_id`.
   - **Append-only enforcement**: UPDATE/DELETE on `memory_events`/`audit_log` fails at the grant level; no DELETE anywhere in the memory domain.
-  - **Migration round-trip**: fresh DB → all migrations → structure parity (tables, policies+NULLIF, FSM trigger, HNSW index, SECURITY DEFINER resolvers).
+  - **Migration round-trip**: fresh DB → all migrations → structure parity (tables, policies+NULLIF, FSM trigger, HNSW index, SECURITY DEFINER resolvers). Schema drift: `packages/db/test/schema-drift.test.ts` (unit, no database) requires `src/schema` to equal the newest drizzle snapshot, and the round-trip suite requires the migrated catalog to equal one built from `src/schema`, apart from exceptions named one by one in `test/integration/schema-catalog.ts`. It does not compare functions, triggers, grants or `FORCE ROW LEVEL SECURITY`.
   - **HNSW parity**: pgvector vs the eval gate's exact cosine on the real golden-set embeddings — the bridge between the eval gate's upper bound and what production serves. Two-regime (see [Data model & RLS](/concepts/data-model)): natural plan asserted index-driven (selective tenants get btree+exact — correct), plus a forced-HNSW arm (`enable_sort=off`, `hnsw.iterative_scan`) with EXPLAIN-asserted index use; both ≥ 0.95 overlap.
 
 The provenance chain slice (`packages/core/test/integration/provenance-chain.int.test.ts`)
