@@ -16,7 +16,7 @@
 import type {
   CommitmentStatus,
   FactsQueryArgsV2,
-  FactsToolOutput,
+  FactsToolOutputV2,
   RememberToolArgsV2,
   RememberToolOutputV2,
   ResolveToolOutput,
@@ -101,11 +101,11 @@ export class ThreengramClient {
    * filters (an empty `asOf`, a bad `range`, an unknown key) reject here, before
    * any request, because a dropped bound would answer live-only with a 200.
    */
-  getFacts(filters?: FactsQueryArgsV2): Promise<FactsToolOutput> {
+  getFacts(filters?: FactsQueryArgsV2): Promise<FactsToolOutputV2> {
     try {
       // The same boundary the server parses with (hard rule 2); output discarded.
       if (filters !== undefined) factsQueryInputV2Schema.parse(filters)
-      return this.#send<FactsToolOutput>('GET', `/api/v1/facts${factsQuery(filters)}`)
+      return this.#send<FactsToolOutputV2>('GET', `/api/v1/facts${factsQuery(filters)}`)
     } catch (err) {
       return Promise.reject(asValidationError(err))
     }

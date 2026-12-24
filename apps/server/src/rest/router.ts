@@ -582,6 +582,8 @@ export function restRouter(options: RestRouterOptions): Router {
           predicate: fact.predicate,
           value: fact.value,
           confidence: fact.confidence,
+          basis: fact.basis,
+          memoryId: fact.memoryId,
           validFrom: fact.validFrom.toISOString(),
           validTo: fact.validTo?.toISOString() ?? null,
           recordedAt: fact.recordedAt.toISOString(),

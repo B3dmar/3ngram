@@ -1096,6 +1096,8 @@ describe('GET /api/v1/facts', () => {
     getFacts.mockResolvedValue([
       {
         id: NEW_ID,
+        memoryId: NEW_ID,
+        basis: 'observed',
         subject: 'seb',
         predicate: 'prefers',
         value: 'rg',
@@ -1109,6 +1111,7 @@ describe('GET /api/v1/facts', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as { facts: unknown[]; count: number }
     expect(body.count).toBe(body.facts.length)
+    expect(body.facts).toMatchObject([{ basis: 'observed', memoryId: NEW_ID }])
     expect(getFacts).toHaveBeenCalledWith(
       TENANT,
       expect.objectContaining({ subject: 'seb', limit: 10 }),

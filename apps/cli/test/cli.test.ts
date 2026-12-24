@@ -6,7 +6,7 @@
 // and API-error paths exit non-zero with the right message and NO key leak.
 
 import type {
-  FactsToolOutput,
+  FactsToolOutputV2,
   RememberToolArgs,
   RememberToolOutput,
   SearchRestResponseV2,
@@ -36,7 +36,7 @@ interface Recorded {
 function stubClient(outputs: {
   remember?: RememberToolOutput
   search?: SearchRestResponseV2
-  facts?: FactsToolOutput
+  facts?: FactsToolOutputV2
   throws?: unknown
 }): { client: ThreengramClient; calls: Recorded[] } {
   const calls: Recorded[] = []
@@ -57,7 +57,7 @@ function stubClient(outputs: {
     getFacts: async (filters?: unknown) => {
       calls.push({ method: 'getFacts', payload: filters })
       if (outputs.throws !== undefined) return reject()
-      return outputs.facts as FactsToolOutput
+      return outputs.facts as FactsToolOutputV2
     },
   } as unknown as ThreengramClient
   return { client, calls }
@@ -382,7 +382,7 @@ describe('search command', () => {
   })
 })
 
-const FACTS_OUT: FactsToolOutput = {
+const FACTS_OUT: FactsToolOutputV2 = {
   facts: [
     {
       id: '33333333-3333-3333-3333-333333333333',
@@ -392,6 +392,9 @@ const FACTS_OUT: FactsToolOutput = {
       confidence: 0.9,
       validFrom: '2026-01-01T00:00:00.000Z',
       validTo: null,
+      recordedAt: '2026-01-01T00:00:00.000Z',
+      basis: 'stated',
+      memoryId: '44444444-4444-4444-4444-444444444444',
     },
   ],
   count: 1,
@@ -430,6 +433,17 @@ describe('facts command', () => {
     ])
     expect(out.join('\n')).toContain('1 fact')
     expect(out.join('\n')).toContain('seb prefers rg over grep')
+    expect(out.join('\n')).toContain('basis:stated memory:44444444-4444-4444-4444-444444444444')
+  })
+
+  it('prints an unknown basis as unknown, never as a stated one (#437)', async () => {
+    const unknown = FACTS_OUT.facts.map((fact) => ({ ...fact, basis: null }))
+    const { client } = stubClient({ facts: { facts: unknown, count: 1 } })
+    const { io, out } = captureIo(client)
+
+    expect(await run(['facts'], io)).toBe(0)
+    expect(out.join('\n')).toContain('basis:unknown')
+    expect(out.join('\n')).not.toContain('stated')
   })
 
   it('maps --from/--to into the range shape (#145)', async () => {

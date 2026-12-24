@@ -339,7 +339,7 @@ function readHandoff(body: Json): Read | null {
   }
 }
 
-// A fact names no memory (factSchema): the call counts what it returned.
+// A fact's memoryId is not a memory the call read: it counts what it returned.
 function readFacts(body: Json): Read | null {
   return Array.isArray(body.facts) ? { returned: body.facts.length, entries: [] } : null
 }

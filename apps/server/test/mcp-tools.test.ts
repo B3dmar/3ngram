@@ -17,7 +17,7 @@ import {
   briefingToolOutputV6Schema,
   configureScopeOutputV3Schema,
   describeEnvironmentOutputV5Schema,
-  factsToolOutputSchema,
+  factsToolOutputV2Schema,
   getMemoriesOutputSchema,
   getMemoriesOutputV2Schema,
   handoffToolOutputV2Schema,
@@ -1447,6 +1447,7 @@ describe('get_facts tool', () => {
         predicate: 'version',
         value: '1.29.0',
         confidence: null,
+        basis: null,
         validFrom: new Date('2026-01-01T00:00:00.000Z'),
         validTo: null,
         recordedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -1454,9 +1455,10 @@ describe('get_facts tool', () => {
     ])
     const result = await call('get_facts', { subject: 'sdk' }, ctx())
     expect(result.isError).toBeFalsy()
-    const parsed = factsToolOutputSchema.parse(result.structuredContent)
+    const parsed = factsToolOutputV2Schema.parse(result.structuredContent)
     expect(parsed.count).toBe(1)
     expect(parsed.facts[0]?.value).toBe('1.29.0')
+    expect(result.structuredContent).toMatchObject({ facts: [{ basis: null, memoryId: MEMO_ID }] })
   })
 
   it('rejects a blank subject filter without calling core', async () => {
@@ -1494,6 +1496,7 @@ describe('get_facts tool', () => {
         predicate: 'version',
         value: '1.28.0',
         confidence: null,
+        basis: null,
         validFrom: new Date('2025-01-01T00:00:00.000Z'),
         validTo: new Date('2026-01-01T00:00:00.000Z'),
         recordedAt: new Date('2025-01-01T00:00:00.000Z'),
@@ -1514,7 +1517,7 @@ describe('get_facts tool', () => {
         },
       }),
     )
-    const parsed = factsToolOutputSchema.parse(result.structuredContent)
+    const parsed = factsToolOutputV2Schema.parse(result.structuredContent)
     expect(parsed.facts[0]?.recordedAt).toBe('2025-01-01T00:00:00.000Z')
   })
 

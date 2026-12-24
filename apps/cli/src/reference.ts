@@ -158,7 +158,7 @@ export const CLI_COMMANDS: readonly CliCommandReference[] = [
     name: 'facts',
     usage: 'facts     [--subject --predicate --valid-at --as-known-at --from --to --limit]',
     summary:
-      'Read currently-valid facts, optionally with bi-temporal filters or a valid-time window (--from/--to).',
+      'Read currently-valid facts, optionally with bi-temporal filters or a valid-time window (--from/--to). Each line shows the basis (basis:unknown when none was declared) and the memory id.',
     sdkCall: 'client.getFacts(filters)',
     requestSchema: 'facts',
     responseSchema: 'facts',

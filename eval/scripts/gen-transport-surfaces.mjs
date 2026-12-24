@@ -335,7 +335,8 @@ function restSurface(toolsByName, searchRequestSchema) {
         path: '/api/v1/facts',
         requestSchema: inputSchema('get_facts'),
         responseStatus: 200,
-        responseShape: '{facts:[{id,subject,predicate,value,confidence,validFrom,validTo}],count}',
+        responseShape:
+          '{facts:[{id,subject,predicate,value,confidence,basis,memoryId,validFrom,validTo,recordedAt}],count}',
       },
       {
         name: 'revise',

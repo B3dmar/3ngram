@@ -4,7 +4,7 @@
 // Output types come from @3ngram/schema (the one validation boundary) — the CLI
 // invents no shape.
 
-import type { FactsToolOutput, RememberToolOutput, SearchRestResponseV2 } from '@3ngram/schema'
+import type { FactsToolOutputV2, RememberToolOutput, SearchRestResponseV2 } from '@3ngram/schema'
 
 /** Format a `remember` result: the stored memory id/type/topic + embed status. */
 export function formatRemember(result: RememberToolOutput): string {
@@ -40,13 +40,16 @@ export function formatSearch(result: SearchRestResponseV2): string {
 }
 
 /** Format `facts`: a count header then one line per currently-valid fact row. */
-export function formatFacts(result: FactsToolOutput): string {
+export function formatFacts(result: FactsToolOutputV2): string {
   if (result.count === 0) return 'no facts'
   const header = `${result.count} fact${result.count === 1 ? '' : 's'}`
   const rows = result.facts.map((fact) => {
     const confidence = fact.confidence === null ? '' : ` (${fact.confidence})`
     const until = fact.validTo === null ? '' : ` until ${fact.validTo}`
-    return `${fact.subject} ${fact.predicate} ${fact.value}${confidence} [from ${fact.validFrom}${until}]`
+    // A server predating #437 sends neither field: print nothing for them.
+    const basis = fact.basis === undefined ? '' : ` basis:${fact.basis ?? 'unknown'}`
+    const source = fact.memoryId === undefined ? '' : ` memory:${fact.memoryId}`
+    return `${fact.subject} ${fact.predicate} ${fact.value}${confidence} [from ${fact.validFrom}${until}]${basis}${source}`
   })
   return [header, ...rows].join('\n')
 }
