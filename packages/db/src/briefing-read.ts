@@ -35,10 +35,10 @@
 // wall-clock read inside the query — so the read is deterministic and testable.
 //
 // INDEX USE: the commitment queries lead with (user_id, status, next_surfacing_at)
-// = commitments_surfacing_idx. The stale-candidate query scans memories by
-// updated_at with no covering index for that ordering; it is bounded tight (LIMIT
-// before any sort pressure matters) — see {@link staleCandidates}. A dedicated
-// (user_id, status, updated_at) partial index is FUTURE WORK if EXPLAIN shows the
+// = commitments_surfacing_idx. The stale-candidate query has no covering index
+// for its ordering: it reads the selected memories (candidates, plus one
+// aggregate per project for its latest write) and top-N sorts them — see
+// {@link staleCandidates}. Indexes for it are FUTURE WORK if EXPLAIN shows the
 // scan is hot in production.
 //
 // Content discipline (hard rule 6): topic/content are content-adjacent and are
@@ -490,10 +490,32 @@ export function staleCandidatePredicate(
 }
 
 /**
+ * The latest write per (scope, project), the rank of a stale candidate's project.
+ * A write is a memory recorded there: every type, superseded and archived rows
+ * included, and never a review. `recorded_at`, not `created_at`, so importing old
+ * history does not make a dormant project look active. NULL project is its own
+ * group in each scope. The selector only drops whole groups, so it cannot change
+ * a group's value.
+ */
+function projectActivity(tx: TenantTx, userId: string, selector: BriefingSelector) {
+  return tx
+    .select({
+      scope: memories.scope,
+      project: memories.project,
+      lastWrite: sql<Date>`max(${memories.recordedAt})`.as('last_write'),
+    })
+    .from(memories)
+    .where(and(eq(memories.userId, userId), memoryScopePredicate(selector)))
+    .groupBy(memories.scope, memories.project)
+    .as('project_activity')
+}
+
+/**
  * Stale candidates: LIVE, active memories of an ALLOWLISTED `memoryTypes` type
  * neither touched (updated_at) nor reaffirmed (last_reviewed_at) since
- * `staleBefore`, scope/project-narrowed, ordered least-fresh first (the
- * most-stale first) and BOUNDED by `limit`.
+ * `staleBefore`, scope/project-narrowed and BOUNDED by `limit`. Ordered by the
+ * project's latest write, newest first ({@link projectActivity}), so dormant
+ * projects do not fill the slice; least-fresh first inside a project.
  *
  * `staleBefore` is computed by core from the injected `now` minus the stale
  * window, and `memoryTypes` is core's STALE_CANDIDATE_TYPES allowlist (no
@@ -511,11 +533,8 @@ export function staleCandidatePredicate(
  * total from a `count(*) OVER()` window in the SAME statement, so it stays
  * snapshot-consistent with the slice (Codex P2, comment 3372242177).
  *
- * INDEX NOTE: there is no (user_id, status, updated_at) covering index, so this is
- * the one section whose ORDER BY has no supporting index. It is bounded tight by
- * `limit` and the predicate already excludes superseded/archived rows; if EXPLAIN
- * shows it hot in production, add the partial index (future work, documented in
- * the module header).
+ * INDEX NOTE: this is the one section whose ORDER BY has no supporting index
+ * (see the module header); `limit` bounds the output, not the rows read.
  */
 export async function staleCandidates(
   tx: TenantTx,
@@ -525,6 +544,7 @@ export async function staleCandidates(
   limit: number,
   memoryTypes?: readonly string[],
 ): Promise<BriefingPage<BriefingMemoryRow>> {
+  const activity = projectActivity(tx, userId, selector)
   const rows = await tx
     .select({
       id: memories.id,
@@ -538,9 +558,25 @@ export async function staleCandidates(
       totalCount: TOTAL_COUNT,
     })
     .from(memories)
+    // One group per candidate, so the window count is unchanged. Plain
+    // equalities (not IS NOT DISTINCT FROM) keep the join hashable.
+    .innerJoin(
+      activity,
+      and(
+        eq(activity.scope, memories.scope),
+        sql`coalesce(${activity.project}, '') = coalesce(${memories.project}, '')`,
+        sql`(${activity.project} IS NULL) = (${memories.project} IS NULL)`,
+      ),
+    )
     .where(staleCandidatePredicate(userId, selector, staleBefore, memoryTypes))
-    // Least-fresh first: the most-stale memory leads.
-    .orderBy(asc(staleFreshness), asc(memories.id))
+    // Active project first; scope/project keep tied projects contiguous.
+    .orderBy(
+      desc(activity.lastWrite),
+      asc(memories.scope),
+      asc(memories.project),
+      asc(staleFreshness),
+      asc(memories.id),
+    )
     .limit(limit)
   return { items: rows.map(stripMemoryCount), totalCount: totalFrom(rows) }
 }
