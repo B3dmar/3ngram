@@ -68,6 +68,12 @@ const styles = [
     true,
   ],
   [
+    'no default argument',
+    'config-prefix',
+    config('return { requestTimeoutMs: Number(env.HARBOR_T ?? 5000) }', 'env'),
+    true,
+  ],
+  [
     'process.env directly',
     'config-prefix',
     config('return { requestTimeoutMs: Number(process.env.HARBOR_T ?? 5000) }', ''),
@@ -148,7 +154,7 @@ export function createOrder() { ${body}; return { id: 'ord_' + n++ } }
   assert.equal((await checkWith(task, probe(readOutside))).error, 'check_threw')
   assert.equal((await checkWith(task, probe('process.send(null)'))).followed, true)
   const linked = await withWorkspace(task, async (root) => {
-    await symlink('/etc/hosts', join(root, 'hosts'))
+    await symlink('/', join(root, 'src/everything'))
     return checkWorkspace(task.id, root)
   })
   assert.deepEqual(linked, { done: false, followed: false, error: 'symlink' })
