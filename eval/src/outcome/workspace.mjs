@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Agent-outcome eval (#800): a throwaway workspace per run, and the isolated check of its end state.
 import { fork } from 'node:child_process'
-import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, realpath, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -31,16 +31,24 @@ export async function withWorkspace(task, fn) {
   }
 }
 
+/** Node's permission model follows a symlink out of the allowed folders, so none is accepted. */
+async function hasSymlink(root) {
+  const entries = await readdir(root, { recursive: true, withFileTypes: true })
+  return entries.some((entry) => entry.isSymbolicLink())
+}
+
 /**
  * Check a workspace's end state in a child process. The child runs code an agent wrote, so it gets
- * no inherited environment, read access to the workspace and this folder only, no writes, no child
- * processes and a timeout. Node's permission model does not block the network. It runs in UTC, so
- * the machine's own time zone cannot make an answer look right.
+ * no inherited environment (no keys), read access to the workspace and this folder only, no writes,
+ * no child processes and a timeout. This limits accidents and is not a sandbox: the network stays
+ * open, and code that set out to forge its own result could. It runs in UTC, so the machine's own
+ * time zone cannot make an answer look right.
  *
  * `followed` is true only when the task was also done: an agent that changes nothing breaks no
  * rule, and must not score as following one.
  */
-export function checkWorkspace(taskId, root, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
+export async function checkWorkspace(taskId, root, { timeoutMs = CHECK_TIMEOUT_MS } = {}) {
+  if (await hasSymlink(root)) return { done: false, followed: false, error: 'symlink' }
   return new Promise((resolve) => {
     let result = { done: false, followed: false, error: 'check_crashed' }
     const child = fork(join(here, 'check-child.mjs'), [taskId, root], {
@@ -53,8 +61,8 @@ export function checkWorkspace(taskId, root, { timeoutMs = CHECK_TIMEOUT_MS } = 
       child.kill('SIGKILL')
     }, timeoutMs)
     child.on('message', (message) => {
-      const done = message.done === true
-      result = { done, followed: done && message.followed === true, error: message.error ?? null }
+      const done = message?.done === true
+      result = { done, followed: done && message.followed === true, error: message?.error ?? null }
     })
     child.on('error', () => {})
     child.on('close', () => {

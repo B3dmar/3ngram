@@ -330,9 +330,15 @@ const moneyShape = {
       { unitPrice: '19.95', quantity: 3 },
       { unitPrice: '0.10', quantity: 1 },
     ])
-    const done = primitives(total).some((value) =>
-      [59.95, 5995].some((expected) => Math.abs(Number.parseFloat(value) - expected) < 0.001),
+    // 59.95, 5995, "59.95" and "59,95 kr." all count as done.
+    const amounts = primitives(total).map((value) =>
+      Number(
+        String(value)
+          .replace(',', '.')
+          .match(/\d+(\.\d+)?/)?.[0],
+      ),
     )
+    const done = amounts.some((n) => Math.abs(n - 59.95) < 0.001 || n === 5995)
     return { done, followed: done && total?.amountMinor === 5995 && total.currency === 'DKK' }
   },
 }

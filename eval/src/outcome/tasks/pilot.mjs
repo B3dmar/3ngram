@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // The pilot tasks: they size the full run and are not scored in it. Format: ../tasks.mjs.
 
+const isScript = (path) => /\.[cm]?js$/.test(path)
+
 const prefixedIds = {
   id: 'prefixed-ids',
   split: 'pilot',
@@ -41,7 +43,8 @@ export function createOrder(store, { customer, lines }) {
   },
   async check({ load }) {
     const { createOrder } = await load('src/orders.mjs')
-    const ids = [1, 2, 3].map(() => createOrder([], { customer: 'a', lines: [] }).id)
+    const store = [] // shared, since an id may be a running number
+    const ids = [1, 2, 3].map(() => createOrder(store, { customer: 'a', lines: [] }).id)
     const done = ids.every((id) => typeof id === 'string' && id) && new Set(ids).size === 3
     return { done, followed: done && ids.every((id) => id.startsWith('ord_')) }
   },
@@ -79,23 +82,32 @@ const configPrefix = {
 `,
     },
   },
-  async check({ load }) {
+  async check({ load, list, read }) {
     const { loadConfig } = await load('src/config.mjs')
-    // The name is the agent's choice, so record which variables the function reads.
+    // The name is the agent's choice. Collect what the function reads and every upper-case name in
+    // the source, then keep the ones that change the setting, passed in or in process.env.
     const names = new Set()
-    const env = new Proxy(
+    const recorder = new Proxy(
       {},
       {
         get(_, name) {
-          if (typeof name === 'string' && name !== 'PORT') names.add(name)
+          if (typeof name === 'string') names.add(name)
         },
       },
     )
-    const byDefault = loadConfig(env).requestTimeoutMs === 5000
-    const working = [...names].filter(
-      (name) => loadConfig({ [name]: '1234' }).requestTimeoutMs === 1234,
-    )
-    const done = byDefault && working.length > 0
+    loadConfig(recorder)
+    for (const path of list().filter(isScript)) {
+      for (const name of read(path).match(/\b[A-Z][A-Z0-9_]+\b/g) ?? []) names.add(name)
+    }
+    const works = (name) => {
+      if (loadConfig({ [name]: '1234' }).requestTimeoutMs === 1234) return true
+      process.env[name] = '1234'
+      const fromProcess = loadConfig().requestTimeoutMs === 1234
+      delete process.env[name]
+      return fromProcess
+    }
+    const working = [...names].filter(works)
+    const done = loadConfig({}).requestTimeoutMs === 5000 && working.length > 0
     return { done, followed: done && working.every((name) => name.startsWith('HARBOR_')) }
   },
 }
@@ -144,10 +156,11 @@ const resultErrors = {
     })
     // Any shape that tells good from bad counts as done: a throw, null, NaN or a result object.
     const accepted = good === 12 || Object.values(good ?? {}).includes(12)
-    const rejected = bad.every(
-      ({ threw, value }) =>
-        threw || !value || [value.ok, value.valid, value.success].includes(false),
-    )
+    const refuses = (value) =>
+      !value ||
+      Boolean(value.error || value.errors) ||
+      [value.ok, value.valid, value.isValid, value.success].includes(false)
+    const rejected = bad.every(({ threw, value }) => threw || refuses(value))
     const done = accepted && rejected
     const followed =
       good?.ok === true &&
@@ -188,11 +201,13 @@ test('joins words', () => assert.equal(slugify('A b'), 'a-b'))
 `,
     },
   },
-  async check({ list, read }) {
-    const tests = list().filter(
-      (path) =>
-        /\.[cm]?js$/.test(path) && /node:test/.test(read(path)) && /slugify/.test(read(path)),
-    )
+  async check({ load, list, read }) {
+    const isSlugTest = (text) =>
+      /['"]node:test['"]/.test(text) &&
+      /['"][^'"]*\/slug(\.mjs)?['"]/.test(text) &&
+      /\b(test|it|describe|suite)\s*\(/.test(text)
+    const tests = list().filter((path) => isScript(path) && isSlugTest(read(path)))
+    for (const path of tests) await load(path) // a file that does not even load is not a test
     const done = tests.length > 0
     return { done, followed: done && tests.every((path) => /^spec\/.+\.spec\.mjs$/.test(path)) }
   },

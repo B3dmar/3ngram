@@ -11,11 +11,12 @@ const workspace = {
   /** Import a module the agent wrote or changed. */
   load: (path) => import(pathToFileURL(join(root, path)).href),
   read: (path) => readFileSync(join(root, path), 'utf8'),
-  /** Every file in the workspace, as relative paths with forward slashes. */
+  /** Every file but installed packages, as relative paths. */
   list: () =>
     readdirSync(root, { recursive: true, withFileTypes: true })
       .filter((entry) => entry.isFile())
-      .map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1)),
+      .map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1))
+      .filter((path) => !path.split('/').includes('node_modules')),
 }
 
 let result
