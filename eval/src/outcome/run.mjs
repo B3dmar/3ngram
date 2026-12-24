@@ -136,7 +136,7 @@ async function main() {
   if (!values.model || !values.out) throw new Error('--run needs --model and --out')
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('--run needs ANTHROPIC_API_KEY')
   if (arms.includes('memory')) throw new Error('the memory arm is not wired yet (#800)')
-  const journal = await openJournal(values.out, budget)
+  const journal = await openJournal(values.out, budget, values.model)
   const outcome = await runCells(cells, { budget, journal, model: values.model })
   say(outcome)
   if (outcome.stopped) process.exitCode = 1

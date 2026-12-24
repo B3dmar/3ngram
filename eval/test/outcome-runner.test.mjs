@@ -122,7 +122,7 @@ async function runWith(cells, { path, totalUsd = 1, ...options }) {
   const folder = await mkdtemp(join(tmpdir(), 'outcome-test-'))
   const file = path ?? join(folder, 'out.jsonl')
   const budget = createBudget({ totalUsd, perRunUsd: 0.1 })
-  const journal = await openJournal(file, budget)
+  const journal = await openJournal(file, budget, 'm')
   const outcome = await runCells(cells, { model: 'm', openMemory, budget, journal, ...options })
   const text = await readFile(file, 'utf8').catch(() => '')
   const rows = text
@@ -195,13 +195,16 @@ test('running again keeps what is done and counts what was spent, cut-off runs i
   const agent = async () => lines(connected, ended)
   const { file, outcome } = await runWith(cellsFor('none', 2), { agent })
   assert.equal(outcome.spentUsd, 0.04)
-  await appendFile(file, `${JSON.stringify({ started: true, ...cellsFor('none', 3)[2] })}\n`)
+  const cutOff = { started: true, ...cellsFor('none', 3)[2], requestedModel: 'm', perRunUsd: 0.3 }
+  await appendFile(file, `${JSON.stringify(cutOff)}\n`)
   const again = await runWith(cellsFor('none', 3), { agent, path: file })
   assert.equal(again.outcome.alreadyDone, 2)
   assert.equal(again.outcome.completed, 1)
-  assert.equal(again.outcome.spentUsd.toFixed(2), '0.16') // 0.04, 0.10 for the cut-off run, 0.02
-  const capped = await runWith(cellsFor('none', 9), { agent, path: file, totalUsd: 0.2 })
+  assert.equal(again.outcome.spentUsd.toFixed(2), '0.36') // 0.04, 0.30 for the cut-off run, 0.02
+  const capped = await runWith(cellsFor('none', 9), { agent, path: file, totalUsd: 0.4 })
   assert.deepEqual([capped.outcome.stopped, capped.outcome.completed], ['budget', 0])
+  const other = createBudget({ totalUsd: 1, perRunUsd: 0.1 })
+  await assert.rejects(openJournal(file, other, 'another'), /another model/)
 })
 
 test('an output file that cannot be written stops the eval before the agent starts', async () => {
