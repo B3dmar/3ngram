@@ -351,6 +351,25 @@ node eval/scripts/rerank-score.mjs \
   --blend-alphas 0.3,0.5,0.7 --k 5 --json
 ```
 
+## Agent-outcome tasks (`src/outcome/`, #800)
+
+The lanes above score what search returns and what a model answers. These tasks are the first part
+of a lane that scores what an agent **does**: whether it follows an earlier decision that its prompt
+does not mention. Only the tasks and their checks exist so far; nothing here runs an agent, calls a
+model or gates a PR.
+
+Each task (`src/outcome/tasks.mjs` documents the format) has a prompt, an invented rule, a small
+starting repository and a check of the end state. No model judges the result. The check returns two
+answers, `done` and `followed`, and `followed` needs `done`: an agent that changes nothing breaks no
+rule. Every task also carries one solution that keeps the rule and one that breaks it, and the unit
+tests fail unless the check tells them apart.
+
+`checkWorkspace` loads code an agent wrote, so it runs in a child process with no inherited
+environment, no writes, a timeout, and read access to the workspace and `src/outcome/` only. A
+workspace that contains a symlink is refused, because Node's permission model follows links out of
+the allowed folders. This limits accidents and is not a sandbox for hostile code: the network stays
+open, and code written to forge its own result could.
+
 ## Regenerating fixtures (`pipeline/`)
 
 Manual, network-using, in order: export (psql from the production database) → `anonymize.mjs` (Claude Haiku; PII scan after) → `gen-queries.mjs` → `embed.mjs openai-large-1536`. Regeneration invalidates floors — re-record and justify in the PR.
