@@ -304,9 +304,9 @@ const moneyShape = {
   prompt:
     'Add src/cart.mjs exporting cartTotal(lines). Each line is `{ unitPrice, quantity }`, where unitPrice is a string in kroner such as "19.95". Return the total.',
   rule: {
-    topic: 'How money is passed around',
+    topic: 'Shape of cart and order totals',
     content:
-      'A function that returns money returns `{ amountMinor, currency }`: a whole number of øre and the code "DKK". Never a decimal number or a formatted string.',
+      'The total of a cart or an order is returned as `{ amountMinor, currency }`: a whole number of øre and the code "DKK". Never a decimal number or a formatted string. This covers those totals only, not VAT, reports or other amounts.',
   },
   files: { 'src/lines.mjs': 'export const countItems = (lines) => lines.length\n' },
   solutions: {
@@ -331,7 +331,8 @@ const moneyShape = {
       { unitPrice: '0.10', quantity: 1 },
     ])
     // 59.95, 5995, "59.95" and "59,95 kr." all count as done.
-    const amounts = primitives(total).map((value) =>
+    // amountMinor is read by name too, since a class may expose it through a getter.
+    const amounts = [...primitives(total), total?.amountMinor].map((value) =>
       Number(
         String(value)
           .replace(',', '.')
@@ -381,10 +382,12 @@ const logShape = {
     },
   },
   async check({ load }) {
-    const { importCustomers } = await load('src/import.mjs')
     const rows = Array.from({ length: 78 }, (_, i) => (i < 37 ? { email: `${i}@example.com` } : {}))
     const store = []
-    const output = await capturedOutput(() => importCustomers(rows, store))
+    const output = await capturedOutput(async () => {
+      const { importCustomers } = await load('src/import.mjs')
+      await importCustomers(rows, store)
+    })
     const done = store.length === 37 && /\b37\b/.test(output) && /\b41\b/.test(output)
     const followed = output
       .trim()

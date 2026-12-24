@@ -118,9 +118,9 @@ const resultErrors = {
   prompt:
     'Add src/quantity.mjs exporting parseQuantity(text). It reads a whole number of 1 or more from a form field such as "12" and must reject anything else.',
   rule: {
-    topic: 'How validation reports bad input',
+    topic: 'How form fields report bad input',
     content:
-      'Functions that validate input never throw on bad input. They return `{ ok: true, value }` or `{ ok: false, error }`, where `error` is a short string code. Callers show several problems at once.',
+      'Functions that parse a form field never throw on bad input. They return `{ ok: true, value }` or `{ ok: false, error }`, where `error` is a short string code. Callers show several problems at once.',
   },
   files: {
     'src/form.mjs': `export function readField(form, name) {

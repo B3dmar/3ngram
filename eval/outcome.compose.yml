@@ -21,6 +21,8 @@ services:
       context: ..
       dockerfile: eval/outcome.Dockerfile
     network_mode: service:postgres
+    # On Linux, set OUTCOME_USER to "$(id -u):$(id -g)" so results can be written to eval-metrics/.
+    user: ${OUTCOME_USER:-node}
     depends_on:
       postgres:
         condition: service_healthy

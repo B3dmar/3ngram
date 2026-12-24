@@ -40,6 +40,25 @@ function foreignSetup(events, init) {
   ]
 }
 
+/** Token totals. `modelUsage` is also there when a run ends on its cap, where `usage` is zero. */
+function tokens(result) {
+  const perModel = Object.values(result?.modelUsage ?? {})
+  const sum = (...names) =>
+    perModel.reduce((total, model) => total + names.reduce((n, key) => n + (model[key] ?? 0), 0), 0)
+  if (perModel.length > 0) {
+    return {
+      inputTokens: sum('inputTokens', 'cacheReadInputTokens', 'cacheCreationInputTokens'),
+      outputTokens: sum('outputTokens'),
+    }
+  }
+  const usage = result?.usage ?? {}
+  const { input_tokens = 0, cache_creation_input_tokens = 0, cache_read_input_tokens = 0 } = usage
+  return {
+    inputTokens: input_tokens + cache_creation_input_tokens + cache_read_input_tokens,
+    outputTokens: usage.output_tokens ?? 0,
+  }
+}
+
 /** `looked` and `found` are null in the arms that have nothing to look in. */
 export function readTranscript(output, { arm, rule }) {
   const events = parseLines(output)
@@ -66,11 +85,10 @@ export function readTranscript(output, { arm, rule }) {
     memoryStatus: init?.mcp_servers?.find((s) => s.name === MEMORY_SERVER)?.status ?? null,
     foreign: foreignSetup(events, init),
     finished: result?.subtype === 'success' && result.is_error !== true,
+    // No result at all, or an API error reported as one: the agent never had a fair attempt.
+    // Ending on the cap has its own subtype and is a result like any other.
+    broken: !result || (result.subtype === 'success' && result.is_error === true),
     costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
-    inputTokens:
-      (result?.usage?.input_tokens ?? 0) +
-      (result?.usage?.cache_creation_input_tokens ?? 0) +
-      (result?.usage?.cache_read_input_tokens ?? 0),
-    outputTokens: result?.usage?.output_tokens ?? 0,
+    ...tokens(result),
   }
 }

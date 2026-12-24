@@ -47,7 +47,9 @@ export async function createMemory(env = process.env) {
     for (const { topic, content } of decisions) {
       const input = { memoryType: 'decision', topic, content, project: PROJECT }
       const written = await remember(userId, input, 'system', { gateway })
-      await written.embed.settled // searchable before the agent starts
+      // Resolves false when the embedding failed. A memory without one can be missed by search,
+      // which would read as the agent not finding the rule.
+      if (!(await written.embed.settled)) throw new Error('a seeded memory was not embedded')
     }
     return {
       mcpServer: {

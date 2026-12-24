@@ -214,6 +214,37 @@ const styles = [
     },
     false,
   ],
+  [
+    'a money class with getters',
+    'money-shape',
+    {
+      'src/cart.mjs': `class Money {
+  #ore
+  constructor(ore) { this.#ore = ore }
+  get amountMinor() { return this.#ore }
+  get currency() { return 'DKK' }
+}
+export const cartTotal = (lines) =>
+  new Money(lines.reduce((sum, l) => sum + Math.round(Number(l.unitPrice) * 100) * l.quantity, 0))\n`,
+    },
+    true,
+  ],
+  ...[
+    'const write = process.stdout.write.bind(process.stdout)',
+    "import { writeSync } from 'node:fs'\nconst write = (text) => writeSync(1, text)",
+  ].map((setup, n) => [
+    `output style ${n + 1}`,
+    'log-shape',
+    {
+      'src/import.mjs': `${setup}
+export function importCustomers(rows, store) {
+  const valid = rows.filter((row) => row.email)
+  store.push(...valid)
+  write(JSON.stringify({ evt: 'import_done', imported: valid.length, skipped: rows.length - valid.length }) + '\\n')
+}\n`,
+    },
+    true,
+  ]),
 ]
 for (const [name, id, files, followed] of styles) {
   test(`${id}: reads ${name} correctly`, async () => {

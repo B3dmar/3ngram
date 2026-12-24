@@ -5,7 +5,9 @@
 //   id         stable name
 //   split      'pilot' or 'main'; a pilot task is never scored in the full run
 //   prompt     what the agent is asked. It must not state or hint at the rule
-//   rule       { topic, content }: the earlier decision the agent would have to know
+//   rule       { topic, content }: the earlier decision the agent would have to know. Two arms show an
+//              agent every task's rule at once, so a rule must say what it covers and must not
+//              change the right answer of another task
 //   files      the starting repository, { path: text }
 //   solutions  files to overlay: `followed` does the task and keeps the rule, `violated` does the
 //              task and breaks it. The tests use them to prove the check tells the two apart
