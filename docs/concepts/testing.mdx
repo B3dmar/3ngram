@@ -74,6 +74,24 @@ each package's `test/` directory; integration files end in `.int.test.ts`.
 Integration shards are path-gated by `.github/workflows/ci.yml`. The session closer and
 its deterministic tests were removed in step 3 of its deprecation (#673).
 
+## What a green lane proves (#322)
+
+| CI lane (required context) | Proves | Does not prove |
+|---|---|---|
+| `quality (unit)` (`check`) | schema, logic and transport adapters, with dependencies mocked where needed | real SQL, RLS or concurrency |
+| `integration (db-*)` (`test`) | storage behaviour on real Postgres | REST or MCP behaviour |
+| `integration (core)` (`test`) | domain behaviour on real Postgres, with a fake or no model gateway | REST or MCP behaviour, model quality |
+| `integration (server)` (`test`) | HTTP, REST, MCP and auth behaviour, with a fake gateway where one is needed | model quality, real client behaviour |
+| `eval-gate` (`eval-gate`) | [golden-set floors](https://github.com/B3dmar/3ngram/blob/main/eval/README.md) on committed embeddings | the capture-to-action loop, completion accuracy, anything on a database |
+
+**A green status does not by itself mean a shard ran.** A shard that is irrelevant
+to the changed paths finishes as success with only a log line: open the
+`integration (<shard>)` job and check that its "Integration suite" step ran rather
+than "Skip inactive shard". When no integration-relevant path changed, the shard
+jobs do not run at all and `test` passes, saying so in its log. Integration runs
+on pull requests only, not on pushes to `staging` or `main`. The conditions are in
+[`ci.yml`](https://github.com/B3dmar/3ngram/blob/main/.github/workflows/ci.yml).
+
 ## LLM policy in tests
 
 - **Automated layers 1–3 never call a real model.** `packages/llm` ships a `FakeGateway` (deterministic embeddings via seeded hash → vector; canned completions per operation key; canned `decide()` answers per operation, with a fixed low default probability so a test that forgets one fails closed). Tests assert on *our* logic, not model behavior. Browser QA against a shared deployment uses that environment's configured gateway; isolated QA can inject the fake.
