@@ -38,6 +38,7 @@ import { scopeSchema } from './scope.js'
 import {
   nativeReviseInputSchema,
   nativeReviseMoveInputSchema,
+  overCapDetail,
   projectSchema,
   rememberInputSchema,
   reviseCommitmentFieldsCheck,
@@ -177,7 +178,15 @@ export type ReviseToolInput = z.infer<typeof reviseToolInputSchema>
  * `reviseToolInputSchema` keeps its object shape for callers that compose it.
  */
 export const reviseToolRequestSchema = z
-  .union([nativeReviseDispositionInputSchema, nativeReviseMoveInputSchema, nativeReviseInputSchema])
+  .union(
+    [nativeReviseDispositionInputSchema, nativeReviseMoveInputSchema, nativeReviseInputSchema],
+    // A successor with a second invalid field fails every branch, and the
+    // combined "invalid union" would hide the over-cap message (#704).
+    {
+      error: (issue) =>
+        overCapDetail({ issues: (issue.errors ?? []).flat() as z.core.$ZodIssue[] }),
+    },
+  )
   .superRefine(reviseCommitmentFieldsCheck)
 export type ReviseToolRequest = z.infer<typeof reviseToolRequestSchema>
 /** Caller-side shape of either kind; what the SDK's revise body derives from. */

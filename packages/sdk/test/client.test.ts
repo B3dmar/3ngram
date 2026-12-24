@@ -165,6 +165,24 @@ describe('ThreengramClient request shape', () => {
     expect(calls).toHaveLength(0)
   })
 
+  it('getFacts rejects an empty asOf before any request (#704)', async () => {
+    const { fetch, calls } = stubFetch(200, { facts: [], count: 0 })
+    const client = new ThreengramClient(CONFIG, fetch)
+
+    await expect(client.getFacts({ asOf: {} })).rejects.toBeInstanceOf(ThreengramValidationError)
+    expect(calls).toHaveLength(0)
+  })
+
+  it('getFacts sends parsed-only values as the caller wrote them (#704)', async () => {
+    const { fetch, calls } = stubFetch(200, { facts: [], count: 0 })
+    const client = new ThreengramClient(CONFIG, fetch)
+
+    await client.getFacts({ subject: ' seb ', predicate: 'role' })
+    expect(only(calls).url).toBe(
+      'https://api.example.com/api/v1/facts?subject=+seb+&predicate=role',
+    )
+  })
+
   it('getFacts with no filters GETs the bare /api/v1/facts path', async () => {
     const { fetch, calls } = stubFetch(200, { facts: [], count: 0 })
     const client = new ThreengramClient(CONFIG, fetch)

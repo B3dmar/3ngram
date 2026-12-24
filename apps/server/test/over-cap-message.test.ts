@@ -103,4 +103,17 @@ describe('over-cap refusal over MCP (#454)', () => {
     })
     expect(text).toContain('content is 2,167 characters, 167 over the 2,000 cap')
   })
+
+  it.each([
+    ['a missing topic', { memoryType: 'note' }],
+    ['an invalid memoryType', { memoryType: 'nope', topic: 't' }],
+    ['an invalid edgeIntent', { memoryType: 'note', topic: 't', edgeIntent: 'extends' }],
+  ])('revise: the message survives %s (#704)', async (_label, fields) => {
+    const text = await refusal('revise', {
+      predecessorId: '22222222-2222-4222-8222-222222222222',
+      content: 'a'.repeat(2167),
+      ...fields,
+    })
+    expect(text).toContain('content is 2,167 characters, 167 over the 2,000 cap')
+  })
 })

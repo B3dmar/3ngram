@@ -8,6 +8,7 @@ import {
   MAX_CONTENT_LENGTH,
   MAX_FACT_WRITE_FRACTION_DIGITS,
   MAX_FACTS_PER_WRITE,
+  MAX_REST_ERROR_DETAIL_LENGTH,
   MAX_TAGS,
   nativeRememberInputSchema,
   nativeReviseInputSchema,
@@ -78,6 +79,24 @@ describe('rememberInput', () => {
     })
     expect(other.success).toBe(false)
     if (!other.success) expect(overCapDetail(other.error)).toBeUndefined()
+  })
+
+  it('names every over-cap field and each fact index within the detail bound (#704)', () => {
+    const value = 'v'.repeat(MAX_CONTENT_LENGTH + 1)
+    const fact = { subject: 's', predicate: 'p', value: 'v' }
+    const detailOf = (facts: unknown[], content = 'c') => {
+      const r = rememberWithFactsInputSchema.safeParse({ ...validRemember, content, facts })
+      return r.success ? undefined : overCapDetail(r.error)
+    }
+    const two = detailOf([fact, { ...fact, value }], 'a'.repeat(2001))
+    expect(two).toContain('content is 2,001 characters')
+    expect(two).toContain('facts.1.value: fact value is 2,001 characters')
+
+    const full = Array.from({ length: MAX_FACTS_PER_WRITE }, () => ({ ...fact, value }))
+    const many = detailOf(full, 'a'.repeat(2001))
+    expect(many).toContain('content is 2,001 characters')
+    for (let i = 0; i < MAX_FACTS_PER_WRITE; i++) expect(many).toContain(`facts.${i}.value`)
+    expect(many?.length).toBeLessThanOrEqual(MAX_REST_ERROR_DETAIL_LENGTH)
   })
 
   it('accepts exactly the cap in code points, pinning the counting unit (#454)', () => {
