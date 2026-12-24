@@ -208,7 +208,7 @@ its row here even when its name and kind are unchanged.
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
 | `AgentSessionRecord` | interface | `1994b0eb0a13` |
-| `AgentSessionRunRead` | interface | `6cffde6868b1` |
+| `AgentSessionRunRead` | type | `ebaa11c5b3e5` |
 | `AllProposals` | interface | `b7eb6b725249` |
 | `AppliedProposalRow` | interface | `44b800b7fd08` |
 | `AsOf` | interface | `7ff84f49ed40` |
@@ -257,7 +257,7 @@ its row here even when its name and kind are unchanged.
 | `EpisodicSupersessionError` | class | `e7ffa0327350` |
 | `EvidenceStageRefusedError` | class | `875b7ef333d1` |
 | `ExportAccountRow` | interface | `371759da5226` |
-| `ExportAgentSessionRow` | interface | `b4ba6444acc9` |
+| `ExportAgentSessionRow` | interface | `c23997478c6d` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
 | `ExportCommitmentRow` | interface | `90ccc8adda81` |
 | `ExportEdgeRow` | interface | `52c103710277` |
@@ -628,7 +628,7 @@ its row here even when its name and kind are unchanged.
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
 | `AgentSessionRecord` | interface | `1994b0eb0a13` |
-| `AgentSessionRunRead` | interface | `6cffde6868b1` |
+| `AgentSessionRunRead` | type | `ebaa11c5b3e5` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AppliedFactProposal` | interface | `9ad3015726f8` |
 | `AppliedProposalRow` | interface | `44b800b7fd08` |
@@ -655,7 +655,7 @@ its row here even when its name and kind are unchanged.
 | `CommitmentRevision` | interface | `4e7f4a9153bd` |
 | `CommitmentState` | interface | `01bab54b1715` |
 | `CommitmentStateChangedError` | class | `c3012a9a11d0` |
-| `CommitmentTransition` | interface | `421a40afab9e` |
+| `CommitmentTransition` | interface | `03b16d8d24e7` |
 | `CommitmentWrite` | interface | `18e052248e13` |
 | `ConflictPair` | interface | `4738af51ed62` |
 | `ConflictPairsOptions` | interface | `5732feddd5bd` |
@@ -682,7 +682,7 @@ its row here even when its name and kind are unchanged.
 | `EvidenceProposalKey` | interface | `29da1496407e` |
 | `ExportAccountGrantRow` | interface | `855289337f09` |
 | `ExportAccountRow` | interface | `371759da5226` |
-| `ExportAgentSessionRow` | interface | `b4ba6444acc9` |
+| `ExportAgentSessionRow` | interface | `c23997478c6d` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
 | `ExportCommitmentRow` | interface | `90ccc8adda81` |
 | `ExportEdgeRow` | interface | `52c103710277` |
@@ -773,7 +773,7 @@ its row here even when its name and kind are unchanged.
 | `ProposalWrite` | interface | `303e63b2723b` |
 | `ProposalsQuery` | interface | `60bf10951af6` |
 | `RATE_LIMIT_TABLE` | const | `e2baee33b68d` |
-| `RESOLUTION_PROPOSAL_COLUMNS` | const | `6e387b4adb5a` |
+| `RESOLUTION_PROPOSAL_COLUMNS` | const | `d057345fe7a4` |
 | `RETENTION_PROPOSAL_COLUMNS` | const | `dd2e6cb40d46` |
 | `ReaffirmOutcome` | type | `3f19d3b45ae0` |
 | `ReaffirmWrite` | type | `932c546d55f0` |
@@ -797,7 +797,6 @@ its row here even when its name and kind are unchanged.
 | `SearchAsOf` | interface | `dd0fe1ef2631` |
 | `SearchFilters` | interface | `1dfb52bb8209` |
 | `SearchHit` | interface | `70453d212cd9` |
-| `SessionEpochFencedError` | class | `cc4a11973844` |
 | `SessionEventRow` | interface | `9f8644041030` |
 | `SessionEventsPage` | interface | `c712271609d4` |
 | `SignupEmailVerificationToken` | interface | `d97e5d87001a` |
@@ -821,7 +820,7 @@ its row here even when its name and kind are unchanged.
 | `accountGrants` | const | `1b481f5eec4e` |
 | `activeBlockers` | function | `ff4df9d1adf9` |
 | `activePreferences` | function | `5ac7c5d85202` |
-| `agentSessions` | const | `ed90c5f2b367` |
+| `agentSessions` | const | `54835ede52eb` |
 | `apiKeys` | const | `c5d36321993d` |
 | `appendImportedEvent` | function | `4654962471fe` |
 | `applyFactProposal` | function | `bb1b15f61cc0` |
@@ -978,7 +977,7 @@ its row here even when its name and kind are unchanged.
 | `replaceWriteScopePolicyDefault` | function | `c8b6f656773c` |
 | `reserveBudget` | function | `c74c7491a05c` |
 | `resetPasswordAtomic` | function | `49bed7f16d4b` |
-| `resolutionProposals` | const | `7558ae41815b` |
+| `resolutionProposals` | const | `e151da157d3c` |
 | `resolveApiKey` | function | `d219083527a2` |
 | `resolveOauthToken` | function | `a806d3b97eb9` |
 | `resolveSession` | function | `9c6c2aec9b4c` |
@@ -1124,7 +1123,6 @@ its row here even when its name and kind are unchanged.
 | `AgentSessionRow` | type | `d4d5b03da60f` |
 | `AgentSessionRunResponse` | type | `5e50c31645b1` |
 | `AgentSessionSource` | type | `8c3ffb08f101` |
-| `AgentSessionTriageStatus` | type | `c575ca6b65f7` |
 | `ApiKeyId` | type | `7c3726c9d129` |
 | `ArchiveEventPayload` | type | `5e06607b321d` |
 | `ArchiveMemoryBody` | type | `e45c53e264c9` |
@@ -1298,7 +1296,6 @@ its row here even when its name and kind are unchanged.
 | `MAX_TAGS` | const | `1e28dd3d6556` |
 | `MAX_TAG_LENGTH` | const | `27eb8fddc2d5` |
 | `MAX_TOPIC_LENGTH` | const | `6e710757d412` |
-| `MAX_TRIAGE_ATTEMPT_LOG` | const | `95eef31fb97a` |
 | `MEMORY_TYPES` | const | `c45bf5870a7d` |
 | `MIN_GET_CONTENT_CHARS` | const | `3ca90d47ce79` |
 | `MeResponse` | type | `d4fef7d38e10` |
@@ -1436,8 +1433,6 @@ its row here even when its name and kind are unchanged.
 | `Tag` | type | `106995a067ae` |
 | `TokenEndpointAuthMethod` | type | `47fdb0fd634d` |
 | `TokenRequest` | type | `afa63ef00ea6` |
-| `TriageAttemptLogEntry` | type | `2d17ec67231c` |
-| `TriageOutcomeStatus` | type | `b7d493053d2b` |
 | `UserCredentials` | type | `9ff234f3bb88` |
 | `UserProfileAttributes` | type | `0150fe15fb79` |
 | `VerifyEmailInput` | type | `be88b1c71ed6` |
@@ -1457,10 +1452,9 @@ its row here even when its name and kind are unchanged.
 | `agentSessionNaturalKeySchema` | const | `efdc49fde04d` |
 | `agentSessionOpenBodySchema` | const | `aa40eb93736b` |
 | `agentSessionOpenResponseSchema` | const | `84ea2b031ba9` |
-| `agentSessionRowSchema` | const | `bad6a6559542` |
-| `agentSessionRunResponseSchema` | const | `5b2331234fb9` |
+| `agentSessionRowSchema` | const | `3980301b574c` |
+| `agentSessionRunResponseSchema` | const | `0a8e36602db3` |
 | `agentSessionSourceSchema` | const | `aae3e1f2b354` |
-| `agentSessionTriageStatusSchema` | const | `ed356cad44b6` |
 | `apiKeyIdSchema` | const | `a0a5b51f478d` |
 | `archiveEventPayloadSchema` | const | `8fa73202ffed` |
 | `archiveMemoryBodySchema` | const | `26c78cb1dc3b` |
@@ -1716,8 +1710,6 @@ its row here even when its name and kind are unchanged.
 | `tagSchema` | const | `d32d1e9837a9` |
 | `tokenEndpointAuthMethodSchema` | const | `fd29b1714dd3` |
 | `tokenRequestSchema` | const | `dfd9931ba029` |
-| `triageAttemptLogEntrySchema` | const | `6b2f1c1f81f2` |
-| `triageOutcomeStatusSchema` | const | `7044bf7dd8b4` |
 | `userCredentialsSchema` | const | `39a616eb6d60` |
 | `userProfileAttributesSchema` | const | `6d3b282d63ce` |
 | `verifyEmailInputSchema` | const | `1e61e8ac32ad` |

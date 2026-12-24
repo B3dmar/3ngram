@@ -23,10 +23,8 @@ import type {
   AgentSessionHeartbeatInput,
   AgentSessionNaturalKey,
   AgentSessionOpenInput,
-  AgentSessionTriageStatus,
   BriefedMemory,
   BriefingSelectorV2Input,
-  TriageAttemptLogEntry,
 } from '@3ngram/schema'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { lockSessionAttach, type TenantTx } from './client.js'
@@ -139,17 +137,8 @@ export async function readAgentSession(
   return readByKey(tx, userId, key)
 }
 
-/**
- * The record plus the triage state and the bounded nudge history — what the
- * issue #203 read endpoints project. Deliberately NOT the whole row:
- * the watermark ids (readable as the run's events through the events endpoint)
- * stay off the wire.
- */
-export interface AgentSessionRunRead extends AgentSessionRecord {
-  triageStatus: AgentSessionTriageStatus
-  triageAttemptLog: TriageAttemptLogEntry[]
-  triageAttemptCount: number
-}
+/** What the run read projects: the record. */
+export type AgentSessionRunRead = AgentSessionRecord
 
 /**
  * Read one row by `sessionRunId`, or undefined. Read-only for the same reason
@@ -164,19 +153,11 @@ export async function readAgentSessionRun(
   sessionRunId: string,
 ): Promise<AgentSessionRunRead | undefined> {
   const [row] = await tx
-    .select({
-      ...RECORD_COLUMNS,
-      triageStatus: agentSessions.triageStatus,
-      triageAttemptLog: agentSessions.triageAttemptLog,
-      triageAttemptCount: agentSessions.triageAttemptCount,
-    })
+    .select(RECORD_COLUMNS)
     .from(agentSessions)
     .where(and(eq(agentSessions.userId, userId), eq(agentSessions.id, sessionRunId)))
     .limit(1)
-  if (row === undefined) return undefined
-  // TEXT column with a generated CHECK, so the driver types it as string; the
-  // CHECK is what makes the narrowing true (the same shape the other session reads use).
-  return { ...row, triageStatus: row.triageStatus as AgentSessionTriageStatus }
+  return row
 }
 
 /**

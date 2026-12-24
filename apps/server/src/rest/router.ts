@@ -377,8 +377,7 @@ export function restRouter(options: RestRouterOptions): Router {
   // events route — an unknown/foreign id raises UnknownSessionRunError -> 400
   // invalid_input, and the path id parses through sessionRunIdSchema so an
   // uppercase spelling is canonicalized rather than matching nothing.
-  // The watermark ids are deliberately not projected (the run's events are the
-  // events endpoint's job). `briefedMemories` is the CURRENT activation's
+  // `briefedMemories` is the CURRENT activation's
   // snapshot — a reopening startup restamps it — so a recall reader over a
   // reopened run scopes events by `briefingDeliveredAt`
   // (agentSessionRunResponseSchema documents the contract).
@@ -398,7 +397,6 @@ export function restRouter(options: RestRouterOptions): Router {
         scope: run.scope,
         selector: run.selector,
         activationEpoch: run.activationEpoch,
-        triageStatus: run.triageStatus,
         openedAt: run.openedAt.toISOString(),
         closedAt: run.closedAt?.toISOString() ?? null,
         lastSeenAt: run.lastSeenAt.toISOString(),
@@ -1089,21 +1087,12 @@ export function restRouter(options: RestRouterOptions): Router {
           closedAt: session.closedAt?.toISOString() ?? null,
           lastSeenAt: session.lastSeenAt.toISOString(),
           activationEpoch: session.activationEpoch,
-          triageStatus: session.triageStatus,
-          triageAttemptId: session.triageAttemptId ?? null,
-          triageArmedAt: session.triageArmedAt?.toISOString() ?? null,
-          triageAttemptLog: session.triageAttemptLog,
-          triageAttemptCount: session.triageAttemptCount,
-          lastTriagedEventIds: session.lastTriagedEventIds,
           briefingDeliveredAt: session.briefingDeliveredAt?.toISOString() ?? null,
           briefedMemories: session.briefedMemories,
           // DEPRECATED, always null (issue #673): the excerpt column is no longer read
           // and migration 0060 cleared it. The key stays so an export consumer that
           // reads it keeps a stable shape; it goes away with a later API release.
           lastMessageExcerpt: null,
-          needsLook: session.needsLook,
-          closerFailureCount: session.closerFailureCount,
-          closerNextAttemptAt: session.closerNextAttemptAt?.toISOString() ?? null,
         })),
         userBudgets: data.userBudgets.map((budget) => ({
           id: budget.id,

@@ -4,6 +4,6 @@ EXTENDS MemoryLockOrderSpec
 
 MC_Memories == {"M1", "M2"}
 MC_Commitments == {"C1", "C2"}
-MC_Actors == {"sweep", "transNormal", "transStamped", "materialize", "archive", "stageEvidence", "erase"}
+MC_Actors == {"sweep", "transNormal", "materialize", "archive", "stageEvidence", "erase"}
 MC_ExpectedEpoch == 1
 ====

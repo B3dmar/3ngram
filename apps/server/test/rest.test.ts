@@ -2616,24 +2616,8 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         closedAt: null,
         lastSeenAt: new Date('2026-01-01T00:00:00.000Z'),
         activationEpoch: 1,
-        triageStatus: 'idle',
-        triageAttemptId: null,
-        triageArmedAt: new Date('2026-01-01T00:00:00.000Z'),
-        triageAttemptLog: [
-          {
-            attemptId: COMMIT_ID,
-            armedAt: '2026-01-01T00:00:00.000Z',
-            finalizedAt: '2026-01-01T00:01:00.000Z',
-            outcome: 'expired',
-          },
-        ],
-        triageAttemptCount: 1,
-        lastTriagedEventIds: [],
         briefingDeliveredAt: null,
         briefedMemories: [{ id: NEW_ID, topic: 'ship v1.4.4', status: 'open' }],
-        needsLook: false,
-        closerFailureCount: 0,
-        closerNextAttemptAt: null,
       },
     ],
     userBudgets: [
@@ -2863,7 +2847,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         .properties.agentSessions.items.required
 
     expect(Object.keys(body.agentSessions[0] ?? {}).sort()).toEqual([...required].sort())
-    expect(body.agentSessions[0]?.triageArmedAt).toBe('2026-01-01T00:00:00.000Z')
+    expect(body.agentSessions[0]).not.toHaveProperty('triageStatus')
   })
 
   // The same drift one level up: a new export table must reach both the route's
@@ -3250,7 +3234,6 @@ describe('removed Stop-nudge routes (issue #673)', () => {
 
 describe('agent-session run reads (issue #203)', () => {
   const RUN = crypto.randomUUID()
-  const ATTEMPT = crypto.randomUUID()
   const BRIEFED = crypto.randomUUID()
   const run = () => ({
     id: RUN,
@@ -3261,24 +3244,14 @@ describe('agent-session run reads (issue #203)', () => {
     scope: 'work',
     selector: { kind: 'all' },
     activationEpoch: 2,
-    triageStatus: 'completed',
     openedAt: new Date('2026-09-01T08:00:00.000Z'),
     closedAt: new Date('2026-09-01T09:00:00.000Z'),
     lastSeenAt: new Date('2026-09-01T08:59:00.000Z'),
     briefingDeliveredAt: new Date('2026-09-01T08:00:01.000Z'),
     briefedMemories: [{ id: BRIEFED, topic: 'ship #203', status: 'open' }],
-    triageAttemptLog: [
-      {
-        attemptId: ATTEMPT,
-        armedAt: '2026-09-01T08:30:00.000Z',
-        finalizedAt: '2026-09-01T08:31:00.000Z',
-        outcome: 'completed',
-      },
-    ],
-    triageAttemptCount: 1,
   })
 
-  it('GET /:sessionRunId shapes the row and never the excerpt or watermark', async () => {
+  it('GET /:sessionRunId shapes the row with no triage or excerpt fields', async () => {
     getAgentSessionRun.mockResolvedValue(run())
     const res = await call(`/api/v1/agent-sessions/${RUN}`, { key: VALID_KEY })
     expect(res.status).toBe(200)
@@ -3291,7 +3264,6 @@ describe('agent-session run reads (issue #203)', () => {
       scope: 'work',
       selector: { kind: 'all' },
       activationEpoch: 2,
-      triageStatus: 'completed',
       openedAt: '2026-09-01T08:00:00.000Z',
       closedAt: '2026-09-01T09:00:00.000Z',
       lastSeenAt: '2026-09-01T08:59:00.000Z',

@@ -16,13 +16,11 @@ VARIABLES
   attachLock,
   activationEpoch,
   erased,
-  closerCommitted,
-  closerCommitEpoch,
   sweepHasOverdue
 
 vars == <<
   pc, mLocks, cLocks, acctLock, attachLock,
-  activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue
+  activationEpoch, erased, sweepHasOverdue
 >>
 
 M1 == "M1"
@@ -77,7 +75,7 @@ SweepCandidatesEmpty ==
   /\ pc["sweep"] = "start"
   /\ sweepHasOverdue' = FALSE
   /\ pc' = [pc EXCEPT !["sweep"] = "surfaced"]
-  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch>>
+  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased>>
 
 \* src: commitments.ts: .select({ id: commitments.id, memoryId: commitments.memoryId })
 SweepCandidatesFound ==
@@ -85,7 +83,7 @@ SweepCandidatesFound ==
   /\ pc["sweep"] = "start"
   /\ sweepHasOverdue' = TRUE
   /\ pc' = [pc EXCEPT !["sweep"] = "lock_m1"]
-  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch>>
+  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased>>
 
 \* src: commitments.ts: .where(and(eq(memories.userId, userId), inArray(memories.id, memoryIds)))
 SweepLockM1 ==
@@ -94,7 +92,7 @@ SweepLockM1 ==
   /\ CanAcquireRow(mLocks, "sweep", M1, "KEY_SHARE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["sweep"] = Stronger(@, "KEY_SHARE")]
   /\ pc' = [pc EXCEPT !["sweep"] = "lock_m2"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 SweepLockM2 ==
   /\ "sweep" \in Actors
@@ -102,7 +100,7 @@ SweepLockM2 ==
   /\ CanAcquireRow(mLocks, "sweep", M2, "KEY_SHARE")
   /\ mLocks' = [mLocks EXCEPT ![M2]["sweep"] = Stronger(@, "KEY_SHARE")]
   /\ pc' = [pc EXCEPT !["sweep"] = "lock_c1"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: commitments.ts: inArray(commitments.id, candidateIds),
 SweepLockC1 ==
@@ -111,7 +109,7 @@ SweepLockC1 ==
   /\ CanAcquireRow(cLocks, "sweep", C1, "UPDATE")
   /\ cLocks' = [cLocks EXCEPT ![C1]["sweep"] = Stronger(@, "UPDATE")]
   /\ pc' = [pc EXCEPT !["sweep"] = "lock_c2"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 SweepLockC2 ==
   /\ "sweep" \in Actors
@@ -119,7 +117,7 @@ SweepLockC2 ==
   /\ CanAcquireRow(cLocks, "sweep", C2, "UPDATE")
   /\ cLocks' = [cLocks EXCEPT ![C2]["sweep"] = Stronger(@, "UPDATE")]
   /\ pc' = [pc EXCEPT !["sweep"] = "fk_events"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: commitments.ts: actorKind: 'worker',
 SweepInsertEvents ==
@@ -129,7 +127,7 @@ SweepInsertEvents ==
   /\ CanAcquireRow(mLocks, "sweep", M2, "KEY_SHARE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["sweep"] = Stronger(@, "KEY_SHARE"), ![M2]["sweep"] = Stronger(@, "KEY_SHARE")]
   /\ pc' = [pc EXCEPT !["sweep"] = "surfaced"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 SweepSurfaced ==
   /\ "sweep" \in Actors
@@ -137,14 +135,14 @@ SweepSurfaced ==
   /\ CanAcquireRow(cLocks, "sweep", C1, "NO_KEY_UPDATE")
   /\ cLocks' = [cLocks EXCEPT ![C1]["sweep"] = Stronger(@, "NO_KEY_UPDATE")]
   /\ pc' = [pc EXCEPT !["sweep"] = "commit"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 SweepCommit ==
   /\ "sweep" \in Actors
   /\ pc["sweep"] = "commit"
   /\ ReleaseAll("sweep")
   /\ pc' = [pc EXCEPT !["sweep"] = "done"]
-  /\ UNCHANGED <<activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<activationEpoch, erased, sweepHasOverdue>>
 
 \* =========================================================================
 \* Actor 2: TransitionCommitment normal path (packages/db/src/commitments.ts)
@@ -158,13 +156,13 @@ TransNormAttach ==
   /\ CanAcquireAttach("transNormal")
   /\ attachLock' = [attachLock EXCEPT !["transNormal"] = "EXCLUSIVE"]
   /\ pc' = [pc EXCEPT !["transNormal"] = "lock_m1"]
-  /\ UNCHANGED <<mLocks, cLocks, acctLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, acctLock, activationEpoch, erased, sweepHasOverdue>>
 
 TransNormSkipAttach ==
   /\ "transNormal" \in Actors
   /\ pc["transNormal"] = "start"
   /\ pc' = [pc EXCEPT !["transNormal"] = "lock_m1"]
-  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: commitments.ts: .where(and(eq(memories.userId, input.userId), eq(memories.id, existing.memoryId)))
 TransNormLockM1 ==
@@ -173,7 +171,7 @@ TransNormLockM1 ==
   /\ CanAcquireRow(mLocks, "transNormal", M1, "KEY_SHARE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["transNormal"] = Stronger(@, "KEY_SHARE")]
   /\ pc' = [pc EXCEPT !["transNormal"] = "upd_c1"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 TransNormUpdC1 ==
   /\ "transNormal" \in Actors
@@ -181,7 +179,7 @@ TransNormUpdC1 ==
   /\ CanAcquireRow(cLocks, "transNormal", C1, "NO_KEY_UPDATE")
   /\ cLocks' = [cLocks EXCEPT ![C1]["transNormal"] = Stronger(@, "NO_KEY_UPDATE")]
   /\ pc' = [pc EXCEPT !["transNormal"] = "fk_m1"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 TransNormFkM1 ==
   /\ "transNormal" \in Actors
@@ -189,80 +187,17 @@ TransNormFkM1 ==
   /\ CanAcquireRow(mLocks, "transNormal", M1, "KEY_SHARE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["transNormal"] = Stronger(@, "KEY_SHARE")]
   /\ pc' = [pc EXCEPT !["transNormal"] = "commit"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 TransNormCommit ==
   /\ "transNormal" \in Actors
   /\ pc["transNormal"] = "commit"
   /\ ReleaseAll("transNormal")
   /\ pc' = [pc EXCEPT !["transNormal"] = "done"]
-  /\ UNCHANGED <<activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<activationEpoch, erased, sweepHasOverdue>>
 
 \* =========================================================================
-\* Actor 3: TransitionCommitment stamped closer path (packages/db/src/commitments.ts)
-\*   memories[M1] KEY_SHARE -> commitments[C1] FOR UPDATE
-\*   -> fresh epoch check -> UPDATE commitments[C1] -> memory_events FK
-\* =========================================================================
-TransStampLockM1 ==
-  /\ "transStamped" \in Actors
-  /\ pc["transStamped"] = "start"
-  /\ CanAcquireRow(mLocks, "transStamped", M1, "KEY_SHARE")
-  /\ mLocks' = [mLocks EXCEPT ![M1]["transStamped"] = Stronger(@, "KEY_SHARE")]
-  /\ pc' = [pc EXCEPT !["transStamped"] = "lock_c1"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
-
-\* src: commitments.ts: const [lockedCommitment] = await tx
-TransStampLockC1 ==
-  /\ "transStamped" \in Actors
-  /\ pc["transStamped"] = "lock_c1"
-  /\ CanAcquireRow(cLocks, "transStamped", C1, "UPDATE")
-  /\ cLocks' = [cLocks EXCEPT ![C1]["transStamped"] = Stronger(@, "UPDATE")]
-  /\ pc' = [pc EXCEPT !["transStamped"] = "check_epoch"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
-
-\* src: commitments.ts: if (session === undefined || session.activationEpoch !== stampedEpoch) {
-TransStampEpochFenced ==
-  /\ "transStamped" \in Actors
-  /\ pc["transStamped"] = "check_epoch"
-  /\ activationEpoch # ExpectedEpoch
-  /\ ReleaseAll("transStamped")
-  /\ pc' = [pc EXCEPT !["transStamped"] = "done"]
-  /\ UNCHANGED <<activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
-
-TransStampEpochPass ==
-  /\ "transStamped" \in Actors
-  /\ pc["transStamped"] = "check_epoch"
-  /\ activationEpoch = ExpectedEpoch
-  /\ pc' = [pc EXCEPT !["transStamped"] = "write_update"]
-  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
-
-TransStampWriteUpdate ==
-  /\ "transStamped" \in Actors
-  /\ pc["transStamped"] = "write_update"
-  /\ CanAcquireRow(cLocks, "transStamped", C1, "NO_KEY_UPDATE")
-  /\ cLocks' = [cLocks EXCEPT ![C1]["transStamped"] = Stronger(@, "NO_KEY_UPDATE")]
-  /\ pc' = [pc EXCEPT !["transStamped"] = "write_event"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
-
-TransStampWriteEvent ==
-  /\ "transStamped" \in Actors
-  /\ pc["transStamped"] = "write_event"
-  /\ CanAcquireRow(mLocks, "transStamped", M1, "KEY_SHARE")
-  /\ mLocks' = [mLocks EXCEPT ![M1]["transStamped"] = Stronger(@, "KEY_SHARE")]
-  /\ closerCommitted' = TRUE
-  /\ closerCommitEpoch' = activationEpoch
-  /\ pc' = [pc EXCEPT !["transStamped"] = "commit"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
-
-TransStampCommit ==
-  /\ "transStamped" \in Actors
-  /\ pc["transStamped"] = "commit"
-  /\ ReleaseAll("transStamped")
-  /\ pc' = [pc EXCEPT !["transStamped"] = "done"]
-  /\ UNCHANGED <<activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
-
-\* =========================================================================
-\* Actor 4: MaterializeEdge (packages/db/src/proposals-apply.ts)
+\* Actor 3: MaterializeEdge (packages/db/src/proposals-apply.ts)
 \*   account_lifecycle SHARED -> memories {M1, M2} in id order FOR UPDATE
 \*   -> commitments[C1] NO_KEY_UPDATE
 \* =========================================================================
@@ -273,7 +208,7 @@ MatGuard ==
   /\ CanAcquireAcct("materialize", "SHARED")
   /\ acctLock' = [acctLock EXCEPT !["materialize"] = "SHARED"]
   /\ pc' = [pc EXCEPT !["materialize"] = "lock_m1"]
-  /\ UNCHANGED <<mLocks, cLocks, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: proposals-apply.ts: .where(and(eq(memories.userId, userId), inArray(memories.id, [open.fromId, open.toId])))
 MatLockM1 ==
@@ -282,7 +217,7 @@ MatLockM1 ==
   /\ CanAcquireRow(mLocks, "materialize", M1, "UPDATE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["materialize"] = Stronger(@, "UPDATE")]
   /\ pc' = [pc EXCEPT !["materialize"] = "lock_m2"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 MatLockM2 ==
   /\ "materialize" \in Actors
@@ -290,7 +225,7 @@ MatLockM2 ==
   /\ CanAcquireRow(mLocks, "materialize", M2, "UPDATE")
   /\ mLocks' = [mLocks EXCEPT ![M2]["materialize"] = Stronger(@, "UPDATE")]
   /\ pc' = [pc EXCEPT !["materialize"] = "upd_c1"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: proposals-apply.ts: eq(commitments.id, obligation.id),
 MatUpdC1 ==
@@ -299,17 +234,17 @@ MatUpdC1 ==
   /\ CanAcquireRow(cLocks, "materialize", C1, "NO_KEY_UPDATE")
   /\ cLocks' = [cLocks EXCEPT ![C1]["materialize"] = Stronger(@, "NO_KEY_UPDATE")]
   /\ pc' = [pc EXCEPT !["materialize"] = "commit"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 MatCommit ==
   /\ "materialize" \in Actors
   /\ pc["materialize"] = "commit"
   /\ ReleaseAll("materialize")
   /\ pc' = [pc EXCEPT !["materialize"] = "done"]
-  /\ UNCHANGED <<activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<activationEpoch, erased, sweepHasOverdue>>
 
 \* =========================================================================
-\* Actor 5: ArchiveMemory (packages/db/src/memory-disposition.ts)
+\* Actor 4: ArchiveMemory (packages/db/src/memory-disposition.ts)
 \*   account_lifecycle SHARED -> optional agent_session_attach
 \*   -> memories[M1] FOR UPDATE -> commitments[C1] FOR SHARE -> memory_events FK
 \* =========================================================================
@@ -320,7 +255,7 @@ ArchGuard ==
   /\ CanAcquireAcct("archive", "SHARED")
   /\ acctLock' = [acctLock EXCEPT !["archive"] = "SHARED"]
   /\ pc' = [pc EXCEPT !["archive"] = "attach"]
-  /\ UNCHANGED <<mLocks, cLocks, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 ArchAttach ==
   /\ "archive" \in Actors
@@ -328,13 +263,13 @@ ArchAttach ==
   /\ CanAcquireAttach("archive")
   /\ attachLock' = [attachLock EXCEPT !["archive"] = "EXCLUSIVE"]
   /\ pc' = [pc EXCEPT !["archive"] = "lock_m1"]
-  /\ UNCHANGED <<mLocks, cLocks, acctLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, acctLock, activationEpoch, erased, sweepHasOverdue>>
 
 ArchSkipAttach ==
   /\ "archive" \in Actors
   /\ pc["archive"] = "attach"
   /\ pc' = [pc EXCEPT !["archive"] = "lock_m1"]
-  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 ArchLockM1 ==
   /\ "archive" \in Actors
@@ -342,7 +277,7 @@ ArchLockM1 ==
   /\ CanAcquireRow(mLocks, "archive", M1, "UPDATE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["archive"] = Stronger(@, "UPDATE")]
   /\ pc' = [pc EXCEPT !["archive"] = "lock_c1"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: memory-disposition.ts: const [commitment] = locked ? await query.for('share') : await query
 ArchLockC1 ==
@@ -351,7 +286,7 @@ ArchLockC1 ==
   /\ CanAcquireRow(cLocks, "archive", C1, "SHARE")
   /\ cLocks' = [cLocks EXCEPT ![C1]["archive"] = Stronger(@, "SHARE")]
   /\ pc' = [pc EXCEPT !["archive"] = "fk_m1"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 ArchFkM1 ==
   /\ "archive" \in Actors
@@ -359,17 +294,17 @@ ArchFkM1 ==
   /\ CanAcquireRow(mLocks, "archive", M1, "KEY_SHARE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["archive"] = Stronger(@, "KEY_SHARE")]
   /\ pc' = [pc EXCEPT !["archive"] = "commit"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 ArchCommit ==
   /\ "archive" \in Actors
   /\ pc["archive"] = "commit"
   /\ ReleaseAll("archive")
   /\ pc' = [pc EXCEPT !["archive"] = "done"]
-  /\ UNCHANGED <<activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<activationEpoch, erased, sweepHasOverdue>>
 
 \* =========================================================================
-\* Actor 6: StageEvidence (packages/db/src/evidence-proposals.ts)
+\* Actor 5: StageEvidence (packages/db/src/evidence-proposals.ts)
 \*   account_lifecycle SHARED -> memories[M1] KEY_SHARE -> commitments[C1] UPDATE
 \* =========================================================================
 \* src: evidence-proposals.ts: await guardSessionMutation(tx, userId)
@@ -379,7 +314,7 @@ EvGuard ==
   /\ CanAcquireAcct("stageEvidence", "SHARED")
   /\ acctLock' = [acctLock EXCEPT !["stageEvidence"] = "SHARED"]
   /\ pc' = [pc EXCEPT !["stageEvidence"] = "lock_m1"]
-  /\ UNCHANGED <<mLocks, cLocks, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: evidence-proposals.ts: .where(and(eq(memories.userId, userId), eq(memories.id, memoryId)))
 EvLockM1 ==
@@ -388,7 +323,7 @@ EvLockM1 ==
   /\ CanAcquireRow(mLocks, "stageEvidence", M1, "KEY_SHARE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["stageEvidence"] = Stronger(@, "KEY_SHARE")]
   /\ pc' = [pc EXCEPT !["stageEvidence"] = "lock_c1"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: evidence-proposals.ts: .select({ status: commitments.status, doneWhen: commitments.doneWhen })
 EvLockC1 ==
@@ -397,17 +332,17 @@ EvLockC1 ==
   /\ CanAcquireRow(cLocks, "stageEvidence", C1, "UPDATE")
   /\ cLocks' = [cLocks EXCEPT ![C1]["stageEvidence"] = Stronger(@, "UPDATE")]
   /\ pc' = [pc EXCEPT !["stageEvidence"] = "commit"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 EvCommit ==
   /\ "stageEvidence" \in Actors
   /\ pc["stageEvidence"] = "commit"
   /\ ReleaseAll("stageEvidence")
   /\ pc' = [pc EXCEPT !["stageEvidence"] = "done"]
-  /\ UNCHANGED <<activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<activationEpoch, erased, sweepHasOverdue>>
 
 \* =========================================================================
-\* Actor 7: EraseAccount (packages/db/src/account-delete.ts)
+\* Actor 6: EraseAccount (packages/db/src/account-delete.ts)
 \*   account_lifecycle EXCLUSIVE -> memories {M1, M2} NO_KEY_UPDATE
 \*   -> commitments {C1, C2} NO_KEY_UPDATE -> agent_sessions epoch bump
 \*
@@ -426,7 +361,7 @@ EraseLockAcct ==
   /\ CanAcquireAcct("erase", "EXCLUSIVE")
   /\ acctLock' = [acctLock EXCEPT !["erase"] = "EXCLUSIVE"]
   /\ pc' = [pc EXCEPT !["erase"] = "upd_m1"]
-  /\ UNCHANGED <<mLocks, cLocks, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: account-delete.ts: .set({ content: ERASED_PII, topic: ERASED_PII, tags: [], updatedAt: now })
 EraseUpdM1 ==
@@ -435,7 +370,7 @@ EraseUpdM1 ==
   /\ CanAcquireRow(mLocks, "erase", M1, "NO_KEY_UPDATE")
   /\ mLocks' = [mLocks EXCEPT ![M1]["erase"] = Stronger(@, "NO_KEY_UPDATE")]
   /\ pc' = [pc EXCEPT !["erase"] = "upd_m2"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 EraseUpdM2 ==
   /\ "erase" \in Actors
@@ -443,7 +378,7 @@ EraseUpdM2 ==
   /\ CanAcquireRow(mLocks, "erase", M2, "NO_KEY_UPDATE")
   /\ mLocks' = [mLocks EXCEPT ![M2]["erase"] = Stronger(@, "NO_KEY_UPDATE")]
   /\ pc' = [pc EXCEPT !["erase"] = "upd_c1"]
-  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<cLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: account-delete.ts: .set({ owner: null, lastResolutionReason: null, doneWhen: null, updatedAt: now })
 EraseUpdC1 ==
@@ -452,7 +387,7 @@ EraseUpdC1 ==
   /\ CanAcquireRow(cLocks, "erase", C1, "NO_KEY_UPDATE")
   /\ cLocks' = [cLocks EXCEPT ![C1]["erase"] = Stronger(@, "NO_KEY_UPDATE")]
   /\ pc' = [pc EXCEPT !["erase"] = "upd_c2"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 EraseUpdC2 ==
   /\ "erase" \in Actors
@@ -460,7 +395,7 @@ EraseUpdC2 ==
   /\ CanAcquireRow(cLocks, "erase", C2, "NO_KEY_UPDATE")
   /\ cLocks' = [cLocks EXCEPT ![C2]["erase"] = Stronger(@, "NO_KEY_UPDATE")]
   /\ pc' = [pc EXCEPT !["erase"] = "bump_epoch"]
-  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, acctLock, attachLock, activationEpoch, erased, sweepHasOverdue>>
 
 \* src: account-delete.ts: activationEpoch: sql`${agentSessions.activationEpoch} + 1`,
 EraseBumpEpoch ==
@@ -469,14 +404,14 @@ EraseBumpEpoch ==
   /\ activationEpoch' = activationEpoch + 1
   /\ erased' = TRUE
   /\ pc' = [pc EXCEPT !["erase"] = "commit"]
-  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<mLocks, cLocks, acctLock, attachLock, sweepHasOverdue>>
 
 EraseCommit ==
   /\ "erase" \in Actors
   /\ pc["erase"] = "commit"
   /\ ReleaseAll("erase")
   /\ pc' = [pc EXCEPT !["erase"] = "done"]
-  /\ UNCHANGED <<activationEpoch, erased, closerCommitted, closerCommitEpoch, sweepHasOverdue>>
+  /\ UNCHANGED <<activationEpoch, erased, sweepHasOverdue>>
 
 Terminal ==
   /\ \A a \in Actors : pc[a] = "done"
@@ -490,16 +425,12 @@ Init ==
   /\ attachLock = [a \in Actors |-> "NONE"]
   /\ activationEpoch = ExpectedEpoch
   /\ erased = FALSE
-  /\ closerCommitted = FALSE
-  /\ closerCommitEpoch = 0
   /\ sweepHasOverdue = FALSE
 
 Next ==
   \/ SweepCandidatesEmpty \/ SweepCandidatesFound \/ SweepLockM1 \/ SweepLockM2
   \/ SweepLockC1 \/ SweepLockC2 \/ SweepInsertEvents \/ SweepSurfaced \/ SweepCommit
   \/ TransNormAttach \/ TransNormSkipAttach \/ TransNormLockM1 \/ TransNormUpdC1 \/ TransNormFkM1 \/ TransNormCommit
-  \/ TransStampLockM1 \/ TransStampLockC1 \/ TransStampEpochFenced \/ TransStampEpochPass
-  \/ TransStampWriteUpdate \/ TransStampWriteEvent \/ TransStampCommit
   \/ MatGuard \/ MatLockM1 \/ MatLockM2 \/ MatUpdC1 \/ MatCommit
   \/ ArchGuard \/ ArchAttach \/ ArchSkipAttach \/ ArchLockM1 \/ ArchLockC1 \/ ArchFkM1 \/ ArchCommit
   \/ EvGuard \/ EvLockM1 \/ EvLockC1 \/ EvCommit

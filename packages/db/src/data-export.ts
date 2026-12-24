@@ -45,7 +45,6 @@ import type {
   BriefingSelectorV2Input,
   JudgmentMode,
   RetrievalScopeMode,
-  TriageAttemptLogEntry,
   WriteScopeMode,
 } from '@3ngram/schema'
 import { asc, eq, sql } from 'drizzle-orm'
@@ -284,17 +283,8 @@ export interface ExportAgentSessionRow {
   closedAt: Date | null
   lastSeenAt: Date
   activationEpoch: number
-  triageStatus: string
-  triageAttemptId: string | null
-  triageArmedAt: Date | null
-  triageAttemptLog: TriageAttemptLogEntry[]
-  triageAttemptCount: number
-  lastTriagedEventIds: string[]
   briefingDeliveredAt: Date | null
   briefedMemories: BriefedMemory[]
-  needsLook: boolean
-  closerFailureCount: number
-  closerNextAttemptAt: Date | null
 }
 
 /** An account this login may authorize a connector for (issue #639). */
@@ -544,17 +534,8 @@ export async function readUserDataExport(
       closedAt: agentSessions.closedAt,
       lastSeenAt: agentSessions.lastSeenAt,
       activationEpoch: agentSessions.activationEpoch,
-      triageStatus: agentSessions.triageStatus,
-      triageAttemptId: agentSessions.triageAttemptId,
-      triageArmedAt: agentSessions.triageArmedAt,
-      triageAttemptLog: agentSessions.triageAttemptLog,
-      triageAttemptCount: agentSessions.triageAttemptCount,
-      lastTriagedEventIds: agentSessions.lastTriagedEventIds,
       briefingDeliveredAt: agentSessions.briefingDeliveredAt,
       briefedMemories: agentSessions.briefedMemories,
-      needsLook: agentSessions.needsLook,
-      closerFailureCount: agentSessions.closerFailureCount,
-      closerNextAttemptAt: agentSessions.closerNextAttemptAt,
     })
     .from(agentSessions)
     .where(eq(agentSessions.userId, userId))

@@ -80,7 +80,6 @@ import {
   stageEvidenceProposalBodySchema,
   stageEvidenceProposalResponseSchema,
   statsResponseSchema,
-  triageAttemptLogEntrySchema,
   versionResponseSchema,
   writeScopeModeSchema,
 } from '@3ngram/schema'
@@ -325,12 +324,6 @@ const exportAgentSession = z
     closedAt: isoDateTime().nullable(),
     lastSeenAt: isoDateTime(),
     activationEpoch: z.number().int(),
-    triageStatus: z.string(),
-    triageAttemptId: z.uuid().nullable(),
-    triageArmedAt: isoDateTime().nullable(),
-    triageAttemptLog: z.array(triageAttemptLogEntrySchema),
-    triageAttemptCount: z.number().int(),
-    lastTriagedEventIds: z.array(z.uuid()),
     briefingDeliveredAt: isoDateTime().nullable(),
     briefedMemories: z.array(
       z
@@ -343,9 +336,6 @@ const exportAgentSession = z
     ),
     // Deprecated: always null since closer deprecation step 3 (issue #673).
     lastMessageExcerpt: z.string().nullable(),
-    needsLook: z.boolean(),
-    closerFailureCount: z.number().int(),
-    closerNextAttemptAt: isoDateTime().nullable(),
   })
   .strict()
 // Cost/usage rows — user-owned tables (user_budgets / llm_usage), RLS-scoped like
@@ -531,7 +521,7 @@ const ROUTES: readonly RouteDoc[] = [
   { method: 'get', path: '/api/v1/prompts/debrief', operationId: 'getDebriefPrompt', summary: 'Render the debrief prompt the MCP debrief registrar serves, so a Stop hook can inject it. Instructions are server-authored; the scope and project facets and the run\'s briefed commitments render as delimited data, never as imperative sentences.', query: debriefPromptQuerySchema, status: 200, response: debriefPromptResponseSchema, errors: [{ status: 404, description: 'A natural key was supplied but this tenant owns no session with it', reasons: ['not_found'] }] },
   { method: 'get', path: '/api/v1/commitments/done-when', operationId: 'listCommitmentsToCheck', summary: "List the caller's open and waiting commitments that have a doneWhen, oldest updatedAt first, at most 25 per page (issue #662). The local evidence check reads one page per run and passes nextCursor, a position (updatedAt to the microsecond, then the id), on the next run. Ids, statuses, the stored reference and a time only.", query: doneWhenCheckQuerySchema, status: 200, response: doneWhenCheckResponseSchema, errors: [{ status: 400, description: 'Malformed cursor or limit, or an unknown query key', response: invalidInputRestErrorResponseSchema }] },
   { method: 'get', path: '/api/v1/agent-sessions/:sessionRunId/events', operationId: 'listSessionEvents', summary: 'List the audit events one agent-session run produced (bounded, keyset-paginated). Each page is its own read-committed snapshot, so a write that commits after a page was read may be absent from that walk even if its id sorts earlier; treat one walk as a bounded observation, not the complete record of a run.', query: sessionEventsQuerySchema, status: 200, response: sessionEventsResponseSchema, errors: [{ status: 400, description: 'Malformed run id, cursor or limit, or a run id this tenant does not own', response: invalidInputRestErrorResponseSchema }] },
-  { method: 'get', path: '/api/v1/agent-sessions/:sessionRunId', operationId: 'getAgentSessionRun', summary: 'The bookkeeping row for one run, addressed by sessionRunId: identity, lifecycle timestamps, activation_epoch, triage status and the briefed memories the run was shown. Read-only — the read never refreshes the lease or resurrects a closed row. The last assistant-message excerpt and the watermark ids are not projected.', status: 200, response: agentSessionRunResponseSchema, errors: [{ status: 400, description: 'Malformed run id, or a run id this tenant does not own', response: invalidInputRestErrorResponseSchema }] },
+  { method: 'get', path: '/api/v1/agent-sessions/:sessionRunId', operationId: 'getAgentSessionRun', summary: 'The bookkeeping row for one run, addressed by sessionRunId: identity, lifecycle timestamps, activation_epoch and the briefed memories the run was shown. Read-only — the read never refreshes the lease or resurrects a closed row.', status: 200, response: agentSessionRunResponseSchema, errors: [{ status: 400, description: 'Malformed run id, or a run id this tenant does not own', response: invalidInputRestErrorResponseSchema }] },
   { method: 'get', path: '/api/v1/scopes', operationId: 'listScopes', summary: 'List the tenant\'s registered scope names', status: 200, response: scopesList },
   { method: 'get', path: '/api/v1/stats', operationId: 'getStats', summary: 'Bounded count aggregates (counts only, never content)', status: 200, response: statsResponseSchema },
   { method: 'get', path: '/api/v1/me', operationId: 'getMe', summary: 'The authenticated identity', status: 200, response: meResponseSchema },

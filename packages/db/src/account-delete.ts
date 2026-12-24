@@ -204,7 +204,7 @@ export async function eraseAccountData(
   // agent_sessions is user-owned content (briefing topics, selector)
   // and the users row is tombstoned rather than deleted, so the FK cascade
   // never fires. No DELETE grant — redact in place, keep the structural
-  // skeleton (id, natural key, lease, triage).
+  // skeleton (id, natural key, lease).
   // INVARIANT: this is the ONLY writer of agent_sessions.project, and it only
   // moves it old→NULL, once. The re-lock loop in session-provenance.ts
   // (attachKnownRun) keys its advisory lock on project and depends on that
@@ -234,23 +234,18 @@ export async function eraseAccountData(
   // NO EXCERPT TO REDACT (issue #673). `last_message_excerpt` used to be set to
   // ERASED_PII here. The column is gone from the schema: migration 0060 set every
   // stored value to NULL and nothing writes it any more, so there is no user text
-  // left in it to erase. The column itself is dropped one release later.
+  // left in it to erase. The column itself is dropped in a later release.
+  //
+  // NO TRIAGE OR CLOSER RESETS (issue #728). Those columns, also gone from the
+  // schema, only ever held ids, instants, counters and outcome words, never user
+  // content, so leaving old values until the drop keeps nothing erasure owes.
   const erasedAgentSessions = await tx
     .update(agentSessions)
     .set({
       project: null,
       scope: null,
       selector: { kind: 'all' as const },
-      lastTriagedEventIds: [],
       briefedMemories: [],
-      // Reset alongside the state it is derived from: `needs_look` meant "this run
-      // may hold an event outside last_triaged_event_ids", and the line above
-      // discards that watermark. Nothing reads or writes these closer columns any
-      // more (issue #673); they are reset so a row from before that release
-      // carries no stale value until the columns are dropped.
-      needsLook: false,
-      closerFailureCount: 0,
-      closerNextAttemptAt: null,
       // Fourth writer of activation_epoch (see the invariant note above). Folded
       // into this UPDATE rather than a second statement so it is atomic with the
       // redaction.
