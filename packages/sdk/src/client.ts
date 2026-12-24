@@ -26,7 +26,7 @@ import type {
   ReviseToolOutput,
   ReviseToolOutputV2,
   ReviseToolRequestArgs,
-  SearchQueryArgs,
+  SearchQueryV2Args,
   SearchRestResponseV2,
 } from '@3ngram/schema'
 import { factsQueryInputV2Schema, restErrorResponseSchema } from '@3ngram/schema'
@@ -42,9 +42,9 @@ export interface ThreengramClientConfig {
 
 /**
  * Search options: everything except `query` from the wider, caller-side
- * {@link SearchQueryArgs} (server-defaulted `limit` stays optional for callers).
+ * {@link SearchQueryV2Args} (server-defaulted `limit` stays optional for callers).
  */
-export type SearchOptions = Omit<SearchQueryArgs, 'query'>
+export type SearchOptions = Omit<SearchQueryV2Args, 'query'>
 
 /**
  * Revise body: the successor write, move or disposition WITHOUT the target id.
@@ -90,7 +90,7 @@ export class ThreengramClient {
 
   /** POST /api/v1/search — semantic search over the wider query+filters body. */
   search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV2> {
-    const body: SearchQueryArgs = { query, ...opts }
+    const body: SearchQueryV2Args = { query, ...opts }
     return this.#send<SearchRestResponseV2>('POST', '/api/v1/search', body)
   }
 

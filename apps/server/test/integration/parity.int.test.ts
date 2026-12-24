@@ -929,6 +929,83 @@ describe('A4 search parity (same tenant, same projection)', () => {
   })
 })
 
+describe('search filter parity: memoryTypes and recorded_at range (#146)', () => {
+  const tag = `v2filters-${crypto.randomUUID()}`
+  const project = `p-${tag}`
+  const ids = new Map<string, string>()
+
+  beforeAll(async () => {
+    // Direct inserts control recorded_at; without embeddings these match on FTS.
+    for (const [name, type, recordedAt] of [
+      ['early', 'decision', '2026-01-01T00:00:00.000Z'],
+      ['middle', 'fact', '2026-02-01T00:00:00.000Z'],
+      ['late', 'note', '2026-03-01T00:00:00.000Z'],
+    ] as const) {
+      const row = await ownerPool.query(
+        `INSERT INTO memories (user_id, memory_type, topic, content, content_hash, scope, project, recorded_at)
+         VALUES ($1, $2, $3, $3, $4, 'work', $5, $6) RETURNING id`,
+        [userAId, type, tag, `${tag}-${name}`, project, recordedAt],
+      )
+      ids.set(name, (row.rows[0] as { id: string }).id)
+    }
+  })
+
+  const restIds = async (key: string, filters: Record<string, unknown>) => {
+    const res = await rest('/api/v1/search', {
+      method: 'POST',
+      key,
+      body: { query: tag, limit: 25, project, ...filters },
+    })
+    expect(res.status).toBe(200)
+    return ((await res.json()) as { hits: Array<{ id: string }> }).hits.map((h) => h.id).sort()
+  }
+
+  it.each([
+    [{ memoryTypes: ['decision', 'fact'] }, ['early', 'middle']],
+    [{ recordedAfter: '2026-02-01T00:00:00.000Z' }, ['middle', 'late']],
+    [{ recordedBefore: '2026-02-01T00:00:00.000Z' }, ['early', 'middle']],
+    [
+      {
+        scope: 'work',
+        memoryTypes: ['fact', 'note'],
+        recordedAfter: '2026-01-01T00:00:00.000Z',
+        recordedBefore: '2026-02-01T00:00:00.000Z',
+      },
+      ['middle'],
+    ],
+  ])('REST returns the same rows as MCP for %j', async (filters, names) => {
+    const expected = names.map((name) => ids.get(name)).sort()
+    expect(await restIds(keyA, filters)).toEqual(expected)
+    const client = await connect(tokenA)
+    const res = await client.callTool({
+      name: 'search',
+      arguments: { query: tag, limit: 25, project, ...filters },
+    })
+    await client.close()
+    const hits = (res.structuredContent as { hits: Array<{ id: string }> }).hits
+    expect(hits.map((h) => h.id).sort()).toEqual(expected)
+    // Same filters, other tenant: nothing of A's.
+    expect(await restIds(keyB, filters)).toEqual([])
+  })
+
+  it('rejects an inverted range on both transports', async () => {
+    const bounds = {
+      recordedAfter: '2026-03-01T00:00:00Z',
+      recordedBefore: '2026-01-01T00:00:00Z',
+    }
+    const res = await rest('/api/v1/search', {
+      method: 'POST',
+      key: keyA,
+      body: { query: tag, ...bounds },
+    })
+    expect(res.status).toBe(400)
+    const client = await connect(tokenA)
+    const mcp = await client.callTool({ name: 'search', arguments: { query: tag, ...bounds } })
+    await client.close()
+    expect(mcp.isError).toBe(true)
+  })
+})
+
 describe('A4 get_facts parity (projection + bi-temporal as_of)', () => {
   it('projects identical fact shape and time-travels identically over both transports', async () => {
     // Seed ONE supersession chain under tenant A (owner connection), then read it
