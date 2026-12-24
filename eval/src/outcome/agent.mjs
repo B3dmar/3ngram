@@ -8,6 +8,8 @@ import { spawn } from 'node:child_process'
 import { MEMORY_SERVER } from './arms.mjs'
 
 const AGENT_TIMEOUT_MS = 10 * 60_000
+/** Limits what one response can cost, since the CLI checks its cap only between responses. */
+const MAX_OUTPUT_TOKENS = '8000'
 /** File tools only: no shell, no web, so an agent cannot reach outside its workspace. */
 export const AGENT_TOOLS = 'Read,Edit,Write,Glob,Grep'
 
@@ -38,7 +40,12 @@ export function agentArgs({ model, perRunUsd, mcpServer }) {
 export function agentEnv(home, env = process.env) {
   const keep = ['PATH', 'ANTHROPIC_API_KEY', 'ANTHROPIC_BASE_URL']
   const kept = keep.filter((name) => env[name]).map((name) => [name, env[name]])
-  return { ...Object.fromEntries(kept), HOME: home, CLAUDE_CONFIG_DIR: home }
+  return {
+    ...Object.fromEntries(kept),
+    HOME: home,
+    CLAUDE_CONFIG_DIR: home,
+    CLAUDE_CODE_MAX_OUTPUT_TOKENS: MAX_OUTPUT_TOKENS,
+  }
 }
 
 /** Resolves with the raw stream-json output, whatever the exit code; the transcript says the rest. */

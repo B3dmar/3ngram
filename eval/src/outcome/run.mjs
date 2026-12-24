@@ -5,7 +5,10 @@
 // Usage:
 //   node eval/src/outcome/run.mjs --split pilot --repeats 2 [--arms none,notes,memory,prompt]
 //     --run --max-usd <total> --max-usd-per-run <each> --model <full model id> --out <file.jsonl>
-import { appendFile, mkdtemp, rm } from 'node:fs/promises'
+//
+// The cap covers everything already recorded in --out, so running it again continues where it
+// stopped and does not start a new budget. Exits 1 when it stopped early.
+import { mkdtemp, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
@@ -13,7 +16,8 @@ import { parseArgs } from 'node:util'
 import { runAgent } from './agent.mjs'
 import { ARMS, prepareArm, shuffled } from './arms.mjs'
 import { createBudget } from './budget.mjs'
-import { TASKS } from './tasks.mjs'
+import { openJournal } from './journal.mjs'
+import { TASKS, taskById } from './tasks.mjs'
 import { readTranscript } from './transcript.mjs'
 import { checkWorkspace, withWorkspace, writeFiles } from './workspace.mjs'
 
@@ -32,53 +36,74 @@ export function planCells({ split, arms = ARMS, repeats, seed = 1 }) {
 }
 
 /** One cell, start to finish. The record holds ids, flags and counts, never content. */
-export async function runCell(cell, { model, perRunUsd, agent = runAgent, openMemory }) {
-  const task = TASKS.find((candidate) => candidate.id === cell.taskId)
-  const { prompt, files, decisions } = prepareArm(cell.arm, task, cell.repeat + 1)
-  const memory = decisions ? await openMemory(decisions) : null
+async function runCell(cell, { prepared, memory, model, perRunUsd, agent = runAgent }) {
+  const task = taskById(cell.taskId)
   const home = await mkdtemp(join(tmpdir(), 'outcome-home-'))
   try {
     return await withWorkspace(task, async (cwd) => {
-      await writeFiles(cwd, files)
-      const mcpServer = memory?.mcpServer
-      const output = await agent({ prompt, cwd, home, model, perRunUsd, mcpServer })
+      await writeFiles(cwd, prepared.files)
+      const { prompt } = prepared
+      const output = await agent({ prompt, cwd, home, model, perRunUsd, ...memory })
       const transcript = readTranscript(output, { arm: cell.arm, rule: task.rule })
-      return { ...cell, ...transcript, ...(await checkWorkspace(task.id, cwd)) }
+      const { done, followed, error: checkError } = await checkWorkspace(task.id, cwd)
+      return { ...cell, ...transcript, done, followed, checkError }
     })
   } finally {
     await rm(home, { recursive: true, force: true })
   }
 }
 
-/** Why the whole run must stop after this row, or null: later rows would be spoiled the same way. */
+/** Why the whole eval must stop after this row, or null: later rows would be spoiled the same way. */
 function stopReason(row) {
   if (row.foreign?.length > 0) return 'foreign_setup'
-  if (row.arm === 'memory' && row.memoryStatus !== 'connected') return 'memory_not_connected'
+  if (row.arm === 'memory' && row.memoryStatus && row.memoryStatus !== 'connected') {
+    return 'memory_not_connected'
+  }
+  if (row.broken) return 'agent_failed'
+  if (row.arm === 'memory' && !row.memoryStatus) return 'memory_not_connected'
   return null
 }
 
 /**
- * Runs cells one at a time until they are done, the next one no longer fits the budget, or a row
- * shows that the setup itself is wrong.
+ * Runs cells one at a time until they are done, the next one no longer fits the budget, or
+ * something shows that the setup is wrong. A row that stopped the eval carries `stop`, and its
+ * cell runs again next time.
  */
-export async function runCells(cells, { budget, record, ...options }) {
+export async function runCells(cells, { budget, journal, openMemory, ...options }) {
+  const waiting = cells.filter((cell) => !journal.isDone(cell))
   let completed = 0
   let stopped = null
-  for (const cell of cells) {
+  for (const cell of waiting) {
     if (!budget.canStart()) stopped = 'budget'
     if (stopped) break
+    const prepared = prepareArm(cell.arm, taskById(cell.taskId), cell.repeat + 1)
+    let memory
+    try {
+      memory = prepared.decisions ? await openMemory(prepared.decisions) : {}
+    } catch {
+      stopped = 'memory_setup_failed' // nothing was spent, so nothing is recorded
+      break
+    }
+    await journal.start(cell)
     let row
     try {
-      row = await runCell(cell, { ...options, perRunUsd: budget.perRunUsd })
+      row = await runCell(cell, { ...options, prepared, memory, perRunUsd: budget.perRunUsd })
     } catch {
-      row = { ...cell, error: 'run_failed', costUsd: null }
+      row = { ...cell, broken: true, costUsd: null }
     }
     budget.charge(row.costUsd)
-    await record(row)
-    completed += 1
-    if (!row.error) stopped = stopReason(row)
+    stopped = stopReason(row)
+    await journal.finish(stopped ? { ...row, stop: stopped } : row)
+    if (!stopped) completed += 1
   }
-  return { completed, skipped: cells.length - completed, stopped, spentUsd: budget.spent() }
+  const alreadyDone = cells.length - waiting.length
+  return {
+    completed,
+    alreadyDone,
+    left: waiting.length - completed,
+    stopped,
+    spentUsd: budget.spent(),
+  }
 }
 
 const say = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
@@ -111,8 +136,10 @@ async function main() {
   if (!values.model || !values.out) throw new Error('--run needs --model and --out')
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('--run needs ANTHROPIC_API_KEY')
   if (arms.includes('memory')) throw new Error('the memory arm is not wired yet (#800)')
-  const record = (row) => appendFile(values.out, `${JSON.stringify(row)}\n`)
-  say(await runCells(cells, { budget, record, model: values.model }))
+  const journal = await openJournal(values.out, budget)
+  const outcome = await runCells(cells, { budget, journal, model: values.model })
+  say(outcome)
+  if (outcome.stopped) process.exitCode = 1
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main()

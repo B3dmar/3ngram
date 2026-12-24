@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
-import { readFile } from 'node:fs/promises'
+import { appendFile, mkdtemp, readFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { AGENT_TOOLS, agentArgs, agentEnv } from '../src/outcome/agent.mjs'
 import { ARMS, corpus, NOTES_PATH, prepareArm } from '../src/outcome/arms.mjs'
 import { createBudget } from '../src/outcome/budget.mjs'
+import { openJournal } from '../src/outcome/journal.mjs'
 import { planCells, runCells } from '../src/outcome/run.mjs'
 import { TASKS, taskById } from '../src/outcome/tasks.mjs'
 import { readTranscript } from '../src/outcome/transcript.mjs'
@@ -78,6 +80,9 @@ test('the budget refuses a run that could pass the cap and charges a silent run 
   assert.equal(budget.canStart(), true)
   budget.charge(0.2)
   assert.equal(budget.canStart(), false)
+  const overshot = createBudget({ totalUsd: 1, perRunUsd: 0.1 })
+  overshot.charge(0.6) // passed its own cap, so the next run may as well
+  assert.equal(overshot.canStart(), false)
   for (const totalUsd of [undefined, Number.NaN, 0, -1]) {
     assert.throws(() => createBudget({ totalUsd, perRunUsd: 1 }), /totalUsd/)
   }
@@ -95,8 +100,10 @@ test('the agent gets file tools only, a cap, and none of the machine setup', () 
   }
   assert.ok(!/Bash|Web/.test(AGENT_TOOLS))
   const env = agentEnv('/h', { PATH: '/bin', ANTHROPIC_API_KEY: 'k', DATABASE_URL: 'secret' })
-  const expected = { PATH: '/bin', ANTHROPIC_API_KEY: 'k', HOME: '/h', CLAUDE_CONFIG_DIR: '/h' }
-  assert.deepEqual(env, expected)
+  assert.equal(env.HOME, '/h')
+  assert.equal(env.CLAUDE_CONFIG_DIR, '/h')
+  assert.equal(env.ANTHROPIC_API_KEY, 'k')
+  assert.equal(env.DATABASE_URL, undefined)
 })
 
 test('a plan covers every task, arm and repeat once', () => {
@@ -108,25 +115,37 @@ test('a plan covers every task, arm and repeat once', () => {
   assert.throws(() => planCells({ split: 'pilot', arms: ['x'], repeats: 1 }), /unknown arm/)
 })
 
-test('cells run end to end with a fake agent, and stop at the cap', async () => {
-  const cells = ARMS.map((arm) => ({ taskId: task.id, arm, repeat: 0 }))
-  const rows = []
+const notesIn = (cwd) => readFile(join(cwd, NOTES_PATH), 'utf8').catch(() => '')
+const openMemory = async () => ({ mcpServer: { command: 'x' } })
+/** Runs cells against a journal file in a temp folder and returns the outcome and its lines. */
+async function runWith(cells, { path, totalUsd = 1, ...options }) {
+  const folder = await mkdtemp(join(tmpdir(), 'outcome-test-'))
+  const file = path ?? join(folder, 'out.jsonl')
+  const budget = createBudget({ totalUsd, perRunUsd: 0.1 })
+  const journal = await openJournal(file, budget)
+  const outcome = await runCells(cells, { model: 'm', openMemory, budget, journal, ...options })
+  const text = await readFile(file, 'utf8').catch(() => '')
+  const rows = text
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+  return { file, outcome, rows, results: rows.filter((row) => !row.started) }
+}
+const cellsFor = (arm, count) =>
+  Array.from({ length: count }, (_, repeat) => ({ taskId: task.id, arm, repeat }))
+
+test('cells run end to end with a fake agent', async () => {
   const agent = async ({ prompt, cwd }) => {
     const rule = prompt.includes(task.rule.content) || (await notesIn(cwd)).includes('ord_')
     await writeFiles(cwd, rule ? task.solutions.followed : task.solutions.violated)
     return lines(connected, ended)
   }
-  const notesIn = (cwd) => readFile(join(cwd, NOTES_PATH), 'utf8').catch(() => '')
-  const options = { model: 'm', agent, record: async (row) => rows.push(row) }
-  const openMemory = async () => ({ mcpServer: { command: 'x' } })
-  const total = await runCells(cells, {
-    ...options,
-    openMemory,
-    budget: createBudget({ totalUsd: 1, perRunUsd: 0.1 }),
-  })
-  assert.deepEqual(total, { completed: 4, skipped: 0, stopped: null, spentUsd: 0.08 })
+  const cells = ARMS.map((arm) => ({ taskId: task.id, arm, repeat: 0 }))
+  const { outcome, results } = await runWith(cells, { agent })
+  const expected = { completed: 4, alreadyDone: 0, left: 0, stopped: null, spentUsd: 0.08 }
+  assert.deepEqual(outcome, expected)
   assert.deepEqual(
-    rows.map(({ arm, done, followed }) => [arm, done, followed]),
+    results.map(({ arm, done, followed }) => [arm, done, followed]),
     [
       ['none', true, false],
       ['notes', true, true],
@@ -134,37 +153,72 @@ test('cells run end to end with a fake agent, and stop at the cap', async () => 
       ['prompt', true, true],
     ],
   )
-  const failing = await runCells(cells, {
-    ...options,
-    openMemory,
-    agent: async () => Promise.reject(new Error('boom')),
-    budget: createBudget({ totalUsd: 0.25, perRunUsd: 0.1 }),
-  })
-  assert.deepEqual(failing, { completed: 2, skipped: 2, stopped: 'budget', spentUsd: 0.2 })
-  assert.equal(rows.at(-1).error, 'run_failed')
 })
 
-test('a foreign plugin or hook, or a memory server that is down, stops the whole run', async () => {
+test('anything wrong with the setup stops the eval at once, also when the check fails too', async () => {
   const outcome = async (arm, ...events) => {
-    const cells = [0, 1].map((repeat) => ({ taskId: task.id, arm, repeat }))
-    const { completed, stopped } = await runCells(cells, {
-      model: 'm',
-      agent: async () => lines(...events, ended),
-      openMemory: async () => ({ mcpServer: { command: 'x' } }),
-      record: async () => {},
-      budget: createBudget({ totalUsd: 1, perRunUsd: 0.1 }),
-    })
-    return [completed, stopped]
+    const agent = async ({ cwd }) => {
+      await writeFiles(cwd, { 'src/orders.mjs': 'not javascript' }) // the check throws as well
+      return lines(...events)
+    }
+    const { outcome, results } = await runWith(cellsFor(arm, 3), { agent })
+    return [results.length, outcome.stopped, results[0].checkError]
   }
   const plugin = { ...connected, plugins: [{ name: 'managed', path: '/Library/managed' }] }
   const hook = { type: 'system', subtype: 'hook_started', hook_name: 'SessionStart:startup' }
-  assert.deepEqual(await outcome('none', plugin), [1, 'foreign_setup'])
-  assert.deepEqual(await outcome('none', connected, hook), [1, 'foreign_setup'])
-  assert.deepEqual(await outcome('memory', { ...connected, mcp_servers: [] }), [
+  const refused = { ...ended, is_error: true, total_cost_usd: 0 }
+  const capped = { ...ended, subtype: 'error_max_budget_usd', is_error: true }
+  const down = { ...connected, mcp_servers: [{ name: 'memory', status: 'failed' }] }
+  assert.deepEqual(await outcome('none', plugin, ended), [1, 'foreign_setup', 'check_threw'])
+  assert.deepEqual(await outcome('none', connected, hook, ended), [
     1,
-    'memory_not_connected',
+    'foreign_setup',
+    'check_threw',
   ])
-  assert.deepEqual(await outcome('memory', connected), [2, null])
+  assert.deepEqual(await outcome('memory', down, ended), [1, 'memory_not_connected', 'check_threw'])
+  assert.deepEqual(await outcome('none', connected, refused), [1, 'agent_failed', 'check_threw'])
+  assert.deepEqual(await outcome('none'), [1, 'agent_failed', 'check_threw'])
+  assert.deepEqual(await outcome('none', connected, capped), [3, null, 'check_threw'])
+  assert.deepEqual(await outcome('memory', connected, ended), [3, null, 'check_threw'])
+})
+
+test('a missing agent stops after one charge, and failed seeding before any', async () => {
+  const missing = async () => Promise.reject(new Error('ENOENT'))
+  const first = await runWith(cellsFor('none', 3), { agent: missing })
+  assert.deepEqual([first.outcome.stopped, first.outcome.spentUsd], ['agent_failed', 0.1])
+  const second = await runWith(cellsFor('memory', 3), { agent: missing, openMemory: missing })
+  assert.deepEqual([second.outcome.stopped, second.outcome.spentUsd], ['memory_setup_failed', 0])
+  assert.equal(second.rows.length, 0)
+})
+
+test('running again keeps what is done and counts what was spent, cut-off runs included', async () => {
+  const agent = async () => lines(connected, ended)
+  const { file, outcome } = await runWith(cellsFor('none', 2), { agent })
+  assert.equal(outcome.spentUsd, 0.04)
+  await appendFile(file, `${JSON.stringify({ started: true, ...cellsFor('none', 3)[2] })}\n`)
+  const again = await runWith(cellsFor('none', 3), { agent, path: file })
+  assert.equal(again.outcome.alreadyDone, 2)
+  assert.equal(again.outcome.completed, 1)
+  assert.equal(again.outcome.spentUsd.toFixed(2), '0.16') // 0.04, 0.10 for the cut-off run, 0.02
+  const capped = await runWith(cellsFor('none', 9), { agent, path: file, totalUsd: 0.2 })
+  assert.deepEqual([capped.outcome.stopped, capped.outcome.completed], ['budget', 0])
+})
+
+test('an output file that cannot be written stops the eval before the agent starts', async () => {
+  let started = 0
+  const agent = async () => {
+    started += 1
+    return lines(connected, ended)
+  }
+  await assert.rejects(runWith(cellsFor('none', 1), { agent, path: '/nowhere/out.jsonl' }))
+  assert.equal(started, 0)
+})
+
+test('tokens are read when a run ends on its cap', () => {
+  const model = { inputTokens: 5, cacheReadInputTokens: 90, outputTokens: 7 }
+  const capped = { ...ended, subtype: 'error_max_budget_usd', modelUsage: { m: model } }
+  const row = readTranscript(lines(connected, capped), { arm: 'none', rule: task.rule })
+  assert.deepEqual([row.inputTokens, row.outputTokens, row.broken], [95, 7, false])
 })
 
 test('the command only prints a plan, and --run without a cap is refused', async () => {
