@@ -17,6 +17,7 @@ import { runAgent } from './agent.mjs'
 import { ARMS, prepareArm, shuffled } from './arms.mjs'
 import { createBudget } from './budget.mjs'
 import { openJournal } from './journal.mjs'
+import { createMemory } from './memory.mjs'
 import { TASKS, taskById } from './tasks.mjs'
 import { readTranscript } from './transcript.mjs'
 import { checkWorkspace, withWorkspace, writeFiles } from './workspace.mjs'
@@ -135,11 +136,12 @@ async function main() {
   })
   if (!values.model || !values.out) throw new Error('--run needs --model and --out')
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('--run needs ANTHROPIC_API_KEY')
-  if (arms.includes('memory')) throw new Error('the memory arm is not wired yet (#800)')
+  const openMemory = arms.includes('memory') ? await createMemory() : undefined
   const journal = await openJournal(values.out, budget, values.model)
-  const outcome = await runCells(cells, { budget, journal, model: values.model })
+  const outcome = await runCells(cells, { budget, journal, openMemory, model: values.model })
   say(outcome)
-  if (outcome.stopped) process.exitCode = 1
+  // An explicit exit, since the memory arm holds a database pool open. Everything is written by now.
+  process.exit(outcome.stopped ? 1 : 0)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main()
