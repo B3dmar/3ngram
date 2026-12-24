@@ -24,7 +24,9 @@
 // hold dataset text and model answers (hard rule 6): they are never printed;
 // once the state no longer needs them they are queued in `pending_deletes` and
 // deleted after the state is saved. `cleanup` cancels the run's running
-// batches and deletes every file it can find for the run id.
+// batches and deletes every file it can find for the run id; the run stays
+// `cleaning` until every one of its batches is final and no file is left.
+// Each command holds `<state>.lock` while it runs (state-lock.mjs).
 //
 // ADVISORY ONLY: never a gate. Needs LLM_GATEWAY_API_KEY (and optionally
 // LLM_GATEWAY_URL); without it, it refuses rather than skipping, since a run
@@ -37,6 +39,7 @@ import { ensureDataset, readJsonArray } from './download.mjs'
 import { parseFlag, parsePathFlag } from './lib.mjs'
 import { createBatchClient, FINAL_STATUSES, queueLimit, safeCode } from './openai-batch.mjs'
 import { judgeLabel, judgeRequest, parseBatchOutput, qaScores, readerRequest } from './qa.mjs'
+import { withStateLock } from './state-lock.mjs'
 
 /** Chat Completions framing per request (role and priming tokens), set well above the real few. */
 const FRAMING_TOKENS = 32
@@ -395,7 +398,9 @@ export async function collectRun(state, deps) {
   const { client, parse = parseBatchOutput } = deps
   const full = { ...deps, parse }
   if (state.stage === 'done') return { state, status: 'done', metrics: state.metrics }
-  if (state.stage === 'failed' || state.stage === 'cleaned') return { state, status: state.stage }
+  if (['failed', 'cleaning', 'cleaned'].includes(state.stage)) {
+    return { state, status: state.stage }
+  }
   if (!Array.isArray(state.reader_parts)) {
     // Its batch is tagged `reader`, not `reader-<k>`: resuming here could create a second one.
     throw new ContentFreeError(
@@ -433,15 +438,27 @@ export async function collectRun(state, deps) {
 /**
  * Remove everything the run created: cancel its running batches, then queue
  * and delete every file named for the run or attached to its batches. A
- * cancelled batch can still write files while it winds down; run it again.
+ * cancelled batch can run and write files for minutes more, so the run is
+ * `cleaning` until every batch is final and every file gone; run it again.
  */
 export async function cleanupRun(state, { client }) {
-  const batches = await client.batchesTagged({ run_id: state.run_id })
-  for (const batch of batches) {
+  const tag = { run_id: state.run_id }
+  const errors = new Map()
+  for (const batch of await client.batchesTagged(tag)) {
     if (!FINAL_STATUSES.includes(batch.status) && batch.status !== 'cancelling') {
-      await client.cancel(batch.id).catch(() => undefined)
+      await client.cancel(batch.id).catch((error) => errors.set(batch.id, error))
     }
   }
+  // Listed again: what the API says now counts, not that a cancel was sent.
+  const batches = await client.batchesTagged(tag)
+  const running = batches.filter((b) => !FINAL_STATUSES.includes(b.status))
+  // A cancel refused because the batch had just ended or was cancelling is no failure.
+  const cancelFailures = running
+    .filter((b) => b.status !== 'cancelling' && errors.has(b.id))
+    .map((b) => {
+      const error = errors.get(b.id)
+      return `${b.id}: ${error instanceof ContentFreeError ? error.message : error.name}`
+    })
   const named = await client.filesNamed(`lme-qa-${state.run_id}-`)
   const attached = batches.flatMap((b) => [b.input_file_id, b.output_file_id, b.error_file_id])
   const queued = uniqueIds([
@@ -451,8 +468,11 @@ export async function cleanupRun(state, { client }) {
     ...readerFiles(state),
     state.judge_input_file,
   ])
-  const stage = state.stage === 'done' ? 'done' : 'cleaned'
-  return sweep(client, { ...state, stage, pending_deletes: queued })
+  const swept = await sweep(client, { ...state, pending_deletes: queued })
+  const clean = running.length === 0 && swept.pending_deletes.length === 0
+  // A scored run goes back to `done`, so collect still returns its metrics.
+  const stage = !clean ? 'cleaning' : state.metrics ? 'done' : 'cleaned'
+  return { state: { ...swept, stage }, running: running.length, cancelFailures }
 }
 
 /** The pinned dataset as raw upstream entries, refused if its hash moved since submit. */
@@ -518,37 +538,47 @@ function parseArgs(args) {
       'usage: qa-batch.mjs submit|collect|cleanup --state <file> (see the file header)',
     )
   }
-  if (command === 'submit' && existsSync(statePath)) {
-    throw new ContentFreeError('the state file already exists: a new run needs a new one')
-  }
   const options = command === 'submit' ? submitOptions(args) : undefined
   return { command, statePath, outPath, options }
 }
 
-async function main(args) {
-  const { command, statePath, outPath, options } = parseArgs(args)
-  const client = createBatchClient({
-    baseUrl: process.env.LLM_GATEWAY_URL,
-    apiKey: process.env.LLM_GATEWAY_API_KEY,
-  })
+/** Run one parsed command while holding the state file's lock. */
+export function runCommand(parsed, deps) {
+  return withStateLock(parsed.statePath, parsed.command, () => execute(parsed, deps))
+}
+
+async function execute({ command, statePath, outPath, options }, base) {
   const save = (state) => writeState(statePath, state)
-  const deps = { client, loadEntries: loadPinned, save }
+  const deps = { ...base, save }
+  const { client } = deps
   if (command === 'submit') {
+    // Checked under the lock: two submits must not both find no state.
+    if (existsSync(statePath)) {
+      throw new ContentFreeError('the state file already exists: a new run needs a new one')
+    }
     const state = await submitRun(options, deps)
     const parts = state.reader_parts.length
     return { status: 'submitted', run_id: state.run_id, reader_batch: state.reader_batch, parts }
   }
   const loaded = JSON.parse(readFileSync(statePath, 'utf8'))
-  save(loaded) // the state file is writable before any paid step
   if (command === 'cleanup') {
-    const cleaned = await cleanupRun(loaded, deps)
-    save(cleaned)
+    // Saved first: a cleanup that stops halfway must not be resumed, and paid for, by collect.
+    save({ ...loaded, stage: 'cleaning' })
+    const { state, running, cancelFailures } = await cleanupRun(loaded, deps)
+    save(state)
+    if (cancelFailures.length > 0) {
+      throw new ContentFreeError(
+        `run ${state.run_id} stays cleaning, cancel failed (run cleanup again): ${cancelFailures.join('; ')}`,
+      )
+    }
     return {
-      status: cleaned.stage,
-      run_id: cleaned.run_id,
-      pending_deletes: cleaned.pending_deletes.length,
+      status: state.stage,
+      run_id: state.run_id,
+      running_batches: running,
+      pending_deletes: state.pending_deletes.length,
     }
   }
+  save(loaded) // the state file is writable before any paid step
   const result = await collectRun(loaded, deps)
   // Metrics are written before the state moves on, so a failed write can be collected again.
   if (result.metrics && outPath)
@@ -564,6 +594,15 @@ async function main(args) {
     ...(stage === 'reader' && parts ? { part: `${part + 1}/${parts.length}` } : {}),
     pending_deletes: swept.pending_deletes.length,
   }
+}
+
+async function main(args) {
+  const parsed = parseArgs(args)
+  const client = createBatchClient({
+    baseUrl: process.env.LLM_GATEWAY_URL,
+    apiKey: process.env.LLM_GATEWAY_API_KEY,
+  })
+  return runCommand(parsed, { client, loadEntries: loadPinned })
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

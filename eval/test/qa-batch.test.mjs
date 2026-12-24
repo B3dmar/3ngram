@@ -4,8 +4,14 @@
 // response, a failed save or a later page never loses or duplicates a paid
 // object; cleanup by run id; ids-only state; content-free errors.
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
+import { spawn, spawnSync } from 'node:child_process'
+import { once } from 'node:events'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createServer } from 'node:http'
+import { hostname, tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { test } from 'node:test'
+import { fileURLToPath } from 'node:url'
 import { ContentFreeError } from '../src/content-free-error.mjs'
 import { createBatchClient } from '../src/openai-batch.mjs'
 import { parseBatchOutput, readerRequest } from '../src/qa.mjs'
@@ -15,6 +21,7 @@ import {
   collectRun,
   costBound,
   enqueuedTokens,
+  runCommand,
   splitParts,
   submitOptions,
   submitRun,
@@ -50,6 +57,7 @@ function fakeOpenAI() {
   const batches = new Map()
   const api = { files, batches, gets: 0, uploads: 0, creates: 0, pageSize: 100 }
   Object.assign(api, { uploadMode: 'ok', createMode: 'ok', nonJsonGet: false, hang: false })
+  Object.assign(api, { cancelMode: 'ok', deleteMode: 'ok' })
   let next = 0
   const reply = (status, body) => new Response(JSON.stringify(body), { status })
   const newest = (map) => [...map.values()].reverse()
@@ -89,7 +97,8 @@ function fakeOpenAI() {
       return reply(200, page(newest(batches), search, api.pageSize))
     }
     if (init.method === 'POST' && path.endsWith('/cancel') && batches.has(id)) {
-      batches.get(id).status = 'cancelled'
+      if (api.cancelMode === 'fail') return reply(500, { error: SECRET })
+      batches.get(id).status = api.cancelMode === 'slow' ? 'cancelling' : 'cancelled'
       return reply(200, batches.get(id))
     }
     if (init.method === 'GET' && batches.has(id)) {
@@ -99,6 +108,7 @@ function fakeOpenAI() {
     if (init.method === 'GET' && path.endsWith('/content') && files.has(id)) {
       return new Response(files.get(id).text)
     }
+    if (init.method === 'DELETE' && api.deleteMode === 'fail') return reply(500, {})
     if (init.method === 'DELETE')
       return files.delete(id) ? reply(200, { deleted: true }) : reply(404, {})
     return reply(404, { error: SECRET })
@@ -308,7 +318,7 @@ test('a run started before reader parts is refused before any call, and cleanup 
     )
     assert.deepEqual({ gets: api.gets, uploads: api.uploads, creates: api.creates }, before)
   }
-  const cleaned = await cleanupRun(legacy, deps)
+  const { state: cleaned } = await cleanupRun(legacy, deps)
   assert.equal(cleaned.stage, 'cleaned')
   assert.equal(batch.status, 'cancelled')
   assert.equal(api.files.size, 0)
@@ -382,7 +392,7 @@ test('cleanup cancels the run and deletes everything named or attached to it', a
   api.uploadMode = 'lost'
   const unrelated = { id: 'file-keep', filename: 'other.jsonl', text: '' }
   api.files.set(unrelated.id, unrelated)
-  const cleaned = await cleanupRun(state, deps)
+  const { state: cleaned } = await cleanupRun(state, deps)
   assert.equal(cleaned.stage, 'cleaned')
   assert.equal(api.batches.get(state.reader_batch).status, 'cancelled')
   assert.deepEqual([...api.files.keys()], ['file-keep'], 'only the unrelated file is left')
@@ -543,4 +553,183 @@ test('errors never quote content, and a stalled call times out', async () => {
   slow.api.hang = true
   await assert.rejects(slow.deps.client.get('batch-1'), /GET \/batches: TimeoutError/)
   assert.throws(() => createBatchClient({ apiKey: '' }), /API key is required/)
+})
+
+/** A state file on disk, as the CLI keeps it, in a directory removed after the test. */
+function onDisk(t, state) {
+  const dir = mkdtempSync(join(tmpdir(), 'qa-lock-'))
+  t.after(() => rmSync(dir, { recursive: true, force: true }))
+  const statePath = join(dir, 'run.json')
+  if (state) writeFileSync(statePath, JSON.stringify(state))
+  return {
+    statePath,
+    lock: `${statePath}.lock`,
+    read: () => JSON.parse(readFileSync(statePath, 'utf8')),
+    run: (command, deps) => runCommand({ command, statePath, options: OPTIONS }, deps),
+  }
+}
+
+test('overlapping commands pay for one judge batch; the second is refused (#538)', async (t) => {
+  const { api, deps } = setup()
+  const disk = onDisk(t)
+  await disk.run('submit', deps)
+  api.complete(disk.read().reader_batch, () => 'an answer')
+  // Hold the first collect inside its judge upload until the others have tried.
+  const arrived = Promise.withResolvers()
+  const resume = Promise.withResolvers()
+  const client = createBatchClient({
+    baseUrl: 'https://api.test/v1',
+    apiKey: 'k',
+    fetch: async (url, init) => {
+      if (init.method === 'POST' && url.endsWith('/files')) {
+        arrived.resolve()
+        await resume.promise
+      }
+      return api.fetch(url, init)
+    },
+  })
+  const first = disk.run('collect', { ...deps, client })
+  await arrived.promise
+  for (const command of ['collect', 'cleanup', 'submit']) {
+    await assert.rejects(disk.run(command, deps), /state file is locked.*which is still running/)
+  }
+  resume.resolve()
+  assert.equal((await first).status, 'judging')
+  assert.equal(api.creates, 2, 'one reader batch and one judge batch')
+  assert.equal(existsSync(disk.lock), false, 'released')
+  assert.equal((await disk.run('collect', deps)).status, 'pending')
+  assert.equal(api.creates, 2)
+})
+
+test('the lock is released when a command fails', async (t) => {
+  const { api, deps } = setup()
+  const disk = onDisk(t)
+  api.uploadMode = 'lost'
+  await assert.rejects(disk.run('submit', deps), /status 502/)
+  assert.equal(existsSync(disk.lock), false)
+  api.uploadMode = 'ok'
+  assert.equal((await disk.run('collect', deps)).status, 'started')
+})
+
+test('a lock left behind is refused and kept, saying what is known about its holder', async (t) => {
+  const { api, deps } = setup()
+  const disk = onDisk(t)
+  const { pid } = spawnSync(process.execPath, ['-e', ''])
+  for (const [left, why] of [
+    [{ pid, host: hostname() }, /pid \d+ on .*no longer running on this host.*delete the lock/],
+    [{ pid, host: 'elsewhere' }, /on elsewhere .*cannot be checked from this host/],
+    ['', /held by a holder that cannot be read/],
+  ]) {
+    const text = left && JSON.stringify(left)
+    writeFileSync(disk.lock, text)
+    await assert.rejects(disk.run('submit', deps), why)
+    assert.equal(readFileSync(disk.lock, 'utf8'), text, 'never taken over')
+  }
+  assert.equal(api.uploads, 0)
+})
+
+test('two processes: the second is refused, and a signal releases the first lock', async (t) => {
+  // A provider that never answers the first process, so it stays inside its
+  // command. A second one that gets this far is refused here, so it cannot hang.
+  let arrived
+  const server = createServer((_request, response) => {
+    if (!arrived) return response.writeHead(500).end()
+    arrived()
+    arrived = undefined
+  })
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.closeAllConnections()
+    server.close()
+  })
+  const disk = onDisk(t, { stage: 'reader', run_id: 'run1' })
+  const cli = fileURLToPath(new URL('../src/qa-batch.mjs', import.meta.url))
+  const start = () => {
+    const child = spawn(process.execPath, [cli, 'cleanup', '--state', disk.statePath], {
+      env: {
+        LLM_GATEWAY_URL: `http://127.0.0.1:${server.address().port}/v1`,
+        LLM_GATEWAY_API_KEY: 'fake',
+      },
+    })
+    t.after(() => child.kill('SIGKILL'))
+    let stderr = ''
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk
+    })
+    const closed = once(child, 'close').then(([code, signal]) => ({ code, signal, stderr }))
+    return { child, closed }
+  }
+  for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
+    const request = new Promise((resolve) => {
+      arrived = resolve
+    })
+    const first = start()
+    await request
+    const second = await start().closed
+    assert.equal(second.code, 2)
+    assert.match(second.stderr, /state file is locked.*cleanup.*which is still running/)
+    first.child.kill(signal)
+    assert.equal((await first.closed).signal, signal)
+    assert.equal(existsSync(disk.lock), false, `released on ${signal}`)
+  }
+})
+
+test('a failed cancel is reported and keeps the run cleaning until it works (#538)', async (t) => {
+  const { api, deps } = setup()
+  const disk = onDisk(t)
+  await disk.run('submit', deps)
+  api.cancelMode = 'fail'
+  await assert.rejects(
+    disk.run('cleanup', deps),
+    /stays cleaning, cancel failed .*batch-\d+: batch API POST \/batches failed with status 500/,
+  )
+  assert.equal(disk.read().stage, 'cleaning')
+  assert.equal((await disk.run('collect', deps)).status, 'cleaning', 'not done, nothing resumed')
+  assert.equal(api.creates, 1)
+  api.cancelMode = 'ok'
+  assert.equal((await disk.run('cleanup', deps)).status, 'cleaned')
+})
+
+test('a slow cancel stays cleaning until the batch is final, then its late output goes', async (t) => {
+  const { api, deps } = setup()
+  const disk = onDisk(t)
+  await disk.run('submit', deps)
+  const batch = api.batches.get(disk.read().reader_batch)
+  api.cancelMode = 'slow'
+  for (let i = 0; i < 2; i++) {
+    const summary = await disk.run('cleanup', deps)
+    assert.deepEqual([summary.status, summary.running_batches], ['cleaning', 1])
+  }
+  api.files.set('file-late', { id: 'file-late', filename: 'batch_output.jsonl', text: '' })
+  Object.assign(batch, { status: 'cancelled', output_file_id: 'file-late' })
+  assert.equal((await disk.run('cleanup', deps)).status, 'cleaned')
+  assert.equal(api.files.size, 0)
+})
+
+test('files that cannot be deleted keep the run cleaning until they are gone', async (t) => {
+  const { api, deps } = setup()
+  const disk = onDisk(t)
+  await disk.run('submit', deps)
+  api.deleteMode = 'fail'
+  const summary = await disk.run('cleanup', deps)
+  assert.deepEqual([summary.status, summary.pending_deletes], ['cleaning', 1])
+  api.deleteMode = 'ok'
+  assert.equal((await disk.run('cleanup', deps)).status, 'cleaned')
+  assert.equal(api.files.size, 0)
+})
+
+test('state files written before `cleaning` still load and are checked again', async (t) => {
+  const { api, deps } = setup()
+  const state = await submitRun(OPTIONS, deps)
+  // The old code could write `cleaned` although its cancel had failed.
+  const disk = onDisk(t, { ...state, stage: 'cleaned' })
+  assert.equal((await disk.run('collect', deps)).status, 'cleaned')
+  api.cancelMode = 'slow'
+  assert.equal((await disk.run('cleanup', deps)).status, 'cleaning')
+  // A scored run returns to `done` once clean, metrics intact.
+  const metrics = { overall_accuracy: 1 }
+  const scored = onDisk(t, { stage: 'done', run_id: 'run2', metrics, pending_deletes: [] })
+  assert.equal((await scored.run('cleanup', deps)).status, 'done')
+  assert.deepEqual(scored.read().metrics, metrics)
 })
