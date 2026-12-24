@@ -769,6 +769,56 @@ describe('POST /api/v1/search', () => {
     expect(search).not.toHaveBeenCalled()
   })
 
+  it('threads memoryTypes and the recorded_at range to core, bounds as Dates (#146)', async () => {
+    search.mockResolvedValue({ hits: [], appliedScope: null })
+    const res = await call('/api/v1/search', {
+      method: 'POST',
+      key: VALID_KEY,
+      body: {
+        query: 'q',
+        project: 'engine',
+        memoryTypes: ['decision', 'fact'],
+        recordedAfter: '2026-01-01T00:00:00.000Z',
+        recordedBefore: '2026-02-01T00:00:00.000Z',
+      },
+    })
+    expect(res.status).toBe(200)
+    expect(search.mock.lastCall?.[3]?.filters).toStrictEqual({
+      project: 'engine',
+      memoryTypes: ['decision', 'fact'],
+      recordedAfter: new Date('2026-01-01T00:00:00.000Z'),
+      recordedBefore: new Date('2026-02-01T00:00:00.000Z'),
+    })
+  })
+
+  it('adds no filter keys to a request without the new fields (#146)', async () => {
+    search.mockResolvedValue({ hits: [], appliedScope: null })
+    await call('/api/v1/search', { method: 'POST', key: VALID_KEY, body: { query: 'q' } })
+    expect(search.mock.lastCall?.[3]?.filters).toStrictEqual({})
+  })
+
+  it.each([
+    ['memoryType with memoryTypes', { memoryType: 'fact', memoryTypes: ['fact'] }],
+    ['an empty memoryTypes', { memoryTypes: [] }],
+    ['a non-date bound', { recordedAfter: 'last-tuesday' }],
+    ['a sub-millisecond bound', { recordedBefore: '2026-01-01T00:00:00.1234Z' }],
+    [
+      'an inverted range',
+      { recordedAfter: '2026-02-01T00:00:00Z', recordedBefore: '2026-01-01T00:00:00Z' },
+    ],
+    ['chronological list mode, which is MCP-only', { order: 'chronological' }],
+    ['an explicit relevance order', { order: 'relevance' }],
+  ])('400s %s (#146)', async (_label, extra) => {
+    const res = await call('/api/v1/search', {
+      method: 'POST',
+      key: VALID_KEY,
+      body: { query: 'q', ...extra },
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'invalid_input' })
+    expect(search).not.toHaveBeenCalled()
+  })
+
   it('400s an empty query (schema boundary)', async () => {
     const res = await call('/api/v1/search', {
       method: 'POST',

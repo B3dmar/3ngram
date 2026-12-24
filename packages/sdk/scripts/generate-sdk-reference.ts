@@ -16,7 +16,7 @@ import {
   resolveToolOutputSchema,
   reviseToolInputSchema,
   reviseToolOutputV2Schema,
-  searchQuerySchema,
+  searchQueryV2Schema,
   searchRestResponseV2Schema,
 } from '@3ngram/schema'
 import { z } from 'zod'
@@ -28,7 +28,7 @@ const OUT_FILE = resolve(HERE, '../../../docs/reference/sdk.mdx')
 
 const SCHEMAS = {
   remember: { input: rememberToolInputV2Schema, output: rememberToolOutputV2Schema },
-  search: { input: searchQuerySchema, output: searchRestResponseV2Schema },
+  search: { input: searchQueryV2Schema, output: searchRestResponseV2Schema },
   facts: { input: factsQueryInputV2Schema, output: factsToolOutputV2Schema },
   revise: {
     input: z.union([
