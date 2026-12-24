@@ -47,7 +47,7 @@ the REST search body with `searchQuerySchema`, so a call the hosted server refus
 too, before anything is read or written. The instance follows the hosted rules the procedures
 depend on: a brief-mode briefing cuts each section at 3 items (25 in full mode), after the hosted
 order (commitments and overdue by due date, blockers, decisions and preferences newest first,
-stale candidates least recently reviewed first; `nextSurfacingAt` is not modelled); a stale
+stale candidates by latest project write, then least recently reviewed; `nextSurfacingAt` is not modelled); a stale
 candidate is a live decision, preference, blocker or fact not written or reaffirmed for 30 days,
 so a reaffirm takes it out; an archive refuses an open commitment, a blocker and a superseded
 memory; `resolve` archives a blocker (refusing a reason for it) and moves a commitment only along

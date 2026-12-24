@@ -123,17 +123,27 @@ function memoryItem(m: Memory): object {
 // The hosted section order (packages/db/src/briefing-read.ts), applied before
 // the section limit: commitments by due date (nextSurfacingAt, which comes
 // first on the hosted server, is not modelled), overdue by due date, blockers,
-// decisions and preferences newest first, stale candidates least recently
-// written or reaffirmed first; ties by id.
-function sectionRows(rows: Memory[], name: Section, now: Date): object[] {
+// decisions and preferences newest first, stale candidates by their project's
+// latest write (any memory in `all`, newest first), then least recently written
+// or reaffirmed; ties by id.
+function sectionRows(rows: Memory[], all: Memory[], name: Section, now: Date): object[] {
   const open = (m: Memory) => m.commitment?.status === 'open' || m.commitment?.status === 'waiting'
   const due = (m: Memory) => Date.parse(m.commitment?.dueAt ?? '9999-12-31T00:00:00Z')
   const byId = (x: Memory, y: Memory) => (x.id < y.id ? -1 : x.id > y.id ? 1 : 0)
   const byDue = (x: Memory, y: Memory) => due(x) - due(y) || byId(x, y)
   const newest = (x: Memory, y: Memory) =>
     Date.parse(y.recordedAt) - Date.parse(x.recordedAt) || byId(x, y)
-  const leastReviewed = (x: Memory, y: Memory) =>
-    Date.parse(x.reviewedAt) - Date.parse(y.reviewedAt) || byId(x, y)
+  const group = (m: Memory) => JSON.stringify([m.scope, m.project])
+  const lastWrite = new Map<string, number>()
+  for (const m of all) {
+    const at = Math.max(lastWrite.get(group(m)) ?? 0, Date.parse(m.recordedAt))
+    lastWrite.set(group(m), at)
+  }
+  const byActivity = (x: Memory, y: Memory) =>
+    (lastWrite.get(group(y)) ?? 0) - (lastWrite.get(group(x)) ?? 0) ||
+    group(x).localeCompare(group(y)) ||
+    Date.parse(x.reviewedAt) - Date.parse(y.reviewedAt) ||
+    byId(x, y)
   const ofType = (type: Memory['memoryType']) =>
     rows
       .filter((m) => m.memoryType === type)
@@ -154,7 +164,7 @@ function sectionRows(rows: Memory[], name: Section, now: Date): object[] {
     staleCandidates: () =>
       rows
         .filter((m) => isStale(m, now))
-        .sort(leastReviewed)
+        .sort(byActivity)
         .map(memoryItem),
     recentDecisions: () => ofType('decision'),
     preferences: () => ofType('preference'),
@@ -180,9 +190,10 @@ export function briefing(store: Store, account: Account, input: BriefingInput): 
     input.selector.kind === 'scope_project'
       ? { ...input.selector, includeUnscoped: input.selector.includeUnscoped === true }
       : input.selector
+  const written = [...account.memories.values()]
   const out: Record<string, unknown> = { selector, mode, generatedAt: store.now.toISOString() }
   for (const name of SECTIONS.filter((s) => wanted.includes(s))) {
-    const all = sectionRows(rows, name, store.now)
+    const all = sectionRows(rows, written, name, store.now)
     const items = all.slice(0, limit)
     out[name] = { count: all.length, items, hasMore: all.length > items.length }
   }
