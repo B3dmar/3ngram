@@ -13,6 +13,7 @@ import { parseArgs } from 'node:util'
 import { runAgent } from './agent.mjs'
 import { ARMS, prepareArm, shuffled } from './arms.mjs'
 import { createBudget } from './budget.mjs'
+import { createMemory } from './memory.mjs'
 import { TASKS } from './tasks.mjs'
 import { readTranscript } from './transcript.mjs'
 import { checkWorkspace, withWorkspace, writeFiles } from './workspace.mjs'
@@ -110,9 +111,11 @@ async function main() {
   })
   if (!values.model || !values.out) throw new Error('--run needs --model and --out')
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('--run needs ANTHROPIC_API_KEY')
-  if (arms.includes('memory')) throw new Error('the memory arm is not wired yet (#800)')
+  const openMemory = arms.includes('memory') ? await createMemory() : undefined
   const record = (row) => appendFile(values.out, `${JSON.stringify(row)}\n`)
-  say(await runCells(cells, { budget, record, model: values.model }))
+  say(await runCells(cells, { budget, record, openMemory, model: values.model }))
+  // The memory arm holds a database pool open; everything is written by now.
+  process.exit(0)
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main()

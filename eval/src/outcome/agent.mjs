@@ -5,6 +5,8 @@
 // mode, and a memory plugin among them would feed every arm. transcript.mjs reports them as
 // `foreign`, and the runner stops on the first one. Run it where nothing is managed.
 import { spawn } from 'node:child_process'
+import { writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { MEMORY_SERVER } from './arms.mjs'
 
 const AGENT_TIMEOUT_MS = 10 * 60_000
@@ -12,16 +14,15 @@ const AGENT_TIMEOUT_MS = 10 * 60_000
 export const AGENT_TOOLS = 'Read,Edit,Write,Glob,Grep'
 
 /** The command line. The prompt goes to stdin, since several flags take a variable list. */
-export function agentArgs({ model, perRunUsd, mcpServer }) {
-  const mcpServers = mcpServer ? { [MEMORY_SERVER]: mcpServer } : {}
+export function agentArgs({ model, perRunUsd, mcpConfig, memory }) {
   return [
     '--print',
     '--setting-sources=', // no user, project or local settings
     '--strict-mcp-config', // no MCP server but the one below
-    `--mcp-config=${JSON.stringify({ mcpServers })}`,
+    `--mcp-config=${mcpConfig}`,
     '--restricted', // file tools stay inside the workspace
     `--tools=${AGENT_TOOLS}`,
-    ...(mcpServer ? [`--allowedTools=mcp__${MEMORY_SERVER}`] : []),
+    ...(memory ? [`--allowedTools=mcp__${MEMORY_SERVER}`] : []),
     '--permission-mode=acceptEdits',
     '--permission-prompts=none',
     '--disable-slash-commands',
@@ -42,9 +43,14 @@ export function agentEnv(home, env = process.env) {
 }
 
 /** Resolves with the raw stream-json output, whatever the exit code; the transcript says the rest. */
-export function runAgent({ prompt, cwd, home, model, perRunUsd, mcpServer, command = 'claude' }) {
+export async function runAgent({ prompt, cwd, home, model, perRunUsd, mcpServer }) {
+  // A file, not an argument: the server's settings hold a key, and arguments show in a process list.
+  const mcpConfig = join(home, 'mcp.json')
+  const mcpServers = mcpServer ? { [MEMORY_SERVER]: mcpServer } : {}
+  await writeFile(mcpConfig, JSON.stringify({ mcpServers }), { mode: 0o600 })
+  const args = agentArgs({ model, perRunUsd, mcpConfig, memory: Boolean(mcpServer) })
   return new Promise((resolve, reject) => {
-    const child = spawn(command, agentArgs({ model, perRunUsd, mcpServer }), {
+    const child = spawn('claude', args, {
       cwd,
       env: agentEnv(home),
       stdio: ['pipe', 'pipe', 'ignore'],

@@ -355,8 +355,7 @@ node eval/scripts/rerank-score.mjs \
 
 The lanes above score what search returns and what a model answers. These tasks are the first part
 of a lane that scores what an agent **does**: whether it follows an earlier decision that its prompt
-does not mention. Only the tasks and their checks exist so far; nothing here runs an agent, calls a
-model or gates a PR.
+does not mention. Nothing here gates a PR.
 
 Each task (`src/outcome/tasks.mjs` documents the format) has a prompt, an invented rule, a small
 starting repository and a check of the end state. No model judges the result. The check returns two
@@ -369,6 +368,39 @@ environment, no writes, a timeout, and read access to the workspace and `src/out
 workspace that contains a symlink is refused, because Node's permission model follows links out of
 the allowed folders. This limits accidents and is not a sandbox for hostile code: the network stays
 open, and code written to forge its own result could.
+
+### Agent-outcome runner
+
+`src/outcome/run.mjs` runs each task in four arms and writes one JSON line per run: `looked`,
+`found`, `done` and `followed`, with tokens and cost, and never any content. The arms are `none`
+(task only), `notes` (every decision in a file), `memory` (the same decisions in a fresh 3ngram
+account, through the product's own MCP tools) and `prompt` (the one relevant rule in the prompt).
+
+Without `--run` it prints its plan and stops. `--run` **spends money** and needs `--max-usd` and
+`--max-usd-per-run`: a run starts only if its own cap still fits, and one that reports no cost is
+charged in full. Nothing in CI calls it.
+
+Run it in the container. Plugins and hooks that a machine's administrator manages load in every
+Claude Code mode, and a memory plugin among them would feed all four arms. The runner stops at the
+first plugin, hook or MCP server that is not its own (`foreign_setup`).
+
+The image holds a built copy of the server, so rebuild it after a change outside `eval/src/`.
+
+```bash
+C() { docker compose -f eval/outcome.compose.yml "$@"; }
+mkdir -p eval-metrics && C build runner
+C up -d --wait postgres
+DATABASE_URL_UNPOOLED=postgres://postgres:postgres@127.0.0.1:54329/threengram_test \
+  pnpm --filter @3ngram/db exec drizzle-kit migrate
+C exec -T postgres psql -U postgres -d threengram_test < packages/db/provision-roles.sql
+echo "ALTER ROLE app_user PASSWORD 'app_user'" | C exec -T postgres psql -U postgres -d threengram_test
+C run --rm runner --split pilot --repeats 1   # prints the plan
+C run --rm runner --split pilot --repeats 1 --run --max-usd … --max-usd-per-run … \
+  --model <full model id> --out /out/outcome-pilot.jsonl
+C down
+```
+
+`OUTCOME_FAKE_GATEWAY=1` with `ANTHROPIC_BASE_URL` set to a local stand-in checks the wiring for free.
 
 ## Regenerating fixtures (`pipeline/`)
 

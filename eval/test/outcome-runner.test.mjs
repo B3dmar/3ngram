@@ -8,6 +8,7 @@ import { promisify } from 'node:util'
 import { AGENT_TOOLS, agentArgs, agentEnv } from '../src/outcome/agent.mjs'
 import { ARMS, corpus, NOTES_PATH, prepareArm } from '../src/outcome/arms.mjs'
 import { createBudget } from '../src/outcome/budget.mjs'
+import { assertLocalDatabase } from '../src/outcome/memory.mjs'
 import { planCells, runCells } from '../src/outcome/run.mjs'
 import { TASKS, taskById } from '../src/outcome/tasks.mjs'
 import { readTranscript } from '../src/outcome/transcript.mjs'
@@ -84,7 +85,7 @@ test('the budget refuses a run that could pass the cap and charges a silent run 
 })
 
 test('the agent gets file tools only, a cap, and none of the machine setup', () => {
-  const args = agentArgs({ model: 'm', perRunUsd: 0.5, mcpServer: null })
+  const args = agentArgs({ model: 'm', perRunUsd: 0.5, mcpConfig: '/h/mcp.json' })
   for (const flag of [
     '--setting-sources=',
     '--restricted',
@@ -97,6 +98,17 @@ test('the agent gets file tools only, a cap, and none of the machine setup', () 
   const env = agentEnv('/h', { PATH: '/bin', ANTHROPIC_API_KEY: 'k', DATABASE_URL: 'secret' })
   const expected = { PATH: '/bin', ANTHROPIC_API_KEY: 'k', HOME: '/h', CLAUDE_CONFIG_DIR: '/h' }
   assert.deepEqual(env, expected)
+})
+
+test('the memory arm refuses a missing database or one on another machine', () => {
+  const local = 'postgres://u:p@127.0.0.1:5432/x'
+  const remote = 'postgres://u:p@db.example.com/x'
+  const check = (url, owner) => () =>
+    assertLocalDatabase({ DATABASE_URL: url, DATABASE_URL_UNPOOLED: owner })
+  assert.doesNotThrow(check(local, local))
+  assert.throws(check(remote, local), /on this machine/)
+  assert.throws(check(local, remote), /on this machine/)
+  assert.throws(check(local, undefined), /needs DATABASE_URL_UNPOOLED/)
 })
 
 test('a plan covers every task, arm and repeat once', () => {

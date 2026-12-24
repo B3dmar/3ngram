@@ -1,0 +1,39 @@
+# The agent-outcome eval's throwaway setup (#800): a database that lives in memory and a clean
+# runner. The runner shares the database's network namespace, so the database is on localhost.
+# Usage: eval/README.md, "Agent-outcome runner".
+name: outcome-eval
+services:
+  postgres:
+    image: pgvector/pgvector:pg18@sha256:2ac2c62ac8f030b414b19ea633a6d1d4d37c03abe52ce91887a4e5b4fbb5c73c
+    environment:
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: threengram_test
+    tmpfs: /var/lib/postgresql
+    ports:
+      - "127.0.0.1:54329:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 1s
+      retries: 30
+
+  runner:
+    build:
+      context: ..
+      dockerfile: eval/outcome.Dockerfile
+    network_mode: service:postgres
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://app_user:app_user@127.0.0.1:5432/threengram_test
+      DATABASE_URL_UNPOOLED: postgres://postgres:postgres@127.0.0.1:5432/threengram_test
+      ANTHROPIC_API_KEY:
+      ANTHROPIC_BASE_URL:
+      LLM_GATEWAY_API_KEY:
+      LLM_GATEWAY_URL:
+      OUTCOME_FAKE_GATEWAY:
+    volumes:
+      # The image leaves the eval sources out (.dockerignore), so an edit here needs no rebuild.
+      - ./src:/repo/eval/src:ro
+      - ../eval-metrics:/out
+    entrypoint: ["node", "eval/src/outcome/run.mjs"]
