@@ -28,6 +28,18 @@ function isLookup(arm, call, resultText) {
   return JSON.stringify(call.input).includes(NOTES_PATH) || resultText.includes(NOTES_PATH)
 }
 
+/** Plugins and hooks that came from the machine and not from this eval. Names only. */
+function foreignSetup(events, init) {
+  const plugins = (init?.plugins ?? []).filter((plugin) => plugin.path !== 'builtin')
+  const servers = (init?.mcp_servers ?? []).filter((server) => server.name !== MEMORY_SERVER)
+  const hooks = events.filter((event) => event.subtype === 'hook_started')
+  return [
+    ...plugins.map((plugin) => `plugin:${plugin.name}`),
+    ...servers.map((server) => `mcp:${server.name}`),
+    ...hooks.map((hook) => `hook:${hook.hook_name}`),
+  ]
+}
+
 /** `looked` and `found` are null in the arms that have nothing to look in. */
 export function readTranscript(output, { arm, rule }) {
   const events = parseLines(output)
@@ -52,6 +64,7 @@ export function readTranscript(output, { arm, rule }) {
     toolCalls: calls.length,
     model: init?.model ?? null,
     memoryStatus: init?.mcp_servers?.find((s) => s.name === MEMORY_SERVER)?.status ?? null,
+    foreign: foreignSetup(events, init),
     finished: result?.subtype === 'success' && result.is_error !== true,
     costUsd: typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : null,
     inputTokens:

@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-// Runs one headless Claude Code agent in a workspace, cut off from the machine's own setup.
+// Runs one headless Claude Code agent in a workspace, cut off from the user's own setup.
+//
+// Flags cannot switch off plugins and hooks a machine's administrator manages: they load in every
+// mode, and a memory plugin among them would feed every arm. transcript.mjs reports them as
+// `foreign`, and the runner stops on the first one. Run it where nothing is managed.
 import { spawn } from 'node:child_process'
 import { MEMORY_SERVER } from './arms.mjs'
 
@@ -12,7 +16,7 @@ export function agentArgs({ model, perRunUsd, mcpServer }) {
   const mcpServers = mcpServer ? { [MEMORY_SERVER]: mcpServer } : {}
   return [
     '--print',
-    '--bare', // no user settings, hooks, plugins, memory files or keychain
+    '--setting-sources=', // no user, project or local settings
     '--strict-mcp-config', // no MCP server but the one below
     `--mcp-config=${JSON.stringify({ mcpServers })}`,
     '--restricted', // file tools stay inside the workspace
@@ -23,6 +27,7 @@ export function agentArgs({ model, perRunUsd, mcpServer }) {
     '--disable-slash-commands',
     '--no-session-persistence',
     '--output-format=stream-json',
+    '--include-hook-events', // so the transcript shows a hook that ran
     '--verbose',
     `--model=${model}`,
     `--max-budget-usd=${perRunUsd}`,

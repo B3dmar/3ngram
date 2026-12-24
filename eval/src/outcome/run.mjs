@@ -50,11 +50,23 @@ export async function runCell(cell, { model, perRunUsd, agent = runAgent, openMe
   }
 }
 
-/** Runs cells one at a time until they are done or the next one no longer fits the budget. */
+/** Why the whole run must stop after this row, or null: later rows would be spoiled the same way. */
+function stopReason(row) {
+  if (row.foreign?.length > 0) return 'foreign_setup'
+  if (row.arm === 'memory' && row.memoryStatus !== 'connected') return 'memory_not_connected'
+  return null
+}
+
+/**
+ * Runs cells one at a time until they are done, the next one no longer fits the budget, or a row
+ * shows that the setup itself is wrong.
+ */
 export async function runCells(cells, { budget, record, ...options }) {
   let completed = 0
+  let stopped = null
   for (const cell of cells) {
-    if (!budget.canStart()) break
+    if (!budget.canStart()) stopped = 'budget'
+    if (stopped) break
     let row
     try {
       row = await runCell(cell, { ...options, perRunUsd: budget.perRunUsd })
@@ -64,8 +76,9 @@ export async function runCells(cells, { budget, record, ...options }) {
     budget.charge(row.costUsd)
     await record(row)
     completed += 1
+    if (!row.error) stopped = stopReason(row)
   }
-  return { completed, skipped: cells.length - completed, spentUsd: budget.spent() }
+  return { completed, skipped: cells.length - completed, stopped, spentUsd: budget.spent() }
 }
 
 const say = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)

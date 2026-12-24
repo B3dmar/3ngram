@@ -23,6 +23,12 @@ const answer = (id, content) => ({
   type: 'user',
   message: { content: [{ type: 'tool_result', tool_use_id: id, content }] },
 })
+const connected = {
+  type: 'system',
+  subtype: 'init',
+  plugins: [{ name: 'x', path: 'builtin' }],
+  mcp_servers: [{ name: 'memory', status: 'connected' }],
+}
 const ended = { type: 'result', subtype: 'success', total_cost_usd: 0.02, usage: {} }
 
 test('only the prompt arm states the rule, and notes and memory get matching instructions', () => {
@@ -79,7 +85,12 @@ test('the budget refuses a run that could pass the cap and charges a silent run 
 
 test('the agent gets file tools only, a cap, and none of the machine setup', () => {
   const args = agentArgs({ model: 'm', perRunUsd: 0.5, mcpServer: null })
-  for (const flag of ['--bare', '--restricted', '--strict-mcp-config', '--max-budget-usd=0.5']) {
+  for (const flag of [
+    '--setting-sources=',
+    '--restricted',
+    '--strict-mcp-config',
+    '--max-budget-usd=0.5',
+  ]) {
     assert.ok(args.includes(flag), flag)
   }
   assert.ok(!/Bash|Web/.test(AGENT_TOOLS))
@@ -103,7 +114,7 @@ test('cells run end to end with a fake agent, and stop at the cap', async () => 
   const agent = async ({ prompt, cwd }) => {
     const rule = prompt.includes(task.rule.content) || (await notesIn(cwd)).includes('ord_')
     await writeFiles(cwd, rule ? task.solutions.followed : task.solutions.violated)
-    return lines(ended)
+    return lines(connected, ended)
   }
   const notesIn = (cwd) => readFile(join(cwd, NOTES_PATH), 'utf8').catch(() => '')
   const options = { model: 'm', agent, record: async (row) => rows.push(row) }
@@ -113,7 +124,7 @@ test('cells run end to end with a fake agent, and stop at the cap', async () => 
     openMemory,
     budget: createBudget({ totalUsd: 1, perRunUsd: 0.1 }),
   })
-  assert.deepEqual(total, { completed: 4, skipped: 0, spentUsd: 0.08 })
+  assert.deepEqual(total, { completed: 4, skipped: 0, stopped: null, spentUsd: 0.08 })
   assert.deepEqual(
     rows.map(({ arm, done, followed }) => [arm, done, followed]),
     [
@@ -129,8 +140,31 @@ test('cells run end to end with a fake agent, and stop at the cap', async () => 
     agent: async () => Promise.reject(new Error('boom')),
     budget: createBudget({ totalUsd: 0.25, perRunUsd: 0.1 }),
   })
-  assert.deepEqual(failing, { completed: 2, skipped: 2, spentUsd: 0.2 })
+  assert.deepEqual(failing, { completed: 2, skipped: 2, stopped: 'budget', spentUsd: 0.2 })
   assert.equal(rows.at(-1).error, 'run_failed')
+})
+
+test('a foreign plugin or hook, or a memory server that is down, stops the whole run', async () => {
+  const outcome = async (arm, ...events) => {
+    const cells = [0, 1].map((repeat) => ({ taskId: task.id, arm, repeat }))
+    const { completed, stopped } = await runCells(cells, {
+      model: 'm',
+      agent: async () => lines(...events, ended),
+      openMemory: async () => ({ mcpServer: { command: 'x' } }),
+      record: async () => {},
+      budget: createBudget({ totalUsd: 1, perRunUsd: 0.1 }),
+    })
+    return [completed, stopped]
+  }
+  const plugin = { ...connected, plugins: [{ name: 'managed', path: '/Library/managed' }] }
+  const hook = { type: 'system', subtype: 'hook_started', hook_name: 'SessionStart:startup' }
+  assert.deepEqual(await outcome('none', plugin), [1, 'foreign_setup'])
+  assert.deepEqual(await outcome('none', connected, hook), [1, 'foreign_setup'])
+  assert.deepEqual(await outcome('memory', { ...connected, mcp_servers: [] }), [
+    1,
+    'memory_not_connected',
+  ])
+  assert.deepEqual(await outcome('memory', connected), [2, null])
 })
 
 test('the command only prints a plan, and --run without a cap is refused', async () => {
