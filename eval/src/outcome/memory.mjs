@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const here = dirname(fileURLToPath(import.meta.url))
+const PROTOCOLS = ['postgres:', 'postgresql:'] // the driver reads others, such as socket:, differently
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
 const PROJECT = 'harbor'
 
@@ -16,7 +17,8 @@ export function assertLocalDatabase(env = process.env) {
     if (!env[name]) throw new Error(`the memory arm needs ${name}`)
     // The driver lets a query parameter such as ?host= override the host, so none is accepted.
     const url = new URL(env[name])
-    if (!LOCAL_HOSTS.includes(url.hostname) || url.search !== '') {
+    const local = PROTOCOLS.includes(url.protocol) && LOCAL_HOSTS.includes(url.hostname)
+    if (!local || url.search !== '') {
       throw new Error(`${name} must point at a throwaway database on this machine`)
     }
   }

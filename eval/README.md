@@ -376,6 +376,10 @@ open, and code written to forge its own result could.
 (task only), `notes` (every decision in a file), `memory` (the same decisions in a fresh 3ngram
 account, through the product's own MCP tools) and `prompt` (the one relevant rule in the prompt).
 
+The file also holds a `started` line before each run, and a run that stopped the eval carries `stop`
+and is run again later. **Leave out both kinds when you analyse it**, or runs are counted twice. One
+file holds one model.
+
 The `memory` arm is the product as shipped: the agent also gets the MCP server's own instructions,
 which the `notes` arm has no counterpart for. A difference between the two is therefore about the
 whole product and not about storage alone, and a report must say so.

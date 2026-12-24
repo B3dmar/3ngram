@@ -137,7 +137,7 @@ async function main() {
   if (!values.model || !values.out) throw new Error('--run needs --model and --out')
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('--run needs ANTHROPIC_API_KEY')
   const openMemory = arms.includes('memory') ? await createMemory() : undefined
-  const journal = await openJournal(values.out, budget)
+  const journal = await openJournal(values.out, budget, values.model)
   const outcome = await runCells(cells, { budget, journal, openMemory, model: values.model })
   say(outcome)
   // An explicit exit, since the memory arm holds a database pool open. Everything is written by now.
