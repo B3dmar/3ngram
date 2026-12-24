@@ -46,7 +46,8 @@ async function hasSymlink(folder) {
  * Check a workspace's end state in a child process. The child runs code an agent wrote, so it gets
  * no inherited environment (no keys), read access to the workspace and this folder only, no writes,
  * no child processes and a timeout. This limits accidents and is not a sandbox: the network stays
- * open, and code that set out to forge its own result could.
+ * open, and code that set out to forge its own result could. It runs in UTC, so the machine's own
+ * time zone cannot make an answer look right.
  *
  * `followed` is true only when the task was also done: an agent that changes nothing breaks no
  * rule, and must not score as following one.
@@ -56,7 +57,7 @@ export async function checkWorkspace(taskId, root, { timeoutMs = CHECK_TIMEOUT_M
   return new Promise((resolve) => {
     let result = { done: false, followed: false, error: 'check_crashed' }
     const child = fork(join(here, 'check-child.mjs'), [taskId, root], {
-      env: {},
+      env: { TZ: 'UTC' },
       execArgv: ['--permission', `--allow-fs-read=${root}`, `--allow-fs-read=${here}`],
       stdio: ['ignore', 'ignore', 'ignore', 'ipc'],
     })
