@@ -338,7 +338,7 @@ await client.remember({
 
 Run semantic and keyword retrieval with optional pre-fusion filters.
 
-**Signature:** `search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV2>`  
+**Signature:** `search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV3>`  
 **REST route:** `POST /api/v1/search`
 
 ### Example
@@ -549,6 +549,26 @@ await client.search('oauth refresh token', {
       "minLength": 1,
       "maxLength": 64,
       "pattern": "^[a-z0-9][a-z0-9-]*$"
+    },
+    "archivedMatches": {
+      "description": "Archived memories whose text matches this query under the same filters; none are in hits. To read them, search again with status \"archived\". Absent when not counted: status or asOf set, a cursor, or chronological order. 0 does not rule out a match by meaning alone.",
+      "type": "object",
+      "properties": {
+        "count": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20
+        },
+        "capped": {
+          "type": "boolean",
+          "description": "True when more than count rows match."
+        }
+      },
+      "required": [
+        "count",
+        "capped"
+      ],
+      "additionalProperties": true
     }
   },
   "required": [

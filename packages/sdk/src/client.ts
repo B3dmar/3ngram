@@ -27,7 +27,7 @@ import type {
   ReviseToolOutputV2,
   ReviseToolRequestArgs,
   SearchQueryV2Args,
-  SearchRestResponseV2,
+  SearchRestResponseV3,
 } from '@3ngram/schema'
 import { factsQueryInputV2Schema, restErrorResponseSchema } from '@3ngram/schema'
 import { ThreengramApiError, ThreengramNetworkError, ThreengramValidationError } from './errors.js'
@@ -89,9 +89,9 @@ export class ThreengramClient {
   }
 
   /** POST /api/v1/search — semantic search over the wider query+filters body. */
-  search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV2> {
+  search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV3> {
     const body: SearchQueryV2Args = { query, ...opts }
-    return this.#send<SearchRestResponseV2>('POST', '/api/v1/search', body)
+    return this.#send<SearchRestResponseV3>('POST', '/api/v1/search', body)
   }
 
   /**

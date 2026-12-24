@@ -292,7 +292,8 @@ test('the deterministic per-task totals match the committed fixtures (both cost 
       // MCP +177/+1416/+345, REST +9/+9/+9 (issue #437): `basis` and
       // `memoryId` on the get_facts output row. Tool descriptions unchanged
       // (no embeddings regen); CLI unchanged.
-      mcp: [46507, 373872, 92505],
+      // +119/+952/+232 (issue #607): the `search` output's archivedMatches field.
+      mcp: [46626, 374824, 92737],
       cli: [333, 1236, 1236],
       rest: [5613, 6630, 6630],
     },

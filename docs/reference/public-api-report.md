@@ -239,8 +239,8 @@ its row here even when its name and kind are unchanged.
 | `DEFAULT_CONSOLIDATION_SIMILARITY` | const | `595d24021528` |
 | `DEFAULT_SEARCH_SUPERSESSION_PENALTY` | const | `35915c51dd0b` |
 | `DEFAULT_SEARCH_WEIGHTS` | const | `84e50dffd060` |
-| `DashboardPageOptions` | interface | `3ccf5bebffa7` |
-| `DashboardSearchPage` | interface | `fbfcc539b5d6` |
+| `DashboardPageOptions` | interface | `da02d399c932` |
+| `DashboardSearchPage` | interface | `3c18d1fcea1e` |
 | `DebriefBriefedMemory` | interface | `82f24b49a983` |
 | `DebriefPromptContext` | interface | `8ca9a0260c74` |
 | `DecidedProposal` | type | `af703c94b7ca` |
@@ -369,9 +369,9 @@ its row here even when its name and kind are unchanged.
 | `ScopeNameConflictError` | class | `40f6516361ee` |
 | `ScopeNotFoundError` | class | `392f398598d4` |
 | `ScopeRecord` | type | `8c105914a2d0` |
-| `ScopedSearchResult` | interface | `8d05fb7299e8` |
+| `ScopedSearchResult` | interface | `a8705a490a63` |
 | `SearchHit` | interface | `a97cb971fec7` |
-| `SearchOptions` | interface | `2749d3c6156f` |
+| `SearchOptions` | interface | `f71969cc4d77` |
 | `SessionClockOptions` | interface | `93ae54bf425c` |
 | `SessionEventRow` | interface | `9f8644041030` |
 | `SessionEventsPage` | interface | `c712271609d4` |
@@ -843,6 +843,7 @@ its row here even when its name and kind are unchanged.
 | `consolidationProposals` | const | `c87ade1c93dc` |
 | `consumeOauthCode` | function | `60c538284d80` |
 | `consumePasswordResetToken` | function | `577e6ea7d054` |
+| `countArchivedMatches` | function | `4b36e364f9a0` |
 | `countFactProposals` | function | `c7bbe5bd4f0e` |
 | `countMemories` | function | `c61756cb455f` |
 | `countPendingProposals` | function | `342948ca27fa` |
@@ -1108,6 +1109,7 @@ its row here even when its name and kind are unchanged.
 
 | Export | Kind | Signature |
 |---|---|---|
+| `ARCHIVED_MATCH_CAP` | const | `28c1367b141a` |
 | `AccountDeleteBody` | type | `67b6affde4b2` |
 | `AccountIdentity` | type | `6bca32a98a1e` |
 | `ActorKind` | type | `0e0517b76c62` |
@@ -1126,6 +1128,7 @@ its row here even when its name and kind are unchanged.
 | `ApiKeyId` | type | `7c3726c9d129` |
 | `ArchiveEventPayload` | type | `5e06607b321d` |
 | `ArchiveMemoryBody` | type | `e45c53e264c9` |
+| `ArchivedMatches` | type | `1f0504da9e50` |
 | `AsOfInput` | type | `80bbe425bddf` |
 | `AuthorizeRequest` | type | `68f7fb6a9aa9` |
 | `BRIEFING_SECTION_NAMES` | const | `5763b573cd80` |
@@ -1418,9 +1421,11 @@ its row here even when its name and kind are unchanged.
 | `SearchQueryV4Input` | type | `490ad4b3ad1f` |
 | `SearchQueryV4RelevanceInput` | type | `bfe4564a245c` |
 | `SearchRestResponseV2` | type | `c9fa7ae55abe` |
+| `SearchRestResponseV3` | type | `3e5a566bdc41` |
 | `SearchToolOutput` | type | `404e58875256` |
 | `SearchToolOutputV2` | type | `633a17f87ee4` |
 | `SearchToolOutputV3` | type | `3da64c60f572` |
+| `SearchToolOutputV4` | type | `cf097f2ad06c` |
 | `SessionEvent` | type | `a3653cf7de46` |
 | `SessionEventsQueryInput` | type | `74701d783e24` |
 | `SessionEventsResponse` | type | `34a69709f5fc` |
@@ -1461,6 +1466,7 @@ its row here even when its name and kind are unchanged.
 | `apiKeyIdSchema` | const | `a0a5b51f478d` |
 | `archiveEventPayloadSchema` | const | `8fa73202ffed` |
 | `archiveMemoryBodySchema` | const | `26c78cb1dc3b` |
+| `archivedMatchesSchema` | const | `2976162b01b0` |
 | `asOfSchema` | const | `a706183fcabc` |
 | `authorizeRequestSchema` | const | `570ce03110a9` |
 | `briefedMemorySchema` | const | `644d63b7a76e` |
@@ -1698,9 +1704,11 @@ its row here even when its name and kind are unchanged.
 | `searchQueryV4RelevanceSchema` | const | `d8f3b10ea33d` |
 | `searchQueryV4Schema` | const | `fc8e00d5ee44` |
 | `searchRestResponseV2Schema` | const | `f21903378843` |
+| `searchRestResponseV3Schema` | const | `16763833b765` |
 | `searchToolOutputSchema` | const | `4df1b86b85cf` |
 | `searchToolOutputV2Schema` | const | `26363788d4b2` |
 | `searchToolOutputV3Schema` | const | `79238723da69` |
+| `searchToolOutputV4Schema` | const | `3e20a4db099b` |
 | `sessionEventSchema` | const | `5c14b7a74e4f` |
 | `sessionEventsQuerySchema` | const | `064d55e63511` |
 | `sessionEventsResponseSchema` | const | `9b9a95ca9f1a` |

@@ -35,7 +35,7 @@ export const SDK_METHODS: readonly SdkMethodReference[] = [
   },
   {
     name: 'search',
-    signature: 'search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV2>',
+    signature: 'search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV3>',
     route: 'POST /api/v1/search',
     summary: 'Run semantic and keyword retrieval with optional pre-fusion filters.',
     requestSchema: 'search',
