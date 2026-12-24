@@ -1094,9 +1094,10 @@ describe('SECURITY DEFINER functions (issue #591)', () => {
 describe('fact basis (0061, issue #436)', () => {
   const sql = readFileSync(join(import.meta.dirname, '../migrations/0061_fact_basis.sql'), 'utf8')
 
-  it('adds one nullable column and the CHECK generated from the schema enum', () => {
+  it('bounds the lock wait, then adds one nullable column and the generated CHECK', () => {
     const statements = sql.replace(/^--.*\n/gm, '').split('--> statement-breakpoint')
     expect(statements.map((statement) => statement.trim())).toEqual([
+      "SET LOCAL lock_timeout = '5s';",
       'ALTER TABLE "facts" ADD COLUMN "basis" text;',
       `ALTER TABLE "facts" ADD CONSTRAINT "facts_basis_check" CHECK ("facts"."basis" IN (${factBasisSchema.options.map((b) => `'${b}'`).join(', ')}));`,
     ])
