@@ -7,6 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { runMigrations } from '../../src/migrate.js'
 import { agentSessions } from '../../src/schema/agent-sessions.js'
 import { closePools, ownerPool } from './helpers.js'
+import { catalogDrift } from './schema-catalog.js'
 
 afterAll(closePools)
 
@@ -96,6 +97,33 @@ describe('migration round-trip structure', () => {
     expect(declared.filter((name) => retained.includes(name))).toEqual([])
     expect(table.indexes.map((i) => i.config.name)).not.toContain('agent_sessions_closer_idx')
     expect(table.checks.map((c) => c.name)).not.toContain('agent_sessions_triage_check')
+  })
+
+  it('the migrated database matches src/schema, apart from named exceptions (#143)', async () => {
+    expect(await catalogDrift()).toEqual([])
+  })
+
+  it('every table with row level security also forces it (#143)', async () => {
+    const r = await ownerPool.query<{ relname: string; forced: boolean }>(
+      `SELECT relname, relforcerowsecurity AS forced FROM pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relrowsecurity
+        ORDER BY relname`,
+    )
+    expect(r.rows.length).toBeGreaterThan(0)
+    // Exact names, so a table that gains FORCE must also leave this list.
+    expect(r.rows.filter((t) => !t.forced).map((t) => t.relname)).toEqual([
+      // 0028: the SECURITY DEFINER auth resolvers look credentials up before any
+      // tenant exists, which needs the owner to bypass RLS.
+      'api_keys',
+      // 0029: owner-side maintenance and the migration connection stay unaffected.
+      'audit_log',
+      // 0028, as api_keys.
+      'email_verification_tokens',
+      'oauth_codes',
+      'oauth_tokens',
+      'password_reset_tokens',
+      'user_sessions',
+    ])
   })
 
   it('FSM trigger is armed on commitments', async () => {
