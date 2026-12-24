@@ -271,19 +271,25 @@ agent_sessions (
   closed_at            timestamptz null,
   last_seen_at         timestamptz not null, -- lease heartbeat
   activation_epoch     int not null,         -- incremented on startup/resume/resurrect/erasure; closer fence, not SessionEnd
-  triage_status        text not null,        -- idle | pending | completed | expired | overflowed (terminal)
-  triage_attempt_id    uuid null,
-  triage_armed_at      timestamptz null,     -- when the current attempt was armed; the age guard on the `pending` decline and the re-arm cooldown. NULL = unknown (pre-guard rows) = finalize; a defensive complete clears it (#461)
-  triage_attempt_log   jsonb not null default '[]', -- the INTERACTIVE nudge history (issue #203): one {attemptId, armedAt, finalizedAt?, outcome?} per armed attempt, bounded (oldest dropped); closer claims are not logged. Ids, instants and outcome words only
-  triage_attempt_count int not null default 0, -- true total ever armed, so a trimmed log is detectable
-  last_triaged_event_ids jsonb not null default '[]', -- event ids ACCOUNTED FOR by triage: all ids visible at the last complete/expire, and the ids visible when the current attempt began — never a since-attempt-begin slice
   briefing_delivered_at timestamptz null,    -- when a briefing was shown; NOT a change-feed cursor
   briefed_memories     jsonb not null default '[]', -- [{id, topic, status}] bounded, not bare UUIDs
-  -- last_message_excerpt text null           -- no longer in the Drizzle schema (step 3, db layer): migration 0060 NULLed every value, nothing reads or writes it, and the column drops in a later release (#728)
-  needs_look           boolean not null default false, -- closer scan discriminator: this run may hold an event outside the watermark; set by an attach onto a completed run, recomputed by every watermark stamp
   unique (user_id, agent, session_id)
 )
 ```
+
+The closer and the Stop nudge left further columns behind: `last_message_excerpt`,
+`triage_status`, `triage_attempt_id`, `triage_armed_at`, `triage_attempt_log`,
+`triage_attempt_count`, `last_triaged_event_ids`, `needs_look`,
+`closer_failure_count` and `closer_next_attempt_at`, plus
+`agent_sessions_closer_idx` and the `triage_status` check. No code reads or writes
+them: they are out of the Drizzle schema, the run read and the export (the export
+keeps `lastMessageExcerpt`, always `null`). The database still has them until a
+later release drops them
+([#728](https://github.com/B3dmar/3ngram/issues/728)). Each is nullable or
+defaulted, so inserts that omit them work. Apart from the excerpt, which
+migration `0060` cleared, they only held ids, instants, counters and outcome
+words, so account erasure leaves them alone. Where the rest of this page names
+them, it describes what step 3 removed.
 
 Every user-owned invariant applies: `user_id` on the row, RLS + FORCE RLS, indexes
 leading with `user_id`, runtime INSERT/SELECT/UPDATE grants only on this table (not
@@ -378,7 +384,7 @@ and they are not equally strong:
   hidden, and not an absolute "≤ timeout" guarantee (see the fence enumeration
   below for why closing it fully would mean a lock across the network call,
   which the design rejects by contract);
-- each `resolve` write itself — this one CLOSES its window rather than narrowing
+- each `resolve` write itself (removed with the closer, as was this fence) — this one CLOSES its window rather than narrowing
   it: `transitionCommitment` locks the commitment row before reading the run's
   current epoch in a fresh statement, so a resolve racing an in-flight erasure
   either happens strictly before it (the lock-holder wins and writes legitimately)
@@ -449,7 +455,7 @@ at SessionEnd. That lesson stays. The feed itself is not this epic.
 the column out of the Drizzle schema and out of every read and write, and
 migration `0060` sets every stored value to `NULL`, so no user text is left in
 it. Account erasure no longer redacts it for the same reason, and the sweep no
-longer clears it. The column itself is dropped in a later release (planned for v1.21.0), not
+longer clears it. The column itself is dropped in a later release (#728), not
 in this one: the migration runs before the server and workers deploy, so the
 previous release's code, which still names the column, runs against the new
 schema for a while, and Drizzle inserts name every column in the table.
@@ -1055,7 +1061,7 @@ fence rather than a closing one:
 3. **before each `resolve`** — a cheap read in its OWN transaction, so a
    resurrection during a slow generation stops the batch at the next candidate
    rather than at the end;
-4. **on the `resolve` write itself** (issue #185) — `transitionCommitment`
+4. **on the `resolve` write itself** (issue #185, removed with the closer) — `transitionCommitment`
    locks the commitment row (`FOR UPDATE`) BEFORE reading the run's epoch, in
    a separate, freshly-snapshotted statement, and aborts on a mismatch before
    ever attempting the write. The lock is what makes the read trustworthy: an
@@ -1218,7 +1224,7 @@ there would `409` every resume of a live session instead of refreshing its lease
 | `POST` | `/api/v1/agent-sessions/close` | set `closed_at` by natural key; no epoch (shipped) |
 | `POST` | `/api/v1/agent-sessions/heartbeat` | `last_seen_at` by natural key; a deprecated `lastMessageExcerpt` from an older hook is accepted and ignored (shipped) |
 | `GET` | `/api/v1/agent-sessions/{sessionRunId}/events` | typed provenance read (shipped) |
-| `GET` | `/api/v1/agent-sessions/{sessionRunId}` | the bookkeeping-row read: identity, lifecycle, epoch, triage status, `briefed_memories` — never the excerpt or the watermark ids. The briefing is the CURRENT activation's snapshot (a reopening startup restamps it), so a recall reader over a reopened run scopes the run's events by `briefing_delivered_at` (shipped, issue #203) |
+| `GET` | `/api/v1/agent-sessions/{sessionRunId}` | the bookkeeping-row read: identity, lifecycle, epoch and `briefed_memories`. The briefing is the CURRENT activation's snapshot (a reopening startup restamps it), so a recall reader over a reopened run scopes the run's events by `briefing_delivered_at` (shipped, issue #203) |
 | `GET` | `/api/v1/prompts/debrief` | render the same registrar (shipped) |
 
 The Stop-nudge handshake (`POST /api/v1/agent-sessions/triage/begin` and
@@ -1350,7 +1356,7 @@ Removal, one step per release, tracked in
 |---|---|
 | 1 | The sweep runs with the closer off and then clears each closed session's excerpt ([#660](https://github.com/B3dmar/3ngram/pull/660)). While `SESSION_CLOSER_ENABLED` is on, the resident worker warns at boot and each one-shot `session-sweep` run warns ([#661](https://github.com/B3dmar/3ngram/pull/661)). |
 | 2 | The Stop hook stops sending `last_assistant_message` ([#679](https://github.com/B3dmar/3ngram/pull/679)), and the heartbeat route ignores the field ([#678](https://github.com/B3dmar/3ngram/pull/678)). Shipped one release after step 1, and only once `SESSION_CLOSER_ENABLED` is off in production: with the closer on, new sessions reach it with no excerpt. The route still accepts the key, since a hook installed before step 2 keeps sending it. |
-| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. Done so far: the hook's nudge ([#721](https://github.com/B3dmar/3ngram/pull/721)), the triage routes ([#722](https://github.com/B3dmar/3ngram/pull/722)) and the worker's closer job ([#723](https://github.com/B3dmar/3ngram/pull/723)), then the db layer ([#727](https://github.com/B3dmar/3ngram/pull/727): the excerpt leaves the Drizzle schema and every read and write, migration `0060` NULLs every stored value, and the sweep stops clearing excerpts). The excerpt column itself drops in a later release (planned for v1.21.0), because the migration runs before the deploy and the previous release's code still names it. |
+| 3 | One release later: remove the closer job, the nudge, the triage routes and the excerpt column. `SESSION_CLOSER_ENABLED` then only warns. Done so far: the hook's nudge ([#721](https://github.com/B3dmar/3ngram/pull/721)), the triage routes ([#722](https://github.com/B3dmar/3ngram/pull/722)) and the worker's closer job ([#723](https://github.com/B3dmar/3ngram/pull/723)), then the db layer ([#727](https://github.com/B3dmar/3ngram/pull/727): the excerpt leaves the Drizzle schema and every read and write, migration `0060` NULLs every stored value, and the sweep stops clearing excerpts). The leftover triage and closer columns then left the Drizzle schema, the run read and the export. The physical drop of all of them, and of the excerpt column, is a later release ([#728](https://github.com/B3dmar/3ngram/issues/728)), because the migration runs before the deploy and the previous release's code still names them. |
 
 From step 1 a deployment can turn `SESSION_CLOSER_ENABLED` off at any time:
 crashed sessions still close.

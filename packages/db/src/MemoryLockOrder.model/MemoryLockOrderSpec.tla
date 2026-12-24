@@ -8,7 +8,6 @@ TypeOK ==
   /\ acctLock \in [Actors -> {"NONE", "SHARED", "EXCLUSIVE"}]
   /\ attachLock \in [Actors -> {"NONE", "EXCLUSIVE"}]
   /\ erased \in BOOLEAN
-  /\ closerCommitted \in BOOLEAN
   /\ sweepHasOverdue \in BOOLEAN
 
 MutualExclusionOnIncompatibleLocks ==
@@ -28,10 +27,6 @@ MemoriesBeforeCommitmentsWhenHoldingUpdateConflict ==
            \/ mLocks[CommitmentMemory(c)][a] # "NONE" )
   /\ ("sweep" \in Actors /\ pc["sweep"] \in {"lock_m1", "lock_m2", "fk_events"}) =>
        \A c \in Commitments : cLocks[c]["sweep"] = "NONE" \/ mLocks[CommitmentMemory(c)]["sweep"] # "NONE"
-
-EpochFenceSerializedAgainstErasure ==
-  /\ closerCommitted => closerCommitEpoch = ExpectedEpoch
-  /\ erased => ~("transStamped" \in Actors /\ pc["transStamped"] \in {"write_update", "write_event"})
 
 Spec == Init /\ [][Next]_vars
 ====

@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Mandatory suite 4 (docs/concepts/testing.mdx): the migrated database matches the schema
 // the code believes in — structure drift detector (owner connection).
+
+import { getTableConfig } from 'drizzle-orm/pg-core'
 import { afterAll, describe, expect, it } from 'vitest'
 import { runMigrations } from '../../src/migrate.js'
+import { agentSessions } from '../../src/schema/agent-sessions.js'
 import { closePools, ownerPool } from './helpers.js'
 
 afterAll(closePools)
@@ -58,6 +61,41 @@ describe('migration round-trip structure', () => {
     // + retention_proposals (0045) = 26
     // (the two 0022 service/global tables have no RLS)
     expect(Number(r.rows[0].n)).toBe(EXPECTED_TENANT_POLICIES)
+  })
+
+  it('keeps the closer columns, index and check out of the Drizzle schema only (#728)', async () => {
+    // The physical drop is a later release. Every column must be nullable or
+    // defaulted, because INSERTs built from the schema no longer name it.
+    const retained = [
+      'closer_failure_count',
+      'closer_next_attempt_at',
+      'last_triaged_event_ids',
+      'needs_look',
+      'triage_armed_at',
+      'triage_attempt_count',
+      'triage_attempt_id',
+      'triage_attempt_log',
+      'triage_status',
+    ]
+    const columns = await ownerPool.query(
+      `SELECT column_name, is_nullable = 'YES' OR column_default IS NOT NULL AS omittable
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'agent_sessions' AND column_name = ANY($1)
+        ORDER BY column_name`,
+      [retained],
+    )
+    expect(columns.rows).toEqual(retained.map((column_name) => ({ column_name, omittable: true })))
+    const objects = await ownerPool.query(
+      `SELECT to_regclass('public.agent_sessions_closer_idx') IS NOT NULL AS index,
+              EXISTS (SELECT 1 FROM pg_constraint
+                       WHERE conname = 'agent_sessions_triage_check') AS check`,
+    )
+    expect(objects.rows).toEqual([{ index: true, check: true }])
+    const table = getTableConfig(agentSessions)
+    const declared = table.columns.map((column) => column.name)
+    expect(declared.filter((name) => retained.includes(name))).toEqual([])
+    expect(table.indexes.map((i) => i.config.name)).not.toContain('agent_sessions_closer_idx')
+    expect(table.checks.map((c) => c.name)).not.toContain('agent_sessions_triage_check')
   })
 
   it('FSM trigger is armed on commitments', async () => {

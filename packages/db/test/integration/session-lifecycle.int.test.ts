@@ -503,9 +503,6 @@ describe('readAgentSessionRun (issue #203)', () => {
       project: '3ngram',
       scope: 'work',
       activationEpoch: 1,
-      triageStatus: 'idle',
-      triageAttemptLog: [],
-      triageAttemptCount: 0,
       briefedMemories,
     })
     // An audit read must never refresh the lease it is measuring.

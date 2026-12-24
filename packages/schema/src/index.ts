@@ -13,7 +13,6 @@ export type {
   AgentSessionRow,
   AgentSessionRunResponse,
   AgentSessionSource,
-  AgentSessionTriageStatus,
   BriefedMemory,
   DebriefPromptQueryInput,
   DebriefPromptResponse,
@@ -22,8 +21,6 @@ export type {
   SessionEventsQueryInput,
   SessionEventsResponse,
   SessionProvenancePayload,
-  TriageAttemptLogEntry,
-  TriageOutcomeStatus,
 } from './agent-sessions.js'
 export {
   agentNameSchema,
@@ -37,7 +34,6 @@ export {
   agentSessionRowSchema,
   agentSessionRunResponseSchema,
   agentSessionSourceSchema,
-  agentSessionTriageStatusSchema,
   briefedMemorySchema,
   DEFAULT_SESSION_EVENTS_LIMIT,
   debriefPromptQuerySchema,
@@ -48,15 +44,12 @@ export {
   MAX_SESSION_EVENTS_LIMIT,
   MAX_SESSION_EXCERPT_LENGTH,
   MAX_SESSION_SWEEP_BATCH,
-  MAX_TRIAGE_ATTEMPT_LOG,
   SESSION_LEASE_MS,
   SESSION_SWEEP_GRACE_MS,
   sessionEventSchema,
   sessionEventsQuerySchema,
   sessionEventsResponseSchema,
   sessionProvenancePayloadSchema,
-  triageAttemptLogEntrySchema,
-  triageOutcomeStatusSchema,
 } from './agent-sessions.js'
 export type {
   ApiKeyId,

@@ -4,7 +4,6 @@ import { join } from 'node:path'
 import {
   actorKindSchema,
   agentSessionSourceSchema,
-  agentSessionTriageStatusSchema,
   commitmentStatusSchema,
   edgeTypeSchema,
   eventKindSchema,
@@ -190,7 +189,6 @@ describe('0000_init.sql ↔ @3ngram/schema drift', () => {
       ...proposalStatusSchema.options,
       ...tokenEndpointAuthMethodSchema.options,
       ...agentSessionSourceSchema.options,
-      ...agentSessionTriageStatusSchema.options,
     ]
     for (const v of allValues) {
       expect(allMigrations, `enum value '${v}' missing from generated CHECKs`).toContain(`'${v}'`)
@@ -685,12 +683,9 @@ describe('agent_sessions table (0032, issue #166)', () => {
     )
   })
 
-  it('generates source and triage CHECKs from the schema enums', () => {
+  it('generates the source CHECK from the schema enum', () => {
     for (const s of agentSessionSourceSchema.options) {
       expect(agentSessionsSql, `source '${s}' missing from CHECK`).toContain(`'${s}'`)
-    }
-    for (const s of agentSessionTriageStatusSchema.options) {
-      expect(agentSessionsSql, `triage '${s}' missing from CHECK`).toContain(`'${s}'`)
     }
   })
 

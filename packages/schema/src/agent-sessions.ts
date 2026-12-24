@@ -27,15 +27,6 @@ export type HarnessSessionId = z.infer<typeof harnessSessionIdSchema>
 export const agentSessionSourceSchema = z.enum(['startup', 'resume'])
 export type AgentSessionSource = z.infer<typeof agentSessionSourceSchema>
 
-export const agentSessionTriageStatusSchema = z.enum([
-  'idle',
-  'pending',
-  'completed',
-  'expired',
-  'overflowed',
-])
-export type AgentSessionTriageStatus = z.infer<typeof agentSessionTriageStatusSchema>
-
 /** Lease duration: overnight idle must still count as open. Evaluated on read/write. */
 export const SESSION_LEASE_MS = 24 * 60 * 60 * 1000
 
@@ -87,7 +78,7 @@ export type BriefedMemory = z.infer<typeof briefedMemorySchema>
 
 /** Upper bound the hook contract still advertises for the deprecated heartbeat `lastMessageExcerpt` key. */
 export const MAX_SESSION_EXCERPT_LENGTH = 4000
-/** Per-run ceiling on last_triaged_event_ids and listSessionEvents. */
+/** Per-run ceiling on listSessionEvents. */
 export const MAX_SESSION_EVENT_IDS = 500
 /** Surviving briefing rows stamped after local truncate. */
 export const MAX_BRIEFED_MEMORIES = 100
@@ -102,14 +93,6 @@ export const agentSessionRowSchema = z
     scope: scopeSchema.nullable(),
     selector: briefingSelectorV2Schema,
     activationEpoch: z.number().int().positive(),
-    triageStatus: agentSessionTriageStatusSchema,
-    triageAttemptId: z.uuid().nullable(),
-    /**
-     * When the current attempt was armed. NULL before the first arm, and after
-     * a defensive complete released an attempt unshown (issue #461).
-     */
-    triageArmedAt: z.date().nullable(),
-    lastTriagedEventIds: z.array(z.uuid()).max(MAX_SESSION_EVENT_IDS),
     briefedMemories: z.array(briefedMemorySchema).max(MAX_BRIEFED_MEMORIES),
     openedAt: z.date(),
     closedAt: z.date().nullable(),
@@ -268,54 +251,6 @@ export const agentSessionHeartbeatResponseSchema = z
   .strict()
 export type AgentSessionHeartbeatResponse = z.infer<typeof agentSessionHeartbeatResponseSchema>
 
-/** The terminal statuses one completed handshake can land on. `idle`/`pending` are not outcomes. */
-export const triageOutcomeStatusSchema = z.enum(['completed', 'expired', 'overflowed'])
-export type TriageOutcomeStatus = z.infer<typeof triageOutcomeStatusSchema>
-
-/**
- * Per-row bound on `triage_attempt_log`. Appends past it drop the OLDEST entry;
- * `triage_attempt_count` keeps the true total, so a reader can tell a trimmed
- * log from a complete one. Fifty is far past any non-pathological run: every
- * re-arm needs a provenance event outside the watermark, and the per-run event
- * ceiling ({@link MAX_SESSION_EVENT_IDS}) terminates a run long before its
- * attempts could matter at this scale.
- */
-export const MAX_TRIAGE_ATTEMPT_LOG = 50
-
-/**
- * One INTERACTIVE nudge attempt, as `triage_attempt_log` records it
- * (issue #203). Appended when `begin` arms; the `complete` that finishes the
- * attempt stamps `finalizedAt` AND `outcome` together. An OPEN entry (neither
- * field) is an attempt nothing ever finalized: still in flight while the row
- * is `pending`, abandoned otherwise (the session died mid-handshake, or the
- * closer took the row over — the closer's own claims are deliberately not
- * logged here, because the log measures the Stop nudge, not the background
- * worker).
- *
- * A UNION, not two independent optionals: the write path only ever produces
- * the two variants below, and a half-finalized entry (an outcome with no
- * instant, or the reverse) is unclassifiable to a validation reader — so the
- * boundary refuses to represent it rather than trusting every consumer to.
- *
- * Timestamps are ISO strings because the entries live in a jsonb column; ids
- * and instants only — no memory content rides here.
- */
-const triageAttemptArmedShape = {
-  attemptId: z.uuid(),
-  armedAt: isoDateTime(),
-}
-export const triageAttemptLogEntrySchema = z.union([
-  z
-    .object({
-      ...triageAttemptArmedShape,
-      finalizedAt: isoDateTime(),
-      outcome: triageOutcomeStatusSchema,
-    })
-    .strict(),
-  z.object(triageAttemptArmedShape).strict(),
-])
-export type TriageAttemptLogEntry = z.infer<typeof triageAttemptLogEntrySchema>
-
 // ---------------------------------------------------------------------------
 // GET /api/v1/prompts/debrief — the MCP debrief registrar over REST
 // ---------------------------------------------------------------------------
@@ -441,9 +376,7 @@ export type SessionEventsResponse = z.infer<typeof sessionEventsResponseSchema>
 /**
  * The bookkeeping row for one run, addressed by `sessionRunId` — read-only and
  * tenant-scoped like the events read beside it. Everything here is bookkeeping
- * the tenant's own hook wrote at open time plus the row's lifecycle state;
- * the watermark ids are deliberately NOT projected — the audit driver reads
- * the run's events through the events endpoint.
+ * the tenant's own hook wrote at open time plus the row's lifecycle state.
  *
  * `briefedMemories` is the CURRENT activation's delivery, not a per-activation
  * history: a reopening `startup` restamps it (and `briefingDeliveredAt`) while
@@ -465,7 +398,6 @@ export const agentSessionRunResponseSchema = z
     scope: scopeSchema.nullable(),
     selector: briefingSelectorV2Schema,
     activationEpoch: z.number().int().positive(),
-    triageStatus: agentSessionTriageStatusSchema,
     openedAt: isoDateTime(),
     closedAt: isoDateTime().nullable(),
     lastSeenAt: isoDateTime(),
