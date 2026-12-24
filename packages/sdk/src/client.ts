@@ -97,14 +97,14 @@ export class ThreengramClient {
   /**
    * GET /api/v1/facts — currently-valid facts; filters ride as the querystring.
    * `range: { from, to }` reads a valid-time window instead (superseded
-   * generations inside it included); it is exclusive with `asOf`. A malformed
-   * `range` (empty, inverted, sub-millisecond, or with `asOf`) rejects here,
-   * before any request, because a dropped bound would answer live-only with a 200.
+   * generations inside it included); it is exclusive with `asOf`. Malformed
+   * filters (an empty `asOf`, a bad `range`, an unknown key) reject here, before
+   * any request, because a dropped bound would answer live-only with a 200.
    */
   getFacts(filters?: FactsQueryArgsV2): Promise<FactsToolOutput> {
     try {
       // The same boundary the server parses with (hard rule 2); output discarded.
-      if (filters?.range !== undefined) factsQueryInputV2Schema.parse(filters)
+      if (filters !== undefined) factsQueryInputV2Schema.parse(filters)
       return this.#send<FactsToolOutput>('GET', `/api/v1/facts${factsQuery(filters)}`)
     } catch (err) {
       return Promise.reject(asValidationError(err))

@@ -585,7 +585,21 @@ describe('POST /api/v1/memories (remember)', () => {
     expect(await res.json()).toEqual({
       error: 'invalid_input',
       detail:
-        'fact value is 2,137 characters, 137 over the 2,000 cap; shorten it, or move the detail into content',
+        'facts.0.value: fact value is 2,137 characters, 137 over the 2,000 cap; shorten it, or move the detail into content',
+    })
+  })
+
+  it('400s an over-cap revise that also has another invalid field (#704)', async () => {
+    const res = await call(`/api/v1/memories/${NEW_ID}/revise`, {
+      method: 'POST',
+      key: VALID_KEY,
+      body: { memoryType: 'note', content: 'a'.repeat(2600) },
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'invalid_input',
+      detail:
+        'content is 2,600 characters, 600 over the 2,000 cap; trim it or split it into separate remember calls',
     })
   })
 

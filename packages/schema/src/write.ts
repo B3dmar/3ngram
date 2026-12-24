@@ -52,23 +52,48 @@ const overCapMessage =
 const CONTENT_ADVICE = 'trim it or split it into separate remember calls'
 const FACT_VALUE_ADVICE = 'shorten it, or move the detail into content'
 
+/** Maximum recovery detail exposed in a non-2xx REST response. */
+export const MAX_REST_ERROR_DETAIL_LENGTH = 512
+
+/** Every issue, with each union branch's own issues in place of the combined one. */
+function leafIssues(issues: readonly z.core.$ZodIssue[]): z.core.$ZodIssue[] {
+  return issues.flatMap((i) => (i.code === 'invalid_union' ? leafIssues(i.errors.flat()) : [i]))
+}
+
 /**
  * The over-cap refusal text carried by a ZodError, or undefined when no issue is
- * an over-cap `content` / fact `value` one. Lets REST put the same message in
- * `detail` without re-validating; the text holds lengths only, so it is safe to
- * surface. Other 2,000-capped fields (e.g. a proposal rejection rationale) keep
- * their bare 400.
+ * an over-cap `content` / fact `value` one, also when a union (revise) buries it
+ * under other errors. Lets REST put the same message in `detail` without
+ * re-validating; the text holds lengths, field names and indexes only, so it is
+ * safe to surface. Every over-cap field is named, a fact by its index; messages
+ * that together exceed the detail bound shrink to the first plus field names.
+ * Other 2,000-capped fields (e.g. a proposal rejection rationale) keep their
+ * bare 400.
  */
 export function overCapDetail(error: { issues: readonly z.core.$ZodIssue[] }): string | undefined {
-  const hit = error.issues.find(
-    (i) =>
-      i.code === 'too_big' &&
-      i.origin === 'string' &&
-      Number(i.maximum) === MAX_CONTENT_LENGTH &&
-      (i.path.at(-1) === 'content' || i.path.at(-1) === 'value'),
-  )
-  return hit?.message
+  const hits = leafIssues(error.issues)
+    .filter(
+      (i) =>
+        i.code === 'too_big' &&
+        i.origin === 'string' &&
+        Number(i.maximum) === MAX_CONTENT_LENGTH &&
+        (i.path.at(-1) === 'content' || i.path.at(-1) === 'value'),
+    )
+    .map((i) => {
+      const field = i.path.join('.')
+      return { field, text: i.path.at(-1) === 'value' ? `${field}: ${i.message}` : i.message }
+    })
+  const [first, ...rest] = hits
+  if (first === undefined) return undefined
+  const full = hits.map((hit) => hit.text).join(' | ')
+  if (full.length <= MAX_REST_ERROR_DETAIL_LENGTH) return full
+  // At most 17 hits (content + MAX_FACTS_PER_WRITE values: a longer array is
+  // refused before its items are read), so the names always fit the bound.
+  const names = rest.map((hit) => hit.field).join(', ')
+  const cap = MAX_CONTENT_LENGTH.toLocaleString('en-US')
+  return `${first.text} | also over the ${cap} cap: ${names}`
 }
+
 /** Topic is a short label, not a body — keep it scannable in lists. */
 export const MAX_TOPIC_LENGTH = 256
 /** Defensive ceiling on tag count; tags are categorisation, not payload. */
