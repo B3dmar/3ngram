@@ -42,7 +42,9 @@ overrides:
   # (<=4.13.17; hono repository advisories, not yet in the GitHub global database): re-cut
   # 2026-11-20 from <4.13.16 (4.13.18 published 2026-11-11T08:54Z). 3ngram calls none of the
   # affected APIs (validator, bodyLimit, mount, serveStatic); this keeps scanners honest.
-  hono@<4.13.18: ^4.13.18
+  # GHSA-586x-c76g-h528, GHSA-656w-x92q-369m, GHSA-mhwf-w6q6-q58w (<4.13.23): re-cut 2026-12-25
+  # from <4.13.18 to 4.13.26, the version the lockfile already resolves (#786).
+  hono@<4.13.26: ^4.13.26
   nanoid@<3.3.18: ^3.3.18
   postcss@<=8.5.22: 8.5.23
   proxy-addr@<2.0.8: ^2.0.8
