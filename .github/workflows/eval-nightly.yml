@@ -801,7 +801,7 @@ jobs:
           state=eval/.cache/qa-state/run.json
           if [ "$ACTION" != submit ] && [ ! -f "$state" ]; then
             echo "No saved state for QA run $RUN on this branch (the cache may have been evicted)."
-            echo "Its latest state is the lme-qa-state-$RUN-<run id> artifact: download it and run collect or cleanup locally (eval/README.md)."
+            echo "Its latest state is the lme-qa-state-$RUN-<run id>-<attempt> artifact: download it and run collect or cleanup locally (eval/README.md)."
             exit 1
           fi
           case "$ACTION" in
@@ -822,6 +822,14 @@ jobs:
             printf '```json\n%s\n```\n' "$(cat eval-metrics/qa-metrics.json)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # A command killed outright leaves its lock file behind. That process is
+      # gone once its step has ended, and the concurrency group keeps every other
+      # dispatch of this run out, so the lock must not travel in the cache: it
+      # would refuse every later dispatch of the run (#538).
+      - name: Remove a leftover QA state lock
+        if: always()
+        run: rm -f eval/.cache/qa-state/run.json.lock
+
       # Saved even after a failed step: the state records what was paid for.
       - name: Save the QA run state
         if: always() && hashFiles('eval/.cache/qa-state/run.json') != ''
@@ -837,7 +845,7 @@ jobs:
         if: always() && hashFiles('eval/.cache/qa-state/run.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lme-qa-state-${{ inputs.qa_run }}-${{ github.run_id }}
+          name: lme-qa-state-${{ inputs.qa_run }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: eval/.cache/qa-state/run.json
           retention-days: 90
 
@@ -845,6 +853,6 @@ jobs:
         if: hashFiles('eval-metrics/qa-metrics.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lme-qa-metrics-${{ inputs.qa_run }}-${{ github.run_id }}
+          name: lme-qa-metrics-${{ inputs.qa_run }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: eval-metrics/qa-metrics.json
           retention-days: 90
