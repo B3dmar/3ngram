@@ -13,7 +13,10 @@ const failure = (code: string) => Object.assign(new Error('driver error'), { cod
 const grant = () => grantAccount(randomUUID(), randomUUID(), 'Acme')
 
 describe('grantAccount database errors', () => {
-  beforeEach(() => execute.mockReset())
+  // A block body: vitest would run a returned function as the teardown.
+  beforeEach(() => {
+    execute.mockReset()
+  })
 
   it('leaves another 55000 unmapped', async () => {
     const error = failure('55000')

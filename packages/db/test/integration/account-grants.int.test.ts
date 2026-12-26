@@ -489,6 +489,21 @@ describe('the operator role (issue #653)', () => {
     expect(await rowCount()).toBe(0)
   })
 
+  /** Run the provisioning file and return the notices and warnings it raised. */
+  async function provisionNotices(conn: pg.PoolClient): Promise<string> {
+    const messages: string[] = []
+    const listen = (notice: { message?: string | undefined }) => {
+      messages.push(notice.message ?? '')
+    }
+    conn.on('notice', listen)
+    try {
+      await conn.query(provisionSql)
+    } finally {
+      conn.off('notice', listen)
+    }
+    return messages.join('\n')
+  }
+
   /** Provision inside a transaction that is rolled back, after `setup`. */
   async function provisionAfter(setup: string, check: (conn: pg.PoolClient) => Promise<void>) {
     const conn = await ownerPool.connect()
@@ -514,12 +529,7 @@ describe('the operator role (issue #653)', () => {
     'gives an existing app_operator with %s no account function, and says so',
     async (attribute) => {
       await provisionAfter(`ALTER ROLE app_operator ${attribute}`, async (conn) => {
-        const messages: string[] = []
-        const listen = (notice: { message?: string }) => messages.push(notice.message ?? '')
-        conn.on('notice', listen)
-        await conn.query(provisionSql)
-        conn.off('notice', listen)
-        expect(messages.join('\n')).toContain('was not given the account functions')
+        expect(await provisionNotices(conn)).toContain('was not given the account functions')
         // A superuser passes every privilege check, so read the grants themselves.
         const acl = await conn.query(`
           SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
@@ -532,12 +542,9 @@ describe('the operator role (issue #653)', () => {
 
   it('names the members of app_operator, who can grant accounts', async () => {
     await provisionAfter('SELECT 1', async (conn) => {
-      const messages: string[] = []
-      const listen = (notice: { message?: string }) => messages.push(notice.message ?? '')
-      conn.on('notice', listen)
-      await conn.query(provisionSql)
-      conn.off('notice', listen)
-      expect(messages.join('\n')).toContain(`can grant and withdraw accounts: ${OPERATOR_LOGIN}`)
+      expect(await provisionNotices(conn)).toContain(
+        `can grant and withdraw accounts: ${OPERATOR_LOGIN}`,
+      )
     })
   })
 
