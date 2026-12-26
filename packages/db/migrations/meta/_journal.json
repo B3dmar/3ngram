@@ -442,6 +442,13 @@
       "when": 1798310551250,
       "tag": "0062_list_account_logins",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798311708244,
+      "tag": "0063_operator_account_grant",
+      "breakpoints": true
     }
   ]
 }

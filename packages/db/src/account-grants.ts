@@ -8,18 +8,35 @@
 // consent hook (ActAsResolver) on listAccountGrants and writes grants from its
 // own operator code.
 //
-// KEEP grantAccount AND withdrawAccount OFF EVERY REQUEST PATH. The functions
-// refuse a tenant-bound caller, which guards against a misplaced call and is
-// not a privilege boundary: this unbound path passes it, so a route that let a
-// request choose the two ids would let any login hand itself any account.
+// KEEP grantAccount AND withdrawAccount OFF EVERY REQUEST PATH. Only the owner
+// and members of app_operator may execute their functions (provision-roles.sql),
+// so they run in an operator process whose DATABASE_URL logs in as such a
+// member. The runtime role gets a permission error. app_operator can do nothing
+// else: list, and revoke tokens after a withdrawal, on the runtime connection. A
+// login in app_user too would reach every tenant's data. Keep grant calls paused
+// until migration 0063 and provisioning have run: before 0063 nothing refuses
+// an unverified account.
 //
 // Each call is its own transaction, which is the lock order the migration
 // documents: users rows in id order, then grant rows.
 import { accountGrantLabelSchema } from '@3ngram/schema'
-import { eq, sql } from 'drizzle-orm'
+import { sql } from 'drizzle-orm'
 import { getAdminDb } from './client.js'
-import { isCheckViolation, isForeignKeyViolation } from './pg-errors.js'
-import { users } from './schema/identity.js'
+import {
+  isCheckViolation,
+  isForeignKeyViolation,
+  isInsufficientPrivilege,
+  isUnverifiedAccount,
+} from './pg-errors.js'
+
+/** Say what a permission error here means: the wrong database login. */
+function operatorError(error: unknown): unknown {
+  if (!isInsufficientPrivilege(error)) return error
+  return new Error(
+    'account grants need a DATABASE_URL login that is a member of app_operator (issue #653)',
+    { cause: error },
+  )
+}
 
 /**
  * A grant was refused: `same_user` when the login and the account are one user,
@@ -27,8 +44,11 @@ import { users } from './schema/identity.js'
  * `unverified_account` when the account has no verified email.
  */
 export class AccountGrantRefusedError extends Error {
-  constructor(readonly reason: 'same_user' | 'unknown_or_erased' | 'unverified_account') {
-    super(`account grant refused: ${reason}`)
+  constructor(
+    readonly reason: 'same_user' | 'unknown_or_erased' | 'unverified_account',
+    options?: ErrorOptions,
+  ) {
+    super(`account grant refused: ${reason}`, options)
     this.name = 'AccountGrantRefusedError'
   }
 }
@@ -65,8 +85,7 @@ export async function listAccountGrants(loginUserId: string): Promise<AccountGra
  * for an existing grant included (issue #653), so a login's data export, which
  * lists verified accounts only, misses no grant made here.
  *
- * The verified-email rule lives in this function only: a direct SQL caller of
- * auth_grant_account is not held to it.
+ * Needs an app_operator login (or the owner).
  */
 export async function grantAccount(
   loginUserId: string,
@@ -75,25 +94,19 @@ export async function grantAccount(
 ): Promise<boolean> {
   const parsed = accountGrantLabelSchema.parse(label)
   try {
-    // TRUSTED: system tables only: auth_grant_account (SECURITY DEFINER), then users by id
-    return await getAdminDb().transaction(async (tx) => {
-      const result = await tx.execute<{ inserted: boolean }>(
-        sql`SELECT auth_grant_account(${loginUserId}::uuid, ${accountUserId}::uuid, ${parsed}) AS inserted`,
-      )
-      // Read after the call, which refuses the other cases first and holds
-      // both users rows until commit; throwing here rolls its write back.
-      const [account] = await tx
-        .select({ emailVerifiedAt: users.emailVerifiedAt })
-        .from(users)
-        .where(eq(users.id, accountUserId))
-      if (!account?.emailVerifiedAt) throw new AccountGrantRefusedError('unverified_account')
-      return result.rows[0]?.inserted === true
-    })
+    // TRUSTED: account_grants is a system table; auth_grant_account is SECURITY DEFINER
+    const result = await getAdminDb().execute<{ inserted: boolean }>(
+      sql`SELECT auth_grant_account(${loginUserId}::uuid, ${accountUserId}::uuid, ${parsed}) AS inserted`,
+    )
+    return result.rows[0]?.inserted === true
   } catch (error) {
     // The label was parsed above, so a check violation here is the equal ids.
-    if (isCheckViolation(error)) throw new AccountGrantRefusedError('same_user')
-    if (isForeignKeyViolation(error)) throw new AccountGrantRefusedError('unknown_or_erased')
-    throw error
+    const refused = (reason: AccountGrantRefusedError['reason']) =>
+      new AccountGrantRefusedError(reason, { cause: error })
+    if (isCheckViolation(error)) throw refused('same_user')
+    if (isForeignKeyViolation(error)) throw refused('unknown_or_erased')
+    if (isUnverifiedAccount(error)) throw refused('unverified_account')
+    throw operatorError(error)
   }
 }
 
@@ -103,15 +116,19 @@ export async function grantAccount(
  * that account stay live until the caller ends them with revokeActorGrant
  * (from @3ngram/core/auth),
  * AFTER this call has returned (it has then committed), retried until it
- * succeeds.
+ * succeeds. It runs on the runtime connection: app_operator cannot.
  */
 export async function withdrawAccount(
   loginUserId: string,
   accountUserId: string,
 ): Promise<boolean> {
-  // TRUSTED: account_grants is a system table; auth_withdraw_account is SECURITY DEFINER
-  const result = await getAdminDb().execute<{ existed: boolean }>(
-    sql`SELECT auth_withdraw_account(${loginUserId}::uuid, ${accountUserId}::uuid) AS existed`,
-  )
-  return result.rows[0]?.existed === true
+  try {
+    // TRUSTED: account_grants is a system table; auth_withdraw_account is SECURITY DEFINER
+    const result = await getAdminDb().execute<{ existed: boolean }>(
+      sql`SELECT auth_withdraw_account(${loginUserId}::uuid, ${accountUserId}::uuid) AS existed`,
+    )
+    return result.rows[0]?.existed === true
+  } catch (error) {
+    throw operatorError(error)
+  }
 }

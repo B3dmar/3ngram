@@ -23,6 +23,14 @@ const getCause = (error: unknown): unknown => (error as { cause?: unknown } | nu
 /** Postgres foreign-key-violation SQLSTATE. */
 const PG_FOREIGN_KEY_VIOLATION = '23503'
 
+/** True when `error` (or its wrapped `.cause`) is a permission refusal. */
+export const isInsufficientPrivilege = (error: unknown): boolean =>
+  hasCode(error, '42501') || hasCode(getCause(error), '42501')
+
+/** True for auth_grant_account's own refusal of an unverified account (0063). */
+export const isUnverifiedAccount = (error: unknown): boolean =>
+  hasCode(error, 'NG001') || hasCode(getCause(error), 'NG001')
+
 /** True when `error` (or its wrapped `.cause`) is a foreign-key violation. */
 export const isForeignKeyViolation = (error: unknown): boolean =>
   hasCode(error, PG_FOREIGN_KEY_VIOLATION) || hasCode(getCause(error), PG_FOREIGN_KEY_VIOLATION)

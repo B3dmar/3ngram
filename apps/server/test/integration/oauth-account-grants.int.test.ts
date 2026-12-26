@@ -48,10 +48,13 @@ beforeAll(async () => {
   loginA = a.rows[0]?.id as string
   accountB = (await createUser(`grants-b-${crypto.randomUUID()}@test.local`, PASSWORD)).id
   unverifiedC = (await createUser(`grants-c-${crypto.randomUUID()}@test.local`, PASSWORD)).id
-  await ownerPool.query('UPDATE users SET email_verified_at = now() WHERE id = $1', [accountB])
-  await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [unverifiedC])
+  await ownerPool.query('UPDATE users SET email_verified_at = now() WHERE id = ANY($1)', [
+    [accountB, unverifiedC],
+  ])
   await grant(accountB, LABEL)
   await grant(unverifiedC, 'Unverified')
+  // A grant needs a verified email, so C loses it after its grant.
+  await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [unverifiedC])
 })
 
 afterAll(async () => {
