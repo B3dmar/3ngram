@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // account_grants (issue #639, migration 0058): which other accounts a login may
 // authorize a connector for. The runtime role (app_user) holds no privilege on
-// the table, so the four SECURITY DEFINER functions are its whole surface; this
+// the table, so the five SECURITY DEFINER functions are its whole surface (the
+// fifth, migration 0062, lists an account's logins for issue #653); this
 // suite calls them as that role, unbound and bound to a tenant.
 import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
@@ -12,6 +13,7 @@ import {
   eraseAccountData,
   grantAccount,
   listAccountGrants,
+  readUserDataExport,
   withdrawAccount,
   withTenant,
 } from '../../src/index.js'
@@ -361,5 +363,62 @@ describe('the @3ngram/db exports (unbound admin path)', () => {
     expect(await listAccountGrants(login)).toEqual([{ accountUserId: account, label: 'Acme' }])
     await withTenant(account, (tx) => eraseAccountData(tx, account, new Date()))
     expect(await listAccountGrants(login)).toEqual([])
+  })
+})
+
+describe('the logins of an account (issue #653)', () => {
+  const logins = (a: string, tenant?: string) =>
+    asRuntime(async (conn) => {
+      const r = await conn.query<{ login_user_id: string; label: string }>(
+        'SELECT login_user_id, label FROM auth_list_account_logins($1)',
+        [a],
+      )
+      return r.rows
+    }, tenant)
+  const exported = (uid: string) => withTenant(uid, (tx) => readUserDataExport(tx, uid))
+
+  it('exports every login in grant order, unverified included, until withdrawn', async () => {
+    // The first grant goes to the LATER id, so ordering by id alone fails.
+    const [lowId, highId] = [login, other].sort() as [string, string]
+    await grant(highId, account, 'First')
+    await grant(lowId, account, 'Second')
+    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [lowId])
+    expect((await exported(account))?.accountLogins).toEqual([
+      { loginUserId: highId, label: 'First' },
+      { loginUserId: lowId, label: 'Second' },
+    ])
+    // The login's own archive keeps its direction and gains nothing about others.
+    expect(await exported(highId)).toMatchObject({
+      accountGrants: [{ accountUserId: account, label: 'First' }],
+      accountLogins: [],
+    })
+    await withdraw(highId, account)
+    expect((await exported(account))?.accountLogins).toEqual([
+      { loginUserId: lowId, label: 'Second' },
+    ])
+  })
+
+  it('leaves out an erased login, by either tombstone mark', async () => {
+    await grant(login, account, 'First')
+    await grant(other, account, 'Second')
+    await ownerPool.query('UPDATE users SET email = $2 WHERE id = $1', [
+      login,
+      `deleted-${login}@deleted.invalid`,
+    ])
+    await ownerPool.query("UPDATE users SET password_hash = '!erased' WHERE id = $1", [other])
+    expect(await logins(account, account)).toEqual([])
+  })
+
+  it('refuses a caller unbound or bound to another account, and a NULL account', async () => {
+    await grant(login, account, 'Acme')
+    for (const tenant of [undefined, login, other]) {
+      await expect(logins(account, tenant)).rejects.toMatchObject({ code: '42501' })
+    }
+    await expect(logins(null as unknown as string, account)).rejects.toMatchObject({
+      code: '22004',
+    })
+    await expect(
+      asRuntime((conn) => conn.query('SELECT * FROM account_grants'), account),
+    ).rejects.toMatchObject({ code: '42501' })
   })
 })

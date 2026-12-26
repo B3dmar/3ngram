@@ -239,9 +239,10 @@ describe('migration round-trip structure', () => {
     // auth_resend_email_verification (0021) + auth_revoke_actor_oauth_tokens
     // (0049) + auth_revoke_login_grants (0054) + auth_purge_expired_oauth_codes
     // (0055) + auth_lock_collectable_client_codes (0057) + the four
-    // account_grants functions (0058: list, grant, withdraw, drop): all
-    // SECURITY DEFINER, PUBLIC-revoked, app_user-granted.
-    expect(r.rows).toHaveLength(21)
+    // account_grants functions (0058: list, grant, withdraw, drop) +
+    // auth_list_account_logins (0062): all SECURITY DEFINER, PUBLIC-revoked,
+    // app_user-granted.
+    expect(r.rows).toHaveLength(22)
     for (const row of r.rows) {
       expect(row.prosecdef, `${row.proname} SECURITY DEFINER`).toBe(true)
       expect(row.public_exec, `${row.proname} must not be PUBLIC-executable`).toBe(false)

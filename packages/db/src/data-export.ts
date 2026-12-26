@@ -295,6 +295,12 @@ export interface ExportAccountGrantRow {
   label: string
 }
 
+/** A login that may authorize a connector for this account (issue #653). */
+export interface ExportAccountLoginRow {
+  loginUserId: string
+  label: string
+}
+
 /** The complete user-owned dataset for a portability export. */
 export interface UserDataExport {
   account: ExportAccountRow
@@ -327,6 +333,12 @@ export interface UserDataExport {
    */
   accountGrants: ExportAccountGrantRow[]
   /**
+   * The other logins that may authorize this account, by user id and grant
+   * label: what `auth_list_account_logins` answers, unverified logins included.
+   * No email or other data of the login. Empty on self-host.
+   */
+  accountLogins: ExportAccountLoginRow[]
+  /**
    * What an {@link ExportEnricher} returned, keyed by the name the deployment
    * gave each set of rows. Namespaced so an extra key can never overwrite an
    * engine field. Absent when no enricher is injected (self-host).
@@ -354,6 +366,8 @@ export type ExportEnricher = (tx: TenantTx, userId: string) => Promise<Record<st
  *
  * When `enrich` is supplied, its result is returned as `extensions` on the archive,
  * read in the same transaction (self-host passes none, so the base is returned unchanged).
+ *
+ * It cannot see an actor: a deployment route must not serve this to an act-as token.
  *
  * @param tx      The withTenant transaction (RLS context already established).
  * @param userId  The authenticated tenant whose `users` row is keyed by id.
@@ -621,6 +635,11 @@ export async function readUserDataExport(
     sql`SELECT account_user_id, label FROM auth_list_account_grants(${userId}::uuid)`,
   )
 
+  // The reverse direction. Its definer answers only a transaction bound to userId.
+  const accountLoginRows = await tx.execute<{ login_user_id: string; label: string }>(
+    sql`SELECT login_user_id, label FROM auth_list_account_logins(${userId}::uuid)`,
+  )
+
   const base: UserDataExport = {
     account,
     memories: memoryRows,
@@ -642,6 +661,10 @@ export async function readUserDataExport(
     judgmentPolicy: judgmentPolicyRow ?? null,
     accountGrants: accountGrantRows.rows.map((row) => ({
       accountUserId: row.account_user_id,
+      label: row.label,
+    })),
+    accountLogins: accountLoginRows.rows.map((row) => ({
+      loginUserId: row.login_user_id,
       label: row.label,
     })),
   }

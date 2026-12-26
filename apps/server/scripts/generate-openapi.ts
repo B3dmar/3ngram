@@ -406,6 +406,12 @@ const exportAccountGrant = z
     label: z.string(),
   })
   .strict()
+const exportAccountLogin = z
+  .object({
+    loginUserId: z.uuid(),
+    label: z.string(),
+  })
+  .strict()
 const accountExport = z
   .object({
     format: z.literal('3ngram.account-export.v1'),
@@ -429,6 +435,7 @@ const accountExport = z
     writeScopePolicy: exportWriteScopePolicy.nullable(),
     judgmentPolicy: exportJudgmentPolicy.nullable(),
     accountGrants: z.array(exportAccountGrant),
+    accountLogins: z.array(exportAccountLogin),
     // Rows a hosted deployment adds through its export hook, keyed by the name it
     // gave each set. Open on purpose: the engine does not know their shape.
     extensions: z.record(z.string(), z.unknown()).optional(),

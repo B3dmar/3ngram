@@ -27,9 +27,11 @@ export interface ActAsTarget {
  * - Also asked to decide whether to show the account picker: once on every
  *   consent that submits correct credentials and names no account. The
  *   answer's `label`s are shown on that page, so they are display text for
- *   this login's eyes. An empty answer (or one naming only the login itself)
- *   means no picker: the login authorizes itself, as with no resolver. A
- *   throw here fails that consent too, including a login's own.
+ *   this login. A label stored in `account_grants` is also in the account's
+ *   own data export, so keep private notes about the account out of it. An
+ *   empty answer (or one naming only the login itself) means no picker: the
+ *   login authorizes itself, as with no resolver. A throw here fails that
+ *   consent too, including a login's own.
  * - Not asked at refresh. A deployment that withdraws an account from a login
  *   ends the grant itself with revokeActorGrant, called after the withdrawal
  *   has committed and retried until it succeeds (it is idempotent): nothing

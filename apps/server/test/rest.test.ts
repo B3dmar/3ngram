@@ -2727,6 +2727,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
       updatedAt: new Date('2026-01-05T00:00:00.000Z'),
     },
     accountGrants: [{ accountUserId: '00000000-0000-7000-8000-0000000000b1', label: 'Team B' }],
+    accountLogins: [{ loginUserId: '00000000-0000-7000-8000-0000000000c1', label: 'Ops' }],
   })
 
   it('returns the caller dataset, calls core under the key tenant, sets a download header', async () => {
@@ -2763,6 +2764,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
       } | null
       judgmentPolicy: { mode: string; updatedAt: string } | null
       accountGrants: Array<{ accountUserId: string; label: string }>
+      accountLogins: Array<{ loginUserId: string; label: string }>
       counts: {
         memories: number
         facts: number
@@ -2825,6 +2827,10 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     // The accounts this login may authorize, with their labels (#639).
     expect(body.accountGrants).toEqual([
       { accountUserId: '00000000-0000-7000-8000-0000000000b1', label: 'Team B' },
+    ])
+    // The logins that may authorize this account, by id and label only (#653).
+    expect(body.accountLogins).toEqual([
+      { loginUserId: '00000000-0000-7000-8000-0000000000c1', label: 'Ops' },
     ])
     expect(body.counts).toEqual({
       memories: 1,
@@ -2980,6 +2986,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     expect(schema.required).toContain('writeScopePolicy')
     expect(schema.required).toContain('judgmentPolicy')
     expect(schema.required).toContain('accountGrants')
+    expect(schema.required).toContain('accountLogins')
     expect(schema.required).toContain('agentSessions')
     const policy = schema.properties.retrievalPolicy
     const objectBranch = policy?.anyOf?.find((branch) => branch.type === 'object')

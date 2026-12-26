@@ -1147,6 +1147,10 @@ export function restRouter(options: RestRouterOptions): Router {
           accountUserId: grant.accountUserId,
           label: grant.label,
         })),
+        accountLogins: data.accountLogins.map((login) => ({
+          loginUserId: login.loginUserId,
+          label: login.label,
+        })),
         // Rows a deployment's ExportEnricher added, under their own key so they
         // cannot collide with engine fields. Omitted when no hook is injected.
         ...(data.extensions === undefined ? {} : { extensions: data.extensions }),

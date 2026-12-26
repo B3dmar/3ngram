@@ -165,6 +165,7 @@ export {
 // --- full-account data export (GDPR portability) — appended block ---
 export {
   type ExportAccountGrantRow,
+  type ExportAccountLoginRow,
   type ExportAccountRow,
   type ExportAgentSessionRow,
   type ExportBudgetRow,
