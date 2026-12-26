@@ -62,6 +62,9 @@ export type {
  * returned as `extensions` on the archive, read in the same snapshot; self-host
  * passes none.
  *
+ * This cannot see an actor, and the archive names the account's other logins:
+ * a deployment route must not serve it to an act-as token.
+ *
  * @param userId  The authenticated tenant (req.userId).
  * @param enrich  Optional platform hook adding extra user-owned rows.
  * @throws when the just-authenticated identity no longer exists (invariant break).

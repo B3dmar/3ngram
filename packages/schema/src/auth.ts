@@ -542,7 +542,8 @@ export type OAuthClientIdParam = z.infer<typeof oauthClientIdParamSchema>
 /**
  * Longest display label a deployment may store on an account grant (issue
  * #639). The label is shown on the consent page's account picker, to the login
- * the grant belongs to. The DB CHECK on `account_grants.label` is generated
+ * the grant belongs to, and in the account's own data export, so keep private
+ * notes about the account out of it. The DB CHECK on `account_grants.label` is generated
  * from this constant, so the two cannot drift.
  */
 export const MAX_ACCOUNT_GRANT_LABEL_LENGTH = 120

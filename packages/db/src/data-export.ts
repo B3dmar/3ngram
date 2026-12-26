@@ -367,6 +367,8 @@ export type ExportEnricher = (tx: TenantTx, userId: string) => Promise<Record<st
  * When `enrich` is supplied, its result is returned as `extensions` on the archive,
  * read in the same transaction (self-host passes none, so the base is returned unchanged).
  *
+ * It cannot see an actor: a deployment route must not serve this to an act-as token.
+ *
  * @param tx      The withTenant transaction (RLS context already established).
  * @param userId  The authenticated tenant whose `users` row is keyed by id.
  * @param enrich  Optional platform hook adding extra user-owned rows.

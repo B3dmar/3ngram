@@ -378,21 +378,23 @@ describe('the logins of an account (issue #653)', () => {
   const exported = (uid: string) => withTenant(uid, (tx) => readUserDataExport(tx, uid))
 
   it('exports every login in grant order, unverified included, until withdrawn', async () => {
-    await grant(login, account, 'First')
-    await grant(other, account, 'Second')
-    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [other])
+    // The first grant goes to the LATER id, so ordering by id alone fails.
+    const [lowId, highId] = [login, other].sort() as [string, string]
+    await grant(highId, account, 'First')
+    await grant(lowId, account, 'Second')
+    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [lowId])
     expect((await exported(account))?.accountLogins).toEqual([
-      { loginUserId: login, label: 'First' },
-      { loginUserId: other, label: 'Second' },
+      { loginUserId: highId, label: 'First' },
+      { loginUserId: lowId, label: 'Second' },
     ])
     // The login's own archive keeps its direction and gains nothing about others.
-    expect(await exported(login)).toMatchObject({
+    expect(await exported(highId)).toMatchObject({
       accountGrants: [{ accountUserId: account, label: 'First' }],
       accountLogins: [],
     })
-    await withdraw(login, account)
+    await withdraw(highId, account)
     expect((await exported(account))?.accountLogins).toEqual([
-      { loginUserId: other, label: 'Second' },
+      { loginUserId: lowId, label: 'Second' },
     ])
   })
 

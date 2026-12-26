@@ -33,7 +33,10 @@ export class AccountGrantRefusedError extends Error {
   }
 }
 
-/** An account a login may authorize, with the label its picker shows. */
+/**
+ * An account a login may authorize, with the label its picker shows. The
+ * account's own data export shows it too: keep private notes out of it.
+ */
 export interface AccountGrant {
   accountUserId: string
   label: string
