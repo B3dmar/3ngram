@@ -395,7 +395,7 @@ export const userJudgmentPolicy = pgTable(
  * A system table, like `users`: it is read before any tenant is bound, so it
  * carries no `user_id` and no tenant policy. The runtime role holds NO
  * privilege on it (provision-roles.sql grants none); every read and write goes
- * through the SECURITY DEFINER functions of migration 0058. `label` is display
+ * through the SECURITY DEFINER functions of migrations 0058 and 0062. `label` is display
  * text for the consent page's account picker, since `users` has no name.
  */
 export const accountGrants = pgTable(

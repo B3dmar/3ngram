@@ -125,6 +125,12 @@ describe('authorizing a connector for another account (issue #506)', () => {
     })
     expect(refreshed.status).toBe(200)
 
+    // The export names who may authorize B (#653): the actor's token never reads it.
+    const exported = await fetch(`${ctx.baseUrl}/api/v1/export`, {
+      headers: { authorization: `Bearer ${refreshed.json.access_token as string}` },
+    })
+    expect(exported.status).toBe(401)
+
     const mcp = await ctx.connectMcp(refreshed.json.access_token as string)
     try {
       const env = (await mcp.callTool({

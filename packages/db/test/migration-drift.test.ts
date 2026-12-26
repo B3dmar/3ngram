@@ -144,6 +144,11 @@ const accountGrantsSql = readFileSync(
   join(import.meta.dirname, '../migrations/0058_account_grants.sql'),
   'utf8',
 )
+// 0062 adds the reverse list the data export reads (issue #653).
+const accountLoginsSql = readFileSync(
+  join(import.meta.dirname, '../migrations/0062_list_account_logins.sql'),
+  'utf8',
+)
 const drizzleConfig = readFileSync(join(import.meta.dirname, '../drizzle.config.ts'), 'utf8')
 const retrievalPolicySnapshot = JSON.parse(
   readFileSync(join(import.meta.dirname, '../migrations/meta/0030_snapshot.json'), 'utf8'),
@@ -881,6 +886,27 @@ describe('account_grants table (0058, issue #639)', () => {
     expect(body).toContain('u.email_verified_at IS NOT NULL')
     expect(body).toContain("u.email <> 'deleted-' || u.id::text || '@deleted.invalid'")
     expect(body).toContain("u.password_hash <> '!erased'")
+  })
+})
+
+describe('auth_list_account_logins (0062, issue #653)', () => {
+  it('revokes EXECUTE from PUBLIC and grants it in provision-roles', () => {
+    expect(accountLoginsSql).toContain(
+      'REVOKE ALL ON FUNCTION auth_list_account_logins(uuid) FROM PUBLIC;',
+    )
+    expect(rolesSql).toContain(
+      'GRANT EXECUTE ON FUNCTION auth_list_account_logins(uuid) TO app_user;',
+    )
+  })
+
+  it('answers only a caller bound to the account, and skips tombstones', () => {
+    const body = latestFunctionDefinitions().get('auth_list_account_logins') ?? ''
+    expect(body).toContain(
+      "IF nullif(current_setting('app.user_id', true), '') IS DISTINCT FROM p_account::text THEN",
+    )
+    expect(body).toContain("u.email <> 'deleted-' || u.id::text || '@deleted.invalid'")
+    expect(body).toContain("u.password_hash <> '!erased'")
+    expect(body).not.toContain('email_verified_at')
   })
 })
 

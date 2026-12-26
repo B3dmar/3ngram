@@ -91,6 +91,7 @@ GRANT EXECUTE ON FUNCTION auth_lock_collectable_client_codes(text[]) TO app_user
 -- caller; that is a guard, not a privilege boundary, so a deployment keeps
 -- those two calls off its request paths.
 GRANT EXECUTE ON FUNCTION auth_list_account_grants(uuid) TO app_user;
+GRANT EXECUTE ON FUNCTION auth_list_account_logins(uuid) TO app_user;
 GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) TO app_user;
 GRANT EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) TO app_user;
 GRANT EXECUTE ON FUNCTION auth_drop_account_grants(uuid) TO app_user;

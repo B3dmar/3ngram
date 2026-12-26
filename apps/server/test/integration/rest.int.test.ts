@@ -1111,13 +1111,17 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     try {
       const a = (await (await api('/api/v1/export', { key: keyA })).json()) as {
         accountGrants: unknown
+        accountLogins: unknown
       }
       expect(a.accountGrants).toEqual([{ accountUserId: idB, label: 'Team B' }])
-      // B is the subject of the grant, not its holder: nothing about A leaves in B's archive.
+      expect(a.accountLogins).toEqual([])
+      // B is the subject of the grant, not its holder: B's archive names A by id only.
       const b = (await (await api('/api/v1/export', { key: keyB })).json()) as {
         accountGrants: unknown
+        accountLogins: unknown
       }
       expect(b.accountGrants).toEqual([])
+      expect(b.accountLogins).toEqual([{ loginUserId: idA, label: 'Team B' }])
     } finally {
       await ownerPool.query('SELECT auth_withdraw_account($1, $2)', [idA, idB])
     }
