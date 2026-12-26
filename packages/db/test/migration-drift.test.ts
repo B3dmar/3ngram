@@ -868,7 +868,13 @@ describe('account_grants table (0058, issue #639)', () => {
   it('revokes EXECUTE from PUBLIC in the migration and grants it in provision-roles', () => {
     for (const fn of fns) {
       expect(accountGrantsSql).toContain(`REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC;`)
-      expect(rolesSql).toContain(`GRANT EXECUTE ON FUNCTION ${fn} TO app_user;`)
+      const operatorOnly = /^auth_(grant|withdraw)_account\(/.test(fn)
+      const role = operatorOnly ? 'app_operator' : 'app_user'
+      expect(rolesSql).toContain(`GRANT EXECUTE ON FUNCTION ${fn} TO ${role};`)
+      if (operatorOnly) {
+        expect(rolesSql).not.toContain(`GRANT EXECUTE ON FUNCTION ${fn} TO app_user;`)
+        expect(rolesSql).toContain(`REVOKE EXECUTE ON FUNCTION ${fn} FROM app_user;`)
+      }
     }
   })
 

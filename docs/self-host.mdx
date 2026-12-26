@@ -107,6 +107,19 @@ The memory operations (`remember`, `search`, `revise`, …) are exposed by two s
 - **REST API + CLI — use the seeded API key.** The REST surface under `/api/v1` and the `3ngram` CLI accept the `3ng_…` key via `X-API-Key`. This is the simplest path for scripts and for verifying the instance, as in the quickstart above.
 - **MCP endpoint (`BASE_URL` + `/mcp`) — OAuth 2.1 Bearer only.** `/mcp` is mounted behind the OAuth Bearer middleware and **rejects `X-API-Key` with a 401** — the seeded API key does not work there. An MCP client authenticates through the OAuth 2.1 flow the server advertises (RFC 9728 / RFC 8414 discovery at `BASE_URL`); clients that support OAuth dynamic registration complete it automatically. This is why `BASE_URL` and `OAUTH_JWKS` are required configuration.
 
+## Account grants and the operator role
+
+Self-host writes no account grant, so there is nothing to do here. A deployment that grants one login access to another account (`grantAccount` / `withdrawAccount` of `@3ngram/db`) does it as the `app_operator` role. The runtime role cannot.
+
+`provision-roles.sql` creates `app_operator` with no login, no password and no table access. Give the operator process its own login and run it with that login as `DATABASE_URL`:
+
+```sql
+CREATE ROLE ops_login LOGIN PASSWORD '<password>';
+GRANT app_operator TO ops_login;
+```
+
+The role is shared by every database in the same Postgres cluster. Creating it needs `CREATEROLE`: without it, provisioning skips the role and only the owner can grant accounts. An admin can run `CREATE ROLE app_operator NOLOGIN;` and then provisioning again.
+
 ## Hardening notes
 
 - Keep `NODE_ENV=production` for any networked deployment — the server enforces `BASE_URL`, `OAUTH_JWKS`, `REDIS_URL` (unless `RATE_LIMIT_STORE=postgres`), and `LOG_HASH_SALT` at boot rather than degrading silently; the worker enforces `BASE_URL`, `LOG_HASH_SALT`, and the `DATABASE_URL` checks (its BullMQ queues still need `REDIS_URL` to start).

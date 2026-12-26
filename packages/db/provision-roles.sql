@@ -85,17 +85,51 @@ GRANT EXECUTE ON FUNCTION auth_purge_expired_oauth_codes(integer) TO app_user;
 GRANT EXECUTE ON FUNCTION auth_lock_collectable_client_codes(text[]) TO app_user;
 -- account_grants (issue #639, 0058): which other accounts a login may authorize
 -- a connector for. The runtime role gets NO privilege on the table itself (the
--- baseline REVOKE above stands); these five functions are the only way in. A
--- deployment's consent hook lists, its own code grants and withdraws, and
--- erasure drops an erased user's rows. The data export lists an account's
--- logins (0062), for a caller bound to that account only. Grant and withdraw refuse a tenant-bound
--- caller; that is a guard, not a privilege boundary, so a deployment keeps
--- those two calls off its request paths.
+-- baseline REVOKE above stands); five functions are the only way in. A
+-- deployment's consent hook lists, erasure drops an erased user's rows, and the
+-- data export lists an account's logins (0062), for a caller bound to that
+-- account only. Granting and withdrawing belong to the operator role below.
 GRANT EXECUTE ON FUNCTION auth_list_account_grants(uuid) TO app_user;
 GRANT EXECUTE ON FUNCTION auth_list_account_logins(uuid) TO app_user;
-GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) TO app_user;
-GRANT EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) TO app_user;
 GRANT EXECUTE ON FUNCTION auth_drop_account_grants(uuid) TO app_user;
+
+-- Operator role (issue #653): the only role besides the owner that may hand out
+-- or withdraw accounts. A group role with no login and no password; a deployment
+-- grants it to the login of its operator process, never to the runtime role.
+-- A provisioning role without CREATEROLE skips it: create the role as an admin
+-- and run this file again.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_operator') THEN
+    CREATE ROLE app_operator NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS;
+  END IF;
+EXCEPTION WHEN insufficient_privilege THEN
+  RAISE NOTICE 'skipping CREATE ROLE app_operator: insufficient privilege; only the owner can grant accounts until it exists';
+END $$;
+
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_operator') THEN
+    GRANT USAGE ON SCHEMA public TO app_operator;
+    GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) TO app_operator;
+    GRANT EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) TO app_operator;
+  END IF;
+END $$;
+
+-- Takes back the grant earlier versions of this file made. A REVOKE by a role
+-- that may not revoke only warns, and membership in app_operator would undo it,
+-- so check the result and fail loudly. An owner or superuser is exempt.
+REVOKE EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) FROM app_user;
+REVOKE EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) FROM app_user;
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_proc p
+    WHERE p.oid IN ('auth_grant_account(uuid, uuid, text)'::regprocedure,
+                    'auth_withdraw_account(uuid, uuid)'::regprocedure)
+      AND has_function_privilege('app_user', p.oid, 'EXECUTE')
+      AND NOT pg_has_role('app_user', p.proowner, 'MEMBER')
+  ) THEN
+    RAISE EXCEPTION 'app_user can still grant or withdraw accounts: remove its membership in app_operator, or provision as the function owner';
+  END IF;
+END $$;
 
 -- Memory domain (RLS-enforced; append-and-supersede => NO DELETE on memory data)
 GRANT SELECT, INSERT, UPDATE ON memories, memory_edges, commitments, facts, consolidation_proposals, fact_proposals, scopes, agent_sessions TO app_user;

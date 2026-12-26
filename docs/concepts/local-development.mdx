@@ -86,7 +86,7 @@ psql "$DATABASE_URL_UNPOOLED" -f scripts/provision-roles.sql
 psql "$DATABASE_URL_UNPOOLED" -c "ALTER ROLE app_user PASSWORD '<password>'"
 ```
 
-`provision-roles.sql` is idempotent and is **the only place grants live**. Note what it deliberately does NOT grant the runtime role: `DELETE` anywhere in the memory domain, and anything but `INSERT`/`SELECT` on `memory_events` and `audit_log` — append-only is enforced at the grant level, below the application.
+`provision-roles.sql` is idempotent and is **the only place grants live**. Note what it deliberately does NOT grant the runtime role: `DELETE` anywhere in the memory domain, and anything but `INSERT`/`SELECT` on `memory_events` and `audit_log` — append-only is enforced at the grant level, below the application. It also does not grant it `auth_grant_account` or `auth_withdraw_account`: those belong to `app_operator` (see [Self-host](/self-host)).
 
 ## 5. Seed (optional)
 

@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // account_grants (issue #639, migration 0058): which other accounts a login may
-// authorize a connector for. The runtime role (app_user) holds no privilege on
-// the table, so the five SECURITY DEFINER functions are its whole surface (the
-// fifth, migration 0062, lists an account's logins for issue #653); this
-// suite calls them as that role, unbound and bound to a tenant.
+// authorize a connector for. No runtime or operator role holds a privilege on
+// the table. The runtime role (app_user) lists, drops and exports; only a member
+// of app_operator grants and withdraws (issue #653). This suite calls each
+// function as its role, unbound and bound to a tenant.
 import { randomUUID } from 'node:crypto'
-import type pg from 'pg'
-import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { readFileSync } from 'node:fs'
+import pg from 'pg'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   AccountGrantRefusedError,
   closeDb,
@@ -17,6 +18,7 @@ import {
   withdrawAccount,
   withTenant,
 } from '../../src/index.js'
+import { runMigrations } from '../../src/migrate.js'
 import {
   assertPending,
   holdOpen,
@@ -31,6 +33,29 @@ let login: string
 let account: string
 let other: string
 
+const OPERATOR_LOGIN = 'test_operator_login'
+const runtimeUrl = process.env.DATABASE_URL as string
+const operatorUrl = Object.assign(new URL(runtimeUrl), {
+  username: OPERATOR_LOGIN,
+  password: OPERATOR_LOGIN,
+}).toString()
+const operatorPool = new pg.Pool({ connectionString: operatorUrl })
+
+/** Run a @3ngram/db export as an operator process would: its own DATABASE_URL. */
+async function asOperatorProcess<T>(fn: () => Promise<T>): Promise<T> {
+  await closeDb()
+  process.env.DATABASE_URL = operatorUrl
+  try {
+    return await fn()
+  } finally {
+    await closeDb()
+    process.env.DATABASE_URL = runtimeUrl
+  }
+}
+const grantAsOperator = (l: string, a: string, label: string) =>
+  asOperatorProcess(() => grantAccount(l, a, label))
+const withdrawAsOperator = (l: string, a: string) => asOperatorProcess(() => withdrawAccount(l, a))
+
 /** A user with a verified email, as a deployment's accounts are. */
 async function verifiedUser(tag: string): Promise<string> {
   const id = await seedUser(`${tag}-${randomUUID()}@grants.example.com`)
@@ -39,8 +64,12 @@ async function verifiedUser(tag: string): Promise<string> {
 }
 
 /** Run `fn` on a runtime-role connection, bound to `tenant` when given. */
-async function asRuntime<T>(fn: (conn: pg.PoolClient) => Promise<T>, tenant?: string): Promise<T> {
-  const conn = await runtimePool.connect()
+async function asRuntime<T>(
+  fn: (conn: pg.PoolClient) => Promise<T>,
+  tenant?: string,
+  pool: pg.Pool = runtimePool,
+): Promise<T> {
+  const conn = await pool.connect()
   try {
     await conn.query('BEGIN')
     if (tenant !== undefined) {
@@ -58,23 +87,31 @@ async function asRuntime<T>(fn: (conn: pg.PoolClient) => Promise<T>, tenant?: st
 }
 
 const grant = (l: string | null, a: string | null, label: string | null, tenant?: string) =>
-  asRuntime(async (conn) => {
-    const r = await conn.query<{ ok: boolean }>('SELECT auth_grant_account($1, $2, $3) AS ok', [
-      l,
-      a,
-      label,
-    ])
-    return r.rows[0]?.ok
-  }, tenant)
+  asRuntime(
+    async (conn) => {
+      const r = await conn.query<{ ok: boolean }>('SELECT auth_grant_account($1, $2, $3) AS ok', [
+        l,
+        a,
+        label,
+      ])
+      return r.rows[0]?.ok
+    },
+    tenant,
+    operatorPool,
+  )
 
 const withdraw = (l: string, a: string, tenant?: string) =>
-  asRuntime(async (conn) => {
-    const r = await conn.query<{ ok: boolean }>('SELECT auth_withdraw_account($1, $2) AS ok', [
-      l,
-      a,
-    ])
-    return r.rows[0]?.ok
-  }, tenant)
+  asRuntime(
+    async (conn) => {
+      const r = await conn.query<{ ok: boolean }>('SELECT auth_withdraw_account($1, $2) AS ok', [
+        l,
+        a,
+      ])
+      return r.rows[0]?.ok
+    },
+    tenant,
+    operatorPool,
+  )
 
 const list = (l: string, tenant?: string) =>
   asRuntime(async (conn) => {
@@ -99,10 +136,19 @@ beforeEach(async () => {
   other = await verifiedUser('other')
 })
 
+beforeAll(async () => {
+  await ownerPool.query(`DROP ROLE IF EXISTS ${OPERATOR_LOGIN}`)
+  await ownerPool.query(
+    `CREATE ROLE ${OPERATOR_LOGIN} LOGIN PASSWORD '${OPERATOR_LOGIN}' IN ROLE app_operator`,
+  )
+})
+
 afterEach(releaseHeld)
 
 afterAll(async () => {
   await closeDb()
+  await operatorPool.end()
+  await ownerPool.query(`DROP ROLE ${OPERATOR_LOGIN}`)
   await closePools()
 })
 
@@ -222,24 +268,28 @@ describe('account_grants through its functions (runtime role)', () => {
 
   it('withdraw holds both users rows before it deletes, so an erasure waits for it', async () => {
     await grant(login, account, 'Acme')
-    await asRuntime(async (conn) => {
-      await conn.query('SELECT auth_withdraw_account($1, $2)', [login, account])
-      // What an erasure's UPDATE of users.email needs, asked for without waiting.
-      for (const id of [login, account]) {
-        await expect(
-          ownerPool.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE NOWAIT', [id]),
-        ).rejects.toMatchObject({ code: '55P03' })
-      }
-      // The grant of the same account to another login then needs no new users
-      // lock on it: the transaction cannot be left waiting behind that erasure.
-      await conn.query('SELECT auth_grant_account($1, $2, $3)', [other, account, 'Moved'])
-    })
+    await asRuntime(
+      async (conn) => {
+        await conn.query('SELECT auth_withdraw_account($1, $2)', [login, account])
+        // What an erasure's UPDATE of users.email needs, asked for without waiting.
+        for (const id of [login, account]) {
+          await expect(
+            ownerPool.query('SELECT 1 FROM users WHERE id = $1 FOR UPDATE NOWAIT', [id]),
+          ).rejects.toMatchObject({ code: '55P03' })
+        }
+        // The grant of the same account to another login then needs no new users
+        // lock on it: the transaction cannot be left waiting behind that erasure.
+        await conn.query('SELECT auth_grant_account($1, $2, $3)', [other, account, 'Moved'])
+      },
+      undefined,
+      operatorPool,
+    )
     expect(await list(other)).toEqual([{ account_user_id: account, label: 'Moved' }])
     expect(await list(login)).toEqual([])
   })
 
   it('an erasure waits behind an open grant, then removes the row it committed', async () => {
-    const holder = await runtimePool.connect()
+    const holder = await operatorPool.connect()
     try {
       await holder.query('BEGIN')
       const pid = (await holder.query<{ pid: number }>('SELECT pg_backend_pid() AS pid')).rows[0]
@@ -290,31 +340,31 @@ describe('account_grants through its functions (runtime role)', () => {
   })
 })
 
-describe('the @3ngram/db exports (unbound admin path)', () => {
+describe('the @3ngram/db exports (operator login)', () => {
   it('grants, lists, relabels and withdraws', async () => {
-    expect(await grantAccount(login, account, '  Acme  ')).toBe(true)
+    expect(await grantAsOperator(login, account, '  Acme  ')).toBe(true)
     expect(await listAccountGrants(login)).toEqual([{ accountUserId: account, label: 'Acme' }])
     expect(await listAccountGrants(account)).toEqual([])
     expect(await listAccountGrants(other)).toEqual([])
-    expect(await grantAccount(login, account, 'Acme Ltd')).toBe(false)
+    expect(await grantAsOperator(login, account, 'Acme Ltd')).toBe(false)
     expect(await listAccountGrants(login)).toEqual([{ accountUserId: account, label: 'Acme Ltd' }])
-    expect(await withdrawAccount(login, account)).toBe(true)
-    expect(await withdrawAccount(login, account)).toBe(false)
+    expect(await withdrawAsOperator(login, account)).toBe(true)
+    expect(await withdrawAsOperator(login, account)).toBe(false)
     expect(await listAccountGrants(login)).toEqual([])
   })
 
   it('refuses a label outside the schema before any statement, and bad ids at the database', async () => {
     for (const label of ['', ' \u00a0\t ', 'x'.repeat(121)]) {
-      await expect(grantAccount(login, account, label)).rejects.toThrow()
+      await expect(grantAsOperator(login, account, label)).rejects.toThrow()
     }
-    await expect(grantAccount(login, login, 'Self')).rejects.toMatchObject({
+    await expect(grantAsOperator(login, login, 'Self')).rejects.toMatchObject({
       name: 'AccountGrantRefusedError',
       reason: 'same_user',
     })
-    await expect(grantAccount(login, randomUUID(), 'Ghost')).rejects.toBeInstanceOf(
+    await expect(grantAsOperator(login, randomUUID(), 'Ghost')).rejects.toBeInstanceOf(
       AccountGrantRefusedError,
     )
-    await expect(grantAccount(login, randomUUID(), 'Ghost')).rejects.toMatchObject({
+    await expect(grantAsOperator(login, randomUUID(), 'Ghost')).rejects.toMatchObject({
       reason: 'unknown_or_erased',
     })
     expect(await rowCount()).toBe(0)
@@ -323,7 +373,7 @@ describe('the @3ngram/db exports (unbound admin path)', () => {
   it('refuses a grant to an account without a verified email and writes nothing', async () => {
     const unverified = await seedUser(`unverified-${randomUUID()}@grants.example.com`)
     await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [unverified])
-    await expect(grantAccount(login, unverified, 'Acme')).rejects.toMatchObject({
+    await expect(grantAsOperator(login, unverified, 'Acme')).rejects.toMatchObject({
       name: 'AccountGrantRefusedError',
       reason: 'unverified_account',
     })
@@ -334,9 +384,9 @@ describe('the @3ngram/db exports (unbound admin path)', () => {
   })
 
   it('refuses to relabel a grant once the account is unverified, but withdraws it', async () => {
-    await grantAccount(login, account, 'Acme')
+    await grantAsOperator(login, account, 'Acme')
     await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [account])
-    await expect(grantAccount(login, account, 'Acme Ltd')).rejects.toMatchObject({
+    await expect(grantAsOperator(login, account, 'Acme Ltd')).rejects.toMatchObject({
       reason: 'unverified_account',
     })
     const rows = await ownerPool.query(
@@ -344,26 +394,134 @@ describe('the @3ngram/db exports (unbound admin path)', () => {
       [login],
     )
     expect(rows.rows).toEqual([{ label: 'Acme' }])
-    expect(await withdrawAccount(login, account)).toBe(true)
+    expect(await withdrawAsOperator(login, account)).toBe(true)
     expect(await rowCount()).toBe(0)
   })
 
   it('refuses an erased account as unknown_or_erased, though it is unverified too', async () => {
     await withTenant(account, (tx) => eraseAccountData(tx, account, new Date()))
-    await expect(grantAccount(login, account, 'Acme')).rejects.toMatchObject({
+    await expect(grantAsOperator(login, account, 'Acme')).rejects.toMatchObject({
       reason: 'unknown_or_erased',
     })
     expect(await rowCount()).toBe(0)
   })
 
   it('lists only live accounts with a verified email', async () => {
-    await grantAccount(login, account, 'Acme')
-    await grantAccount(login, other, 'Other')
+    await grantAsOperator(login, account, 'Acme')
+    await grantAsOperator(login, other, 'Other')
     await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [other])
     expect(await listAccountGrants(login)).toEqual([{ accountUserId: account, label: 'Acme' }])
     await withTenant(account, (tx) => eraseAccountData(tx, account, new Date()))
     expect(await listAccountGrants(login)).toEqual([])
   })
+})
+
+describe('the operator role (issue #653)', () => {
+  const denied = { code: '42501' }
+  const canExecute = async (role: string) => {
+    const r = await ownerPool.query<{ ok: boolean }>(
+      `SELECT has_function_privilege($1, 'auth_grant_account(uuid,uuid,text)', 'EXECUTE')
+           OR has_function_privilege($1, 'auth_withdraw_account(uuid,uuid)', 'EXECUTE') AS ok`,
+      [role],
+    )
+    return r.rows[0]?.ok
+  }
+  const provisionSql = readFileSync(new URL('../../provision-roles.sql', import.meta.url), 'utf8')
+
+  it('refuses the runtime role both functions, and says why through the exports', async () => {
+    await expect(
+      runtimePool.query('SELECT auth_grant_account($1, $2, $3)', [login, account, 'x']),
+    ).rejects.toMatchObject(denied)
+    await expect(
+      runtimePool.query('SELECT auth_withdraw_account($1, $2)', [login, account]),
+    ).rejects.toMatchObject(denied)
+    await expect(grantAccount(login, account, 'Acme')).rejects.toThrow('member of app_operator')
+    await expect(withdrawAccount(login, account)).rejects.toThrow('member of app_operator')
+    expect(await rowCount()).toBe(0)
+  })
+
+  it('takes EXECUTE back from a database provisioned earlier, and stays idempotent', async () => {
+    await ownerPool.query(
+      'GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text), auth_withdraw_account(uuid, uuid) TO app_user',
+    )
+    expect(await canExecute('app_user')).toBe(true)
+    await runMigrations()
+    await runMigrations()
+    expect(await canExecute('app_user')).toBe(false)
+    expect(await canExecute('app_operator')).toBe(true)
+  })
+
+  it('gives the operator login no table and no other definer function', async () => {
+    for (const table of ['users', 'account_grants', 'memories']) {
+      await expect(operatorPool.query(`SELECT 1 FROM ${table}`)).rejects.toMatchObject(denied)
+    }
+    await expect(
+      operatorPool.query('SELECT * FROM auth_list_account_logins($1)', [account]),
+    ).rejects.toMatchObject(denied)
+    const definer = await operatorPool.query<{ proname: string }>(
+      `SELECT proname FROM pg_proc WHERE prosecdef AND pronamespace = 'public'::regnamespace
+         AND has_function_privilege(oid, 'EXECUTE') ORDER BY proname`,
+    )
+    expect(definer.rows.map((r) => r.proname)).toEqual([
+      'auth_grant_account',
+      'auth_withdraw_account',
+    ])
+  })
+
+  it('refuses an unverified account inside the function, for a direct SQL call', async () => {
+    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [account])
+    await expect(grant(login, account, 'Acme')).rejects.toMatchObject({ code: '55000' })
+    expect(await rowCount()).toBe(0)
+  })
+
+  it('fails provisioning while the runtime role is a member of the operator role', async () => {
+    const conn = await ownerPool.connect()
+    try {
+      await conn.query('BEGIN')
+      await conn.query('GRANT app_operator TO app_user')
+      await expect(conn.query(provisionSql)).rejects.toThrow('can still grant or withdraw')
+    } finally {
+      await conn.query('ROLLBACK')
+      conn.release()
+    }
+  })
+
+  // One rolled-back transaction: hand the schema to an owner without
+  // CREATEROLE, as a managed database may, and provision as that role.
+  it.each([false, true])(
+    'revokes under an owner without CREATEROLE (operator role pre-created: %s)',
+    async (preCreated) => {
+      const conn = await ownerPool.connect()
+      try {
+        await conn.query(`
+          BEGIN;
+          CREATE ROLE test_plain_owner NOCREATEROLE;
+          DROP OWNED BY app_operator;
+          DROP ROLE ${OPERATOR_LOGIN}, app_operator;
+          ${preCreated ? 'CREATE ROLE app_operator NOLOGIN;' : ''}
+          ALTER SCHEMA public OWNER TO test_plain_owner;
+          DO $$ DECLARE o record; BEGIN
+            FOR o IN SELECT format('ALTER TABLE %s OWNER TO test_plain_owner', oid::regclass) AS q
+              FROM pg_class WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p')
+              UNION ALL SELECT format('ALTER FUNCTION %s OWNER TO test_plain_owner', p.oid::regprocedure)
+              FROM pg_proc p WHERE pronamespace = 'public'::regnamespace AND NOT EXISTS
+                (SELECT 1 FROM pg_depend d WHERE d.objid = p.oid AND d.deptype = 'e')
+            LOOP EXECUTE o.q; END LOOP;
+          END $$;
+          GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) TO app_user;
+          SET LOCAL ROLE test_plain_owner;
+        `)
+        await conn.query(provisionSql)
+        const r = await conn.query(`
+          SELECT has_function_privilege('app_user', 'auth_grant_account(uuid,uuid,text)', 'EXECUTE') AS runtime,
+                 EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_operator') AS operator`)
+        expect(r.rows[0]).toEqual({ runtime: false, operator: preCreated })
+      } finally {
+        await conn.query('ROLLBACK')
+        conn.release()
+      }
+    },
+  )
 })
 
 describe('the logins of an account (issue #653)', () => {
