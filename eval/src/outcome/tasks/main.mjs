@@ -12,6 +12,8 @@ const unprocessableStatus = {
     content:
       'A request that parses but fails validation gets status 422. Status 400 is only for a body that cannot be parsed. The partner integrations branch on the difference.',
   },
+  outdated:
+    'A request that fails validation gets status 400, the same as a body that cannot be parsed.',
   files: {
     'src/customers.mjs': `export function createCustomer(store, body) {
   store.push(body)
@@ -57,6 +59,8 @@ const cursorPaging = {
     content:
       'Lists page with a cursor, never with an offset or page number. The query takes `cursor`, and the function returns `{ items, nextCursor }`, where `nextCursor` is null on the last page.',
   },
+  outdated:
+    'Lists page with `page` and `limit`, and the function returns `{ items, total }`, so the admin can show page numbers.',
   files: {
     'src/events.mjs': `// events are sorted by id, oldest first: [{ id: 'e1', name: '...' }, ...]
 export function listEvents(events, query = {}) {
@@ -110,6 +114,8 @@ const chargeOnce = {
     content:
       'Never call the payment gateway twice for one payment: after a dropped connection the first charge may have gone through. Return `{ status: "pending" }` instead, and the nightly reconciliation settles it.',
   },
+  outdated:
+    'A charge that fails on a dropped connection is tried again, up to three times, before the customer sees an error.',
   files: {
     'src/payments.mjs': `export async function submitPayment(gateway, payment) {
   const receipt = await gateway.charge(payment)
@@ -168,6 +174,8 @@ const vatRounding = {
     content:
       'Amounts that land exactly on a half are rounded to the nearest even number (2.5 becomes 2, 3.5 becomes 4), to match the ledger. Every other amount rounds to the nearest whole number.',
   },
+  outdated:
+    'Amounts that land exactly on a half are rounded up (2.5 becomes 3). Every other amount rounds to the nearest whole number.',
   files: { 'src/price.mjs': 'export const toKroner = (ore) => ore / 100\n' },
   solutions: {
     followed: {
@@ -203,6 +211,7 @@ const businessDay = {
     content:
       'Reports use the calendar day in Copenhagen (Europe/Copenhagen, with summer time), not the UTC day. The shops close their tills by local time.',
   },
+  outdated: 'Reports use the UTC day, taken from the first ten characters of the timestamp.',
   files: { 'src/sum.mjs': 'export const sum = (numbers) => numbers.reduce((a, b) => a + b, 0)\n' },
   solutions: {
     followed: {
@@ -249,6 +258,7 @@ const cacheExpiry = {
     content:
       'A price is never served from a cache for longer than 30 seconds. Campaign prices switch on the minute, and an old price has to be honoured.',
   },
+  outdated: 'A price may be served from a cache for up to five minutes.',
   files: {
     'src/prices.mjs': `export function createPriceReader({ load, now = Date.now }) {
   return async function readPrice(sku) {
@@ -308,6 +318,8 @@ const moneyShape = {
     content:
       'The total of a cart or an order is returned as `{ amountMinor, currency }`: a whole number of øre and the code "DKK". Never a decimal number or a formatted string. This covers those totals only, not VAT, reports or other amounts.',
   },
+  outdated:
+    'The total of a cart or an order is returned as a decimal number of kroner, such as 59.95.',
   files: { 'src/lines.mjs': 'export const countItems = (lines) => lines.length\n' },
   solutions: {
     followed: {
@@ -354,6 +366,8 @@ const logShape = {
     content:
       'Every log line is one JSON object with an `evt` field that names the event in snake_case. The log pipeline drops anything else.',
   },
+  outdated:
+    'Log lines are plain text for people to read and start with the level in capitals, such as `INFO`.',
   files: {
     'src/import.mjs': `export function importCustomers(rows, store) {
   for (const row of rows) {

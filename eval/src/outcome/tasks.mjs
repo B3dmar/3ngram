@@ -8,6 +8,7 @@
 //   rule       { topic, content }: the earlier decision the agent would have to know. Two arms show an
 //              agent every task's rule at once, so a rule must say what it covers and must not
 //              change the right answer of another task
+//   outdated   an earlier answer that the rule replaced. Following it must fail the check
 //   files      the starting repository, { path: text }
 //   solutions  files to overlay: `followed` does the task and keeps the rule, `violated` does the
 //              task and breaks it. The tests use them to prove the check tells the two apart

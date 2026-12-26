@@ -7,10 +7,11 @@ import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
 import { AGENT_TOOLS, agentArgs, agentEnv } from '../src/outcome/agent.mjs'
-import { ARMS, corpus, NOTES_PATH, prepareArm } from '../src/outcome/arms.mjs'
+import { ARMS, NOTES_PATH, prepareArm } from '../src/outcome/arms.mjs'
 import { createBudget } from '../src/outcome/budget.mjs'
+import { asNotes, corpus, SETUPS } from '../src/outcome/corpus.mjs'
 import { openJournal } from '../src/outcome/journal.mjs'
-import { assertLocalDatabase } from '../src/outcome/memory.mjs'
+import { assertLocalDatabase, withDatabase } from '../src/outcome/memory.mjs'
 import { planCells, runCells } from '../src/outcome/run.mjs'
 import { TASKS, taskById } from '../src/outcome/tasks.mjs'
 import { readTranscript } from '../src/outcome/transcript.mjs'
@@ -56,6 +57,48 @@ test('the corpus has no duplicates and its order depends only on the seed', () =
   assert.notDeepEqual(corpus(1), corpus(2))
 })
 
+test('a large corpus holds each rule once, after its outdated answer, among other services', () => {
+  const letters = (text) => text.toLowerCase().replace(/[^a-z0-9]/g, '')
+  for (const seed of [1, 2, 3]) {
+    const entries = corpus(seed, 'large')
+    assert.ok(entries.length > 2_000)
+    assert.equal(new Set(entries.map(({ content }) => content)).size, entries.length)
+    const dates = entries.map(({ date }) => date)
+    assert.deepEqual(dates, [...dates].sort())
+    const texts = entries.map(({ content }) => letters(content))
+    for (const { id, rule, outdated } of TASKS) {
+      // What the transcript looks for must point at one entry only.
+      const places = [outdated, rule.content].map((text) => {
+        const probe = letters(text).slice(0, 60)
+        assert.equal(texts.filter((each) => each.includes(probe)).length, 1, id)
+        return texts.findIndex((each) => each.includes(probe))
+      })
+      assert.ok(places[0] < places[1], `${id}: the outdated answer comes first`)
+      assert.equal(entries[places[1]].replaces, entries[places[0]])
+      assert.ok(entries.filter(({ topic }) => topic === rule.topic).length > 40, id)
+    }
+  }
+  assert.deepEqual(corpus(1, 'large'), corpus(1, 'large'))
+})
+
+test('every setup treats the arms alike, and only a told one says to look', () => {
+  for (const [setup, { large, told }] of Object.entries(SETUPS)) {
+    const [none, notes, memory, prompt] = ARMS.map((arm) => prepareArm(arm, task, 1, setup))
+    const generic = (text) => text.replace(/recorded in .*?\.(?= Consult|$)/, 'recorded in X.')
+    assert.equal(generic(notes.prompt), generic(memory.prompt))
+    assert.equal(notes.prompt.includes('Consult'), told)
+    assert.equal(notes.files[NOTES_PATH], asNotes(memory.decisions))
+    for (const { files } of [none, notes, memory, prompt]) {
+      assert.equal('package.json' in files, large)
+    }
+  }
+  const large = prepareArm('notes', task, 1, 'large').files[NOTES_PATH]
+  assert.match(
+    large,
+    /\| Harbor \| Format of generated ids\n\nHarbor: Every .*\n\nReplaces the Harbor/,
+  )
+})
+
 test('the transcript separates not looking, looking in vain, and finding the rule', () => {
   const rule = task.rule
   const memory = (...events) => readTranscript(lines(...events, ended), { arm: 'memory', rule })
@@ -71,6 +114,17 @@ test('the transcript separates not looking, looking in vain, and finding the rul
   assert.deepEqual(flags(notes(read, answer('1', `7\t${rule.content}`))), [true, true])
   assert.deepEqual(flags(readTranscript('not json', { arm: 'none', rule })), [null, null])
   assert.equal(readTranscript('not json', { arm: 'none', rule }).costUsd, null)
+})
+
+test('the transcript shows when the outdated answer came back', () => {
+  const read = use('1', 'Grep', { path: NOTES_PATH })
+  const found = (text) => {
+    const row = readTranscript(lines(read, answer('1', text), ended), { ...task, arm: 'notes' })
+    return [row.found, row.foundOutdated]
+  }
+  assert.deepEqual(found(task.outdated), [false, true])
+  assert.deepEqual(found(`${task.outdated} ${task.rule.content}`), [true, true])
+  assert.equal(readTranscript('', { ...task, arm: 'none' }).foundOutdated, null)
 })
 
 test('the budget refuses a run that could pass the cap and charges a silent run in full', () => {
@@ -118,6 +172,14 @@ test('the memory arm refuses a missing database or one on another machine', () =
   assert.throws(check('socket://127.0.0.1', local), /on this machine/)
   assert.throws(check(`${local}?host=db.example.com`, local), /on this machine/)
   assert.throws(check(local, undefined), /needs DATABASE_URL_UNPOOLED/)
+})
+
+test('a copy keeps the server and the sign-in and changes only the database', () => {
+  const env = { DATABASE_URL: 'postgres://a:b@127.0.0.1:5432/x', OTHER: '1' }
+  const moved = withDatabase({ ...env, DATABASE_URL_UNPOOLED: env.DATABASE_URL }, 'y')
+  assert.equal(moved.DATABASE_URL, 'postgres://a:b@127.0.0.1:5432/y')
+  assert.equal(moved.DATABASE_URL_UNPOOLED, moved.DATABASE_URL)
+  assert.equal(moved.OTHER, '1')
 })
 
 test('a plan covers every task, arm and repeat once', () => {
@@ -205,6 +267,32 @@ test('a missing agent stops after one charge, and failed seeding before any', as
   assert.equal(second.rows.length, 0)
 })
 
+test('each memory run closes its own database, also when the agent fails', async () => {
+  let open = 0
+  const counted = async () => {
+    open += 1
+    return { mcpServer: { command: 'x' }, close: async () => (open -= 1) }
+  }
+  const seen = []
+  const agent = async () => {
+    seen.push(open)
+    if (seen.length === 2) throw new Error('crashed')
+    return lines(connected, ended)
+  }
+  await runWith(cellsFor('memory', 3), { agent, openMemory: counted })
+  assert.deepEqual([seen, open], [[1, 1], 0])
+})
+
+test('one output file holds one setup, and a file from before there were setups is small', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'outcome-test-'))
+  const file = join(folder, 'out.jsonl')
+  const budget = createBudget({ totalUsd: 1, perRunUsd: 0.1 })
+  const old = { started: true, ...cellsFor('none', 1)[0], requestedModel: 'm', perRunUsd: 0.1 }
+  await appendFile(file, `${JSON.stringify(old)}\n`)
+  await openJournal(file, budget, 'm', 'small')
+  await assert.rejects(openJournal(file, budget, 'm', 'large'), /another setup/)
+})
+
 test('running again keeps what is done and counts what was spent, cut-off runs included', async () => {
   const agent = async () => lines(connected, ended)
   const { file, outcome } = await runWith(cellsFor('none', 2), { agent })
@@ -242,5 +330,7 @@ test('the command only prints a plan, and --run without a cap is refused', async
   const script = new URL('../src/outcome/run.mjs', import.meta.url).pathname
   const run = (...args) => promisify(execFile)(process.execPath, [script, ...args], { env: {} })
   assert.equal(JSON.parse((await run()).stdout).dryRun, true)
+  assert.equal(JSON.parse((await run('--setup', 'large')).stdout).setup, 'large')
+  await assert.rejects(run('--setup', 'huge'), /unknown setup/)
   await assert.rejects(run('--run', '--model', 'm', '--out', 'x'), /totalUsd must be/)
 })
