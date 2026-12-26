@@ -18,6 +18,8 @@ export function databaseCopies(ownerUrl) {
   const made = new Set()
 
   async function run(statement) {
+    // TRUSTED: owner connection to a throwaway local server, checked above; it only creates and
+    // drops whole databases, which no transaction (and so no withTenant) can hold.
     const ownerConn = new pg.Client({ connectionString: url.href })
     await ownerConn.connect()
     try {
