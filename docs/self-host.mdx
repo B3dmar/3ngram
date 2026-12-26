@@ -111,18 +111,24 @@ The memory operations (`remember`, `search`, `revise`, …) are exposed by two s
 
 Self-host writes no account grant, so there is nothing to do here. A deployment that grants one login access to another account (`grantAccount` / `withdrawAccount` of `@3ngram/db`) does it as the `app_operator` role. The runtime role cannot.
 
-`provision-roles.sql` creates `app_operator` with no login, no password and no table access. Give the operator process its own login and run it with that login as `DATABASE_URL`:
+`provision-roles.sql` creates `app_operator` with no login, no password and no table access. Give the operator process its own login, a member of `app_operator` only, and run it with that login as `DATABASE_URL`:
 
 ```sql
 CREATE ROLE ops_login LOGIN PASSWORD '<password>';
 GRANT app_operator TO ops_login;
--- Also needed to list grants and to run revokeActorGrant after a withdrawal:
-GRANT app_user TO ops_login;
 ```
 
-Never grant `app_operator` to `app_user`: provisioning fails if the runtime role can grant accounts.
+That login grants and withdraws, nothing more. List grants, and run `revokeActorGrant` after a withdrawal, on the runtime connection. You can instead also `GRANT app_user TO ops_login` and use one connection, but that login then reaches every tenant's data, as the runtime role does.
 
-The role is shared by every database in the same Postgres cluster. Creating it needs `CREATEROLE`: without it, provisioning skips the role and only the owner can grant accounts. An admin can run `CREATE ROLE app_operator NOLOGIN;` and then provisioning again.
+Keep grant calls paused until migration `0063` and provisioning have both run: the new code leaves the verified-email check to the database.
+
+Never grant `app_operator` to the runtime role: provisioning fails on any membership. With `RUNTIME_DB_ROLE` set, that name is the runtime role. A former `app_user` keeps the `EXECUTE` it got earlier until you revoke it:
+
+```sql
+REVOKE EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text), auth_withdraw_account(uuid, uuid) FROM app_user;
+```
+
+The role is shared by every database in the same Postgres cluster. Creating it needs `CREATEROLE`: without it, provisioning skips the role and only the owner can grant accounts. An admin can run `CREATE ROLE app_operator NOLOGIN;` and then provisioning again. An existing `app_operator` with `LOGIN`, `SUPERUSER`, `CREATEDB`, `CREATEROLE` or `BYPASSRLS` gets no account function, with a warning.
 
 ## Hardening notes
 

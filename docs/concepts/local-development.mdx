@@ -82,7 +82,7 @@ Migrations are forward-only; re-running is a no-op.
 **After** migrating — the grants reference tables the migrations create (same order as CI).
 
 ```bash
-psql "$DATABASE_URL_UNPOOLED" -f scripts/provision-roles.sql
+psql "$DATABASE_URL_UNPOOLED" -v ON_ERROR_STOP=1 -f scripts/provision-roles.sql
 psql "$DATABASE_URL_UNPOOLED" -c "ALTER ROLE app_user PASSWORD '<password>'"
 ```
 

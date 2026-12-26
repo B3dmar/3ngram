@@ -27,9 +27,9 @@ const PG_FOREIGN_KEY_VIOLATION = '23503'
 export const isInsufficientPrivilege = (error: unknown): boolean =>
   hasCode(error, '42501') || hasCode(getCause(error), '42501')
 
-/** True for object_not_in_prerequisite_state, e.g. an unverified account (0063). */
-export const isPrerequisiteState = (error: unknown): boolean =>
-  hasCode(error, '55000') || hasCode(getCause(error), '55000')
+/** True for auth_grant_account's own refusal of an unverified account (0063). */
+export const isUnverifiedAccount = (error: unknown): boolean =>
+  hasCode(error, 'NG001') || hasCode(getCause(error), 'NG001')
 
 /** True when `error` (or its wrapped `.cause`) is a foreign-key violation. */
 export const isForeignKeyViolation = (error: unknown): boolean =>

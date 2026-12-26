@@ -418,8 +418,9 @@ describe('the @3ngram/db exports (operator login)', () => {
 
 describe('the operator role (issue #653)', () => {
   const denied = { code: '42501' }
-  const canExecute = async (role: string) => {
-    const r = await ownerPool.query<{ ok: boolean }>(
+  const canExecute = (role: string) => canExecuteOn(ownerPool, role)
+  const canExecuteOn = async (db: pg.Pool | pg.PoolClient, role: string) => {
+    const r = await db.query<{ ok: boolean }>(
       `SELECT has_function_privilege($1, 'auth_grant_account(uuid,uuid,text)', 'EXECUTE')
            OR has_function_privilege($1, 'auth_withdraw_account(uuid,uuid)', 'EXECUTE') AS ok`,
       [role],
@@ -484,20 +485,60 @@ describe('the operator role (issue #653)', () => {
 
   it('refuses an unverified account inside the function, for a direct SQL call', async () => {
     await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [account])
-    await expect(grant(login, account, 'Acme')).rejects.toMatchObject({ code: '55000' })
+    await expect(grant(login, account, 'Acme')).rejects.toMatchObject({ code: 'NG001' })
     expect(await rowCount()).toBe(0)
   })
 
-  it('fails provisioning while the runtime role is a member of the operator role', async () => {
+  /** Provision inside a transaction that is rolled back, after `setup`. */
+  async function provisionAfter(setup: string, check: (conn: pg.PoolClient) => Promise<void>) {
     const conn = await ownerPool.connect()
     try {
-      await conn.query('BEGIN')
-      await conn.query('GRANT app_operator TO app_user')
-      await expect(conn.query(provisionSql)).rejects.toThrow('can still grant or withdraw')
+      await conn.query(`BEGIN; ${setup}`)
+      await check(conn)
     } finally {
       await conn.query('ROLLBACK')
       conn.release()
     }
+  }
+
+  it.each(['INHERIT TRUE', 'INHERIT FALSE, SET TRUE', 'ADMIN TRUE, INHERIT FALSE, SET FALSE'])(
+    'fails provisioning while the runtime role is a member WITH %s',
+    async (options) => {
+      await provisionAfter(`GRANT app_operator TO app_user WITH ${options}`, async (conn) => {
+        await expect(conn.query(provisionSql)).rejects.toThrow('can still grant or withdraw')
+      })
+    },
+  )
+
+  it.each(['LOGIN', 'SUPERUSER', 'CREATEDB', 'CREATEROLE', 'BYPASSRLS'])(
+    'gives an existing app_operator with %s no account function, and says so',
+    async (attribute) => {
+      await provisionAfter(`ALTER ROLE app_operator ${attribute}`, async (conn) => {
+        const messages: string[] = []
+        const listen = (notice: { message?: string }) => messages.push(notice.message ?? '')
+        conn.on('notice', listen)
+        await conn.query(provisionSql)
+        conn.off('notice', listen)
+        expect(messages.join('\n')).toContain('was not given the account functions')
+        // A superuser passes every privilege check, so read the grants themselves.
+        const acl = await conn.query(`
+          SELECT 1 FROM pg_proc p, LATERAL aclexplode(p.proacl) a
+          WHERE p.proname IN ('auth_grant_account', 'auth_withdraw_account')
+            AND a.grantee = 'app_operator'::regrole`)
+        expect(acl.rowCount).toBe(0)
+      })
+    },
+  )
+
+  it('names the members of app_operator, who can grant accounts', async () => {
+    await provisionAfter('SELECT 1', async (conn) => {
+      const messages: string[] = []
+      const listen = (notice: { message?: string }) => messages.push(notice.message ?? '')
+      conn.on('notice', listen)
+      await conn.query(provisionSql)
+      conn.off('notice', listen)
+      expect(messages.join('\n')).toContain(`can grant and withdraw accounts: ${OPERATOR_LOGIN}`)
+    })
   })
 
   // One rolled-back transaction: hand the schema to an owner without
@@ -530,6 +571,7 @@ describe('the operator role (issue #653)', () => {
           SELECT has_function_privilege('app_user', 'auth_grant_account(uuid,uuid,text)', 'EXECUTE') AS runtime,
                  EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_operator') AS operator`)
         expect(r.rows[0]).toEqual({ runtime: false, operator: preCreated })
+        if (preCreated) expect(await canExecuteOn(conn, 'app_operator')).toBe(true)
       } finally {
         await conn.query('ROLLBACK')
         conn.release()

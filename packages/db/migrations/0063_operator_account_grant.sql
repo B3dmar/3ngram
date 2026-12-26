@@ -41,7 +41,7 @@ BEGIN
   PERFORM 1 FROM users u WHERE u.id = p_account AND u.email_verified_at IS NOT NULL;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'auth_grant_account: account has no verified email'
-      USING ERRCODE = 'object_not_in_prerequisite_state';
+      USING ERRCODE = 'NG001';  -- ours alone: unverified account
   END IF;
   INSERT INTO account_grants AS g (login_user_id, account_user_id, label)
   VALUES (p_login, p_account, p_label)

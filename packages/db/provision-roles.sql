@@ -142,17 +142,41 @@ EXCEPTION WHEN insufficient_privilege THEN
   RAISE NOTICE 'skipping CREATE ROLE app_operator: insufficient privilege; only the owner can grant accounts until it exists';
 END $$;
 
-DO $$ BEGIN
-  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'app_operator') THEN
-    GRANT USAGE ON SCHEMA public TO app_operator;
-    GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) TO app_operator;
-    GRANT EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) TO app_operator;
+-- An existing app_operator is trusted only as a plain group role. With LOGIN or
+-- a powerful attribute it gets no account function, and the rest still applies.
+DO $$
+DECLARE
+  v_unsafe boolean;
+  v_members text;
+BEGIN
+  SELECT rolcanlogin OR rolsuper OR rolcreatedb OR rolcreaterole OR rolbypassrls
+    INTO v_unsafe FROM pg_roles WHERE rolname = 'app_operator';
+  IF NOT FOUND THEN
+    RETURN;
+  END IF;
+  IF v_unsafe THEN
+    REVOKE EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) FROM app_operator;
+    REVOKE EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) FROM app_operator;
+    RAISE WARNING 'app_operator can log in or has a powerful role attribute, so it was not given the account functions: remove the attribute or drop the role, then provision again';
+    RETURN;
+  END IF;
+  GRANT USAGE ON SCHEMA public TO app_operator;
+  GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) TO app_operator;
+  GRANT EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) TO app_operator;
+  SELECT string_agg(DISTINCT m.member::regrole::text, ', ') INTO v_members
+    FROM pg_auth_members m
+    WHERE m.roleid = 'app_operator'::regrole AND (m.inherit_option OR m.set_option);
+  IF v_members IS NOT NULL THEN
+    RAISE NOTICE 'members of app_operator can grant and withdraw accounts: %', v_members;
   END IF;
 END $$;
 
 -- Takes back the grant earlier versions of this file made. A REVOKE by a role
--- that may not revoke only warns, and membership in app_operator would undo it,
--- so check the result and fail loudly. An owner or superuser is exempt.
+-- that may not revoke only warns, and any membership in app_operator (without
+-- INHERIT, or ADMIN only) lets the runtime role get it back, so check both and
+-- fail loudly. An owner or superuser is exempt. A failure under runMigrations(),
+-- which sends this file as one query, rolls back all of it, the REVOKE included,
+-- after the migrations have committed; under psql the earlier statements stay.
 REVOKE EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) FROM app_user;
 REVOKE EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) FROM app_user;
 DO $$ BEGIN
@@ -160,8 +184,10 @@ DO $$ BEGIN
     SELECT 1 FROM pg_proc p
     WHERE p.oid IN ('auth_grant_account(uuid, uuid, text)'::regprocedure,
                     'auth_withdraw_account(uuid, uuid)'::regprocedure)
-      AND has_function_privilege('app_user', p.oid, 'EXECUTE')
       AND NOT pg_has_role('app_user', p.proowner, 'MEMBER')
+      AND (has_function_privilege('app_user', p.oid, 'EXECUTE')
+        OR EXISTS (SELECT 1 FROM pg_roles r
+                   WHERE r.rolname = 'app_operator' AND pg_has_role('app_user', r.oid, 'MEMBER')))
   ) THEN
     RAISE EXCEPTION 'app_user can still grant or withdraw accounts: remove its membership in app_operator, or provision as the function owner';
   END IF;

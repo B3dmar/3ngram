@@ -11,9 +11,11 @@
 // KEEP grantAccount AND withdrawAccount OFF EVERY REQUEST PATH. Only the owner
 // and members of app_operator may execute their functions (provision-roles.sql),
 // so they run in an operator process whose DATABASE_URL logs in as such a
-// member. The runtime role gets a permission error. app_operator alone can do
-// nothing else: an operator process that also lists, or revokes tokens after a
-// withdrawal, needs a login that is a member of app_user too.
+// member. The runtime role gets a permission error. app_operator can do nothing
+// else: list, and revoke tokens after a withdrawal, on the runtime connection. A
+// login in app_user too would reach every tenant's data. Keep grant calls paused
+// until migration 0063 and provisioning have run: before 0063 nothing refuses
+// an unverified account.
 //
 // Each call is its own transaction, which is the lock order the migration
 // documents: users rows in id order, then grant rows.
@@ -24,7 +26,7 @@ import {
   isCheckViolation,
   isForeignKeyViolation,
   isInsufficientPrivilege,
-  isPrerequisiteState,
+  isUnverifiedAccount,
 } from './pg-errors.js'
 
 /** Say what a permission error here means: the wrong database login. */
@@ -42,8 +44,11 @@ function operatorError(error: unknown): unknown {
  * `unverified_account` when the account has no verified email.
  */
 export class AccountGrantRefusedError extends Error {
-  constructor(readonly reason: 'same_user' | 'unknown_or_erased' | 'unverified_account') {
-    super(`account grant refused: ${reason}`)
+  constructor(
+    readonly reason: 'same_user' | 'unknown_or_erased' | 'unverified_account',
+    options?: ErrorOptions,
+  ) {
+    super(`account grant refused: ${reason}`, options)
     this.name = 'AccountGrantRefusedError'
   }
 }
@@ -96,9 +101,11 @@ export async function grantAccount(
     return result.rows[0]?.inserted === true
   } catch (error) {
     // The label was parsed above, so a check violation here is the equal ids.
-    if (isCheckViolation(error)) throw new AccountGrantRefusedError('same_user')
-    if (isForeignKeyViolation(error)) throw new AccountGrantRefusedError('unknown_or_erased')
-    if (isPrerequisiteState(error)) throw new AccountGrantRefusedError('unverified_account')
+    const refused = (reason: AccountGrantRefusedError['reason']) =>
+      new AccountGrantRefusedError(reason, { cause: error })
+    if (isCheckViolation(error)) throw refused('same_user')
+    if (isForeignKeyViolation(error)) throw refused('unknown_or_erased')
+    if (isUnverifiedAccount(error)) throw refused('unverified_account')
     throw operatorError(error)
   }
 }
@@ -109,7 +116,7 @@ export async function grantAccount(
  * that account stay live until the caller ends them with revokeActorGrant
  * (from @3ngram/core/auth),
  * AFTER this call has returned (it has then committed), retried until it
- * succeeds. That needs app_user's privileges, which app_operator lacks.
+ * succeeds. It runs on the runtime connection: app_operator cannot.
  */
 export async function withdrawAccount(
   loginUserId: string,
