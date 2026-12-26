@@ -1,0 +1,1702 @@
+{
+  "version": 1,
+  "now": "2026-12-26T04:30:00.000Z",
+  "candidates": {
+    "singles": [],
+    "neighbours": [],
+    "pairs": [
+      {
+        "newer": {
+          "id": "cdadf2b6-2b27-407c-87cf-c0a2ad822220",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Boiler service",
+          "content": "To keep the warranty valid, the boiler only has to be serviced once in every two years.",
+          "recordedAt": "2026-03-31T13:44:54.782Z",
+          "lastTouchedAt": "2026-03-31T13:44:54.782Z"
+        },
+        "older": {
+          "id": "83d5982e-56ea-43b2-84e2-a35d5d0b5a37",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Boiler service",
+          "content": "The boiler needs servicing every twelve months to keep the warranty.",
+          "recordedAt": "2025-10-21T09:04:27.379Z",
+          "lastTouchedAt": "2025-10-21T09:04:27.379Z"
+        },
+        "similarity": 0.9196,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "72ff7259-4bfb-4342-b122-e845db8334e8",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "theatre",
+          "topic": "Ticket refunds",
+          "content": "The committee scrapped refunds: any ticket can only be exchanged for another date.",
+          "recordedAt": "2026-03-10T07:32:26.263Z",
+          "lastTouchedAt": "2026-03-10T07:32:26.263Z"
+        },
+        "older": {
+          "id": "5a83e6cb-fafb-4f22-9563-01223cb4fa5a",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "theatre",
+          "topic": "Ticket refunds",
+          "content": "Tickets can be refunded up to seven days before the performance, minus a 2 euro fee.",
+          "recordedAt": "2025-04-02T11:39:35.288Z",
+          "lastTouchedAt": "2025-04-02T11:39:35.288Z"
+        },
+        "similarity": 0.9166,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "fb71975e-086e-453f-8f99-fc7802521e07",
+          "memoryType": "preference",
+          "scope": "personal",
+          "project": null,
+          "topic": "Morning coffee",
+          "content": "Doctor's advice: I've cut down to a single cup of filter coffee in the morning and I'm sticking with it.",
+          "recordedAt": "2026-07-07T19:18:17.151Z",
+          "lastTouchedAt": "2026-07-07T19:18:17.151Z"
+        },
+        "older": {
+          "id": "a6069a8f-7980-466e-8431-01b76c9ec4c3",
+          "memoryType": "preference",
+          "scope": "personal",
+          "project": null,
+          "topic": "Morning coffee",
+          "content": "I drink two cups of filter coffee before starting work.",
+          "recordedAt": "2025-07-22T08:47:34.836Z",
+          "lastTouchedAt": "2025-07-22T08:47:34.836Z"
+        },
+        "similarity": 0.9149,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "b09ee18c-8e2a-4d50-ac55-d43d097dfb0c",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "rowing-club",
+          "topic": "Boathouse access",
+          "content": "Since the break-in, the last crew to leave the boathouse signs the logbook by the door.",
+          "recordedAt": "2026-03-03T09:22:30.607Z",
+          "lastTouchedAt": "2026-03-03T09:22:30.607Z"
+        },
+        "older": {
+          "id": "655dc985-156e-4e27-a81b-c5bb0609c41e",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "rowing-club",
+          "topic": "Boathouse access",
+          "content": "The boathouse is unlocked at 06:00 for early crews.",
+          "recordedAt": "2025-06-03T16:13:12.221Z",
+          "lastTouchedAt": "2025-06-03T16:13:12.221Z"
+        },
+        "similarity": 0.9145,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "db4611d1-095a-49ad-84ee-ef456c5a2a58",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "rowing-club",
+          "topic": "Membership count",
+          "content": "Treasurer's report at this spring's meeting: 97 paying members at the club.",
+          "recordedAt": "2026-04-14T09:49:35.777Z",
+          "lastTouchedAt": "2026-04-14T09:49:35.777Z"
+        },
+        "older": {
+          "id": "d3beb2f9-2e19-4529-bb36-e6adb20f5b14",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "rowing-club",
+          "topic": "Membership count",
+          "content": "The rowing club has 84 paying members.",
+          "recordedAt": "2025-03-25T12:50:11.155Z",
+          "lastTouchedAt": "2025-03-25T12:50:11.155Z"
+        },
+        "similarity": 0.9131,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "f39d7804-7bdb-4132-9576-0be5cadc2e5f",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "farm-shop",
+          "topic": "Returns",
+          "content": "We've changed the rule for cheese: it can only be returned on the day of purchase.",
+          "recordedAt": "2026-08-18T18:18:14.428Z",
+          "lastTouchedAt": "2026-08-18T18:18:14.428Z"
+        },
+        "older": {
+          "id": "05a1eec4-c604-466a-8793-af4845d4474f",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "farm-shop",
+          "topic": "Returns",
+          "content": "Unopened goods can be returned within 14 days with a receipt.",
+          "recordedAt": "2026-01-21T11:17:11.861Z",
+          "lastTouchedAt": "2026-01-21T11:17:11.861Z"
+        },
+        "similarity": 0.9089,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "65b49dd6-a6d9-4466-9e9e-fdd62f639528",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "consulting",
+          "topic": "Travel booking",
+          "content": "Ines has a back injury, so from now on we book first class for Ines.",
+          "recordedAt": "2026-07-14T11:33:06.482Z",
+          "lastTouchedAt": "2026-07-14T11:33:06.482Z"
+        },
+        "older": {
+          "id": "6072f143-5a96-4b64-a3e7-d68ee4e7cde6",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "consulting",
+          "topic": "Travel booking",
+          "content": "Book second-class rail for all work travel.",
+          "recordedAt": "2025-10-28T19:31:59.770Z",
+          "lastTouchedAt": "2025-10-28T19:31:59.770Z"
+        },
+        "similarity": 0.9085,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "11cd6adb-3938-41fe-a7e3-321290532db6",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "nursery",
+          "topic": "Outdoor play",
+          "content": "For December and January, while the yard is icy and dark early, outdoor play moves to 20 minutes.",
+          "recordedAt": "2026-11-02T08:01:01.764Z",
+          "lastTouchedAt": "2026-11-02T08:01:01.764Z"
+        },
+        "older": {
+          "id": "72b355a1-9884-4564-aff2-59acb0743956",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "nursery",
+          "topic": "Outdoor play",
+          "content": "Children play outside for 45 minutes every morning.",
+          "recordedAt": "2025-05-20T12:18:24.800Z",
+          "lastTouchedAt": "2025-05-20T12:18:24.800Z"
+        },
+        "similarity": 0.9082,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "f68281ce-d787-458c-91ba-acef14b2a2cb",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "House age",
+          "content": "The house dates from 1954; the surveyor's notes give that as the year it was built.",
+          "recordedAt": "2026-11-03T17:09:59.711Z",
+          "lastTouchedAt": "2026-11-03T17:09:59.711Z"
+        },
+        "older": {
+          "id": "bd7585b0-4ad9-403d-b024-de4f0e31f5a6",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "House age",
+          "content": "Our house was built in 1928, going by the deeds.",
+          "recordedAt": "2025-08-26T14:40:37.314Z",
+          "lastTouchedAt": "2025-08-26T14:40:37.314Z"
+        },
+        "similarity": 0.9074,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "b758f02f-1449-4d09-9fe1-febbee625731",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "village-hall",
+          "topic": "Hall capacity",
+          "content": "According to the licence pinned in the kitchen, the village hall may seat up to 120 guests.",
+          "recordedAt": "2026-05-19T13:21:52.775Z",
+          "lastTouchedAt": "2026-05-19T13:21:52.775Z"
+        },
+        "older": {
+          "id": "d587a8ad-52cd-4451-9272-b12d10f02bd9",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "village-hall",
+          "topic": "Hall capacity",
+          "content": "The village hall is licensed for 80 seated guests.",
+          "recordedAt": "2025-07-08T12:55:06.226Z",
+          "lastTouchedAt": "2025-07-08T12:55:06.226Z"
+        },
+        "similarity": 0.9045,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "b5924ee4-8147-4f7c-9fd5-8d131999d914",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "radio-show",
+          "topic": "Script style",
+          "content": "Spell out tricky surnames phonetically in the margin of the programme script.",
+          "recordedAt": "2026-05-13T07:47:40.034Z",
+          "lastTouchedAt": "2026-05-13T07:47:40.034Z"
+        },
+        "older": {
+          "id": "0eddd943-ea49-479a-b718-f50ec7af628d",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "radio-show",
+          "topic": "Script style",
+          "content": "Write the programme links in short sentences that can be read in one breath.",
+          "recordedAt": "2026-02-25T18:59:09.218Z",
+          "lastTouchedAt": "2026-02-25T18:59:09.218Z"
+        },
+        "similarity": 0.9037,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "ae8d5716-ffca-4f05-bbe1-f9b8aa440352",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "radio-show",
+          "topic": "Interview length",
+          "content": "Listeners kept asking for more, so Sunday guest interviews get half an hour going forward.",
+          "recordedAt": "2026-04-28T07:47:27.299Z",
+          "lastTouchedAt": "2026-04-28T07:47:27.299Z"
+        },
+        "older": {
+          "id": "b2ec6d79-04bb-4998-b2ab-4bd293c9b095",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "radio-show",
+          "topic": "Interview length",
+          "content": "Keep guest interviews on the Sunday programme to 20 minutes.",
+          "recordedAt": "2025-05-27T09:31:54.649Z",
+          "lastTouchedAt": "2025-05-27T09:31:54.649Z"
+        },
+        "similarity": 0.899,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "55f64015-ebb5-4fc3-a514-3f94cab17f3c",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "hotel-desk",
+          "topic": "Staff meal vouchers",
+          "content": "Meal vouchers are widened: everyone on any shift now gets 9 euros.",
+          "recordedAt": "2026-02-17T13:37:02.218Z",
+          "lastTouchedAt": "2026-02-17T13:37:02.218Z"
+        },
+        "older": {
+          "id": "05b53b57-ccf6-4628-b4e7-2c096144e049",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "hotel-desk",
+          "topic": "Staff meal vouchers",
+          "content": "Night porters get a 7 euro meal voucher for each shift they work.",
+          "recordedAt": "2025-03-11T17:19:52.763Z",
+          "lastTouchedAt": "2025-03-11T17:19:52.763Z"
+        },
+        "similarity": 0.8978,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "0e468527-667d-4436-8ea1-8c814d481879",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Allotment water",
+          "content": "The taps at the allotment stay on all year round, so there is water even in the depths of winter.",
+          "recordedAt": "2026-12-15T11:54:07.279Z",
+          "lastTouchedAt": "2026-12-15T11:54:07.279Z"
+        },
+        "older": {
+          "id": "5fc54638-cedf-4425-aa1c-a7b4a56b864d",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Allotment water",
+          "content": "The water at the allotment is shut off from November to March.",
+          "recordedAt": "2026-10-20T16:00:04.727Z",
+          "lastTouchedAt": "2026-10-20T16:00:04.727Z"
+        },
+        "similarity": 0.8954,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "cb5d4342-6507-4127-a2a7-96d33820ea76",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Flat rent",
+          "content": "Signed the flat renewal today: 985 euros a month.",
+          "recordedAt": "2026-01-27T08:23:47.375Z",
+          "lastTouchedAt": "2026-01-27T08:23:47.375Z"
+        },
+        "older": {
+          "id": "01f4b052-be2b-427f-9efd-8fce55ab9d18",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Flat rent",
+          "content": "Rent on the flat is 940 euros a month.",
+          "recordedAt": "2025-02-25T13:16:08.330Z",
+          "lastTouchedAt": "2025-02-25T13:16:08.330Z"
+        },
+        "similarity": 0.894,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "395138b9-0db8-4449-8600-0c05596338b5",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Grandmother's birth town",
+          "content": "Grandma Ottilie was born in the fishing village of Sell, on the coast.",
+          "recordedAt": "2026-02-10T20:56:04.612Z",
+          "lastTouchedAt": "2026-02-10T20:56:04.612Z"
+        },
+        "older": {
+          "id": "68e8403c-bc77-4fa2-a271-1b8ee4f2fe97",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Grandmother's birth town",
+          "content": "Grandma Ottilie was born in Varnholt, a market town in the hills.",
+          "recordedAt": "2025-04-29T17:50:39.501Z",
+          "lastTouchedAt": "2025-04-29T17:50:39.501Z"
+        },
+        "similarity": 0.894,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "ebfa0a9c-1a05-47db-bd8f-0b788344648a",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "orchestra",
+          "topic": "Rehearsal venue",
+          "content": "The library basement flooded and we've given it up for good; Monday wind rehearsals are in the school gym.",
+          "recordedAt": "2026-01-20T14:15:16.428Z",
+          "lastTouchedAt": "2026-01-20T14:15:16.428Z"
+        },
+        "older": {
+          "id": "0abc9cab-5665-44f6-8ee1-276bb6bf11c1",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "orchestra",
+          "topic": "Rehearsal venue",
+          "content": "The wind section rehearses in the library basement on Monday evenings.",
+          "recordedAt": "2025-02-18T19:04:02.187Z",
+          "lastTouchedAt": "2025-02-18T19:04:02.187Z"
+        },
+        "similarity": 0.8917,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "5f01700e-6ace-419a-b2aa-1a96f1fa4aa3",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "catering",
+          "topic": "Ferrand deposit",
+          "content": "For the Ferrand wedding catering, the couple put down a deposit of 950 euros when they signed.",
+          "recordedAt": "2026-10-06T09:18:01.954Z",
+          "lastTouchedAt": "2026-10-06T09:18:01.954Z"
+        },
+        "older": {
+          "id": "834ed8e6-6aed-476c-ae7c-2c3777e7076a",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "catering",
+          "topic": "Ferrand deposit",
+          "content": "The deposit the Ferrand couple paid for their wedding catering was 600 euros.",
+          "recordedAt": "2025-11-25T20:05:41.411Z",
+          "lastTouchedAt": "2025-11-25T20:05:41.411Z"
+        },
+        "similarity": 0.8915,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "138a219a-e1b4-4539-9c91-18a5575d739e",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Running injury",
+          "content": "New this month: my right ankle feels stiff first thing in the morning.",
+          "recordedAt": "2026-08-25T15:13:34.072Z",
+          "lastTouchedAt": "2026-08-25T15:13:34.072Z"
+        },
+        "older": {
+          "id": "e9b78b2f-417e-4e69-aa5f-50d1902d3414",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Running injury",
+          "content": "My left knee aches after runs longer than 10 km.",
+          "recordedAt": "2025-12-16T12:56:20.223Z",
+          "lastTouchedAt": "2025-12-16T12:56:20.223Z"
+        },
+        "similarity": 0.8894,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "a444377f-fb81-4835-be42-b7c0299948af",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Van insurance",
+          "content": "Paid the camper van insurance renewal, 668 euros for the year.",
+          "recordedAt": "2026-11-24T11:05:55.641Z",
+          "lastTouchedAt": "2026-11-24T11:05:55.641Z"
+        },
+        "older": {
+          "id": "6238360d-9bd8-475a-acb5-45ab177da0bc",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Van insurance",
+          "content": "Insurance on the camper van is 610 euros a year.",
+          "recordedAt": "2025-11-18T13:20:09.900Z",
+          "lastTouchedAt": "2025-11-18T13:20:09.900Z"
+        },
+        "similarity": 0.8882,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "f3758bcf-16c8-43b4-bb59-2ee7cc5ed332",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "farm-shop",
+          "topic": "Egg order",
+          "content": "Winter demand is down, so I've lowered the standing Hollin egg order to 25 dozen a week.",
+          "recordedAt": "2026-12-01T17:35:56.379Z",
+          "lastTouchedAt": "2026-12-01T17:35:56.379Z"
+        },
+        "older": {
+          "id": "d1bcb1c8-4397-484b-b85c-fca0a00ee520",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "farm-shop",
+          "topic": "Egg order",
+          "content": "Order 40 dozen eggs from the Hollin farm each week.",
+          "recordedAt": "2026-04-07T19:55:12.204Z",
+          "lastTouchedAt": "2026-04-07T19:55:12.204Z"
+        },
+        "similarity": 0.8873,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "df24f5b8-d21d-4cc4-8b86-cad7fa467009",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "school-office",
+          "topic": "Trip consent",
+          "content": "The school trip consent form has a line for the phone number of a second emergency contact.",
+          "recordedAt": "2026-10-27T20:42:12.175Z",
+          "lastTouchedAt": "2026-10-27T20:42:12.175Z"
+        },
+        "older": {
+          "id": "ac5b3de6-a2ab-440d-b6a7-01bace9c1290",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "school-office",
+          "topic": "Trip consent",
+          "content": "Parents sign a consent form for every school trip.",
+          "recordedAt": "2025-09-23T08:45:01.943Z",
+          "lastTouchedAt": "2025-09-23T08:45:01.943Z"
+        },
+        "similarity": 0.8837,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "49cb7f30-e696-46ff-bb14-8b36a439fe06",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "bakery",
+          "topic": "Sourdough price",
+          "content": "Price board as of this morning: large sourdough 5.90 euros.",
+          "recordedAt": "2026-12-08T12:34:48.035Z",
+          "lastTouchedAt": "2026-12-08T12:34:48.035Z"
+        },
+        "older": {
+          "id": "3503f9f7-c2da-4594-9a26-7794b93dde30",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "bakery",
+          "topic": "Sourdough price",
+          "content": "A large sourdough loaf costs 5.40 euros in the shop.",
+          "recordedAt": "2025-10-14T09:17:38.434Z",
+          "lastTouchedAt": "2025-10-14T09:17:38.434Z"
+        },
+        "similarity": 0.8815,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "7040c2e8-2dff-4de6-a427-d7e9a331c4ef",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "football-club",
+          "topic": "Under-12 cup final",
+          "content": "Last spring the under-12s lost the county cup final on penalties, after a goalless match.",
+          "recordedAt": "2026-08-04T19:40:31.648Z",
+          "lastTouchedAt": "2026-08-04T19:40:31.648Z"
+        },
+        "older": {
+          "id": "46de9fe8-1c7d-4d35-b760-3400cde64d57",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "football-club",
+          "topic": "Under-12 cup final",
+          "content": "The under-12s won last spring's county cup final 3 to 1.",
+          "recordedAt": "2026-05-05T11:58:17.688Z",
+          "lastTouchedAt": "2026-05-05T11:58:17.688Z"
+        },
+        "similarity": 0.8784,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "d66f0873-1737-409f-a0a9-87226593007e",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "architect-office",
+          "topic": "Project lead",
+          "content": "Noor has handed the harbour library drawings over to Benedek, who leads them from here.",
+          "recordedAt": "2026-11-17T16:52:40.659Z",
+          "lastTouchedAt": "2026-11-17T16:52:40.659Z"
+        },
+        "older": {
+          "id": "6545c901-a143-483a-bf87-8dd874ab046b",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "architect-office",
+          "topic": "Project lead",
+          "content": "Noor Vashti is the lead on the harbour library drawings.",
+          "recordedAt": "2025-12-02T09:21:50.380Z",
+          "lastTouchedAt": "2025-12-02T09:21:50.380Z"
+        },
+        "similarity": 0.878,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "f0416265-19bb-4f70-b307-3790f1528a83",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "hostel",
+          "topic": "Breakfast",
+          "content": "Breakfast costs 6 euros and can be added at check-in or the evening before.",
+          "recordedAt": "2026-02-03T17:45:17.406Z",
+          "lastTouchedAt": "2026-02-03T17:45:17.406Z"
+        },
+        "older": {
+          "id": "5aedf56c-92e6-4942-953b-30f18552f70d",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "hostel",
+          "topic": "Breakfast",
+          "content": "Breakfast is served in the common room from 07:30 to 10:00.",
+          "recordedAt": "2025-03-18T16:11:42.760Z",
+          "lastTouchedAt": "2025-03-18T16:11:42.760Z"
+        },
+        "similarity": 0.8768,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "7529d7eb-9535-48c1-bad1-74c0663d3309",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "hotel-desk",
+          "topic": "Check-out time",
+          "content": "From June on, guests in the garden suites can stay until 13:00 before checking out.",
+          "recordedAt": "2026-05-05T11:46:24.969Z",
+          "lastTouchedAt": "2026-05-05T11:46:24.969Z"
+        },
+        "older": {
+          "id": "314a2d55-c284-4fcd-9c14-5813a2e17ca2",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "hotel-desk",
+          "topic": "Check-out time",
+          "content": "Guests check out by 11:00.",
+          "recordedAt": "2025-04-08T13:31:55.898Z",
+          "lastTouchedAt": "2025-04-08T13:31:55.898Z"
+        },
+        "similarity": 0.8718,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "73be6068-36ef-444d-a8ee-398841becc6a",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "translation",
+          "topic": "Delivery format",
+          "content": "Layouts kept breaking, so I've gone over to PDF for every finished translation.",
+          "recordedAt": "2026-09-08T13:49:41.653Z",
+          "lastTouchedAt": "2026-09-08T13:49:41.653Z"
+        },
+        "older": {
+          "id": "09ea6e6e-8d35-4a8f-ac89-0b7d38239152",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "translation",
+          "topic": "Delivery format",
+          "content": "Send all finished translations to clients as Word files.",
+          "recordedAt": "2026-01-14T16:40:12.926Z",
+          "lastTouchedAt": "2026-01-14T16:40:12.926Z"
+        },
+        "similarity": 0.8703,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "1c5559ed-6d4e-46d5-b2de-4af2f169c591",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "clinic",
+          "topic": "Appointment reminders",
+          "content": "Too many missed slots: we now text all patients two days before any appointment.",
+          "recordedAt": "2026-06-02T13:44:24.105Z",
+          "lastTouchedAt": "2026-06-02T13:44:24.105Z"
+        },
+        "older": {
+          "id": "7ee34fb8-3775-47b1-b06e-8b61687270f7",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "clinic",
+          "topic": "Appointment reminders",
+          "content": "Send a text reminder the day before to patients booked for a first physiotherapy session.",
+          "recordedAt": "2025-08-19T14:00:21.449Z",
+          "lastTouchedAt": "2025-08-19T14:00:21.449Z"
+        },
+        "similarity": 0.8685,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "1adf1695-2ec2-426a-b13a-7c278675e806",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "garden-centre",
+          "topic": "Watering rota",
+          "content": "Petra looks after watering in the glasshouses from October to the end of winter.",
+          "recordedAt": "2025-10-07T14:20:35.191Z",
+          "lastTouchedAt": "2025-10-07T14:20:35.191Z"
+        },
+        "older": {
+          "id": "ff9776ce-8c41-40f2-b54d-e0255392d4e2",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "garden-centre",
+          "topic": "Watering rota",
+          "content": "Jory waters the outdoor benches during the summer of 2025.",
+          "recordedAt": "2025-04-22T14:21:32.185Z",
+          "lastTouchedAt": "2025-04-22T14:21:32.185Z"
+        },
+        "similarity": 0.8669,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "1352d893-36bc-442f-9635-4ca0b5d9b9a2",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "print-shop",
+          "topic": "Paper supplier",
+          "content": "Wendle & Bray shut their trade counter; card stock comes from Ostrey Paper these days.",
+          "recordedAt": "2026-09-22T20:56:58.167Z",
+          "lastTouchedAt": "2026-09-22T20:56:58.167Z"
+        },
+        "older": {
+          "id": "6d5c6037-74b7-4236-955c-1d7f2a65e117",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "print-shop",
+          "topic": "Paper supplier",
+          "content": "Our card stock comes from Wendle & Bray, ordered every other Monday.",
+          "recordedAt": "2025-10-09T20:22:18.019Z",
+          "lastTouchedAt": "2025-10-09T20:22:18.019Z"
+        },
+        "similarity": 0.8661,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "c4b23a27-c46e-4bd1-90ec-592df5626ee2",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "catering",
+          "topic": "Order notice",
+          "content": "Starting this autumn, orders for more than 60 people need two weeks' notice.",
+          "recordedAt": "2026-09-10T19:14:35.511Z",
+          "lastTouchedAt": "2026-09-10T19:14:35.511Z"
+        },
+        "older": {
+          "id": "c41353a2-c86d-4f74-a8fa-f1ec41901362",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "catering",
+          "topic": "Order notice",
+          "content": "Catering orders need five days' notice.",
+          "recordedAt": "2025-02-12T12:30:27.549Z",
+          "lastTouchedAt": "2025-02-12T12:30:27.549Z"
+        },
+        "similarity": 0.8645,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "d19deea2-4465-4631-9df5-9e4730fe313f",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "museum",
+          "topic": "Guided tour length",
+          "content": "We trimmed the textile museum tour after visitor feedback; it runs for an hour.",
+          "recordedAt": "2026-02-24T07:26:18.433Z",
+          "lastTouchedAt": "2026-02-24T07:26:18.433Z"
+        },
+        "older": {
+          "id": "4d5a6397-74a0-42f0-9c87-8f2c12dc7198",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "museum",
+          "topic": "Guided tour length",
+          "content": "The guided tour of the textile museum lasts 90 minutes.",
+          "recordedAt": "2025-04-15T16:51:04.407Z",
+          "lastTouchedAt": "2025-04-15T16:51:04.407Z"
+        },
+        "similarity": 0.8565,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "9e983d1f-b474-4113-a96b-cd381a014ef9",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "architect-office",
+          "topic": "Listed status",
+          "content": "The mill house we have under survey is not listed and carries no heritage protection of any kind.",
+          "recordedAt": "2026-05-26T08:17:55.414Z",
+          "lastTouchedAt": "2026-05-26T08:17:55.414Z"
+        },
+        "older": {
+          "id": "106eb3f0-b23c-4953-a104-db2b9ea6318e",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "architect-office",
+          "topic": "Listed status",
+          "content": "The mill house we're surveying is a listed building.",
+          "recordedAt": "2025-09-30T12:45:35.679Z",
+          "lastTouchedAt": "2025-09-30T12:45:35.679Z"
+        },
+        "similarity": 0.8561,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "9d4597a3-5891-4da6-81f4-433aa2fe40d1",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "garden-centre",
+          "topic": "Courtyard olive",
+          "content": "The courtyard olive tree at the garden centre went into the ground in 2014, according to the planting notes.",
+          "recordedAt": "2026-07-28T18:37:00.908Z",
+          "lastTouchedAt": "2026-07-28T18:37:00.908Z"
+        },
+        "older": {
+          "id": "597a19ec-95e5-48df-bb76-279ce550cd4f",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "garden-centre",
+          "topic": "Courtyard olive",
+          "content": "The big olive tree in the garden centre courtyard was planted in 2009, the year the café opened.",
+          "recordedAt": "2026-03-17T13:04:57.141Z",
+          "lastTouchedAt": "2026-03-17T13:04:57.141Z"
+        },
+        "similarity": 0.8552,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "99db4b08-7734-43b9-a563-26b16a444d92",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "translation",
+          "topic": "Rates",
+          "content": "We agreed at Tuesday's catch-up that registered charity clients now pay 0.10 euros a word.",
+          "recordedAt": "2026-03-24T11:09:09.905Z",
+          "lastTouchedAt": "2026-03-24T11:09:09.905Z"
+        },
+        "older": {
+          "id": "da6dbed0-6932-46c4-91c4-7e8611598692",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "translation",
+          "topic": "Rates",
+          "content": "Translation is billed at 0.14 euros a word.",
+          "recordedAt": "2025-06-17T08:37:46.599Z",
+          "lastTouchedAt": "2025-06-17T08:37:46.599Z"
+        },
+        "similarity": 0.8535,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "db367852-91bf-4701-9a92-19d00776a931",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "vet-practice",
+          "topic": "Consultation length",
+          "content": "Rabbits and other small animals are the exception: book a 30-minute consultation slot, as handling takes longer.",
+          "recordedAt": "2026-04-01T17:52:18.174Z",
+          "lastTouchedAt": "2026-04-01T17:52:18.174Z"
+        },
+        "older": {
+          "id": "1e5bc1f1-5b7d-4455-8405-436cd2b98898",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "vet-practice",
+          "topic": "Consultation length",
+          "content": "Book 15 minutes for each consultation.",
+          "recordedAt": "2025-07-15T14:36:29.939Z",
+          "lastTouchedAt": "2025-07-15T14:36:29.939Z"
+        },
+        "similarity": 0.8521,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "03b354c6-918f-49a6-b899-18be31806588",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "clinic",
+          "topic": "Kidney panel",
+          "content": "No fasting is needed before blood is drawn for the Marrow Lane lab's kidney panel.",
+          "recordedAt": "2026-09-01T07:36:53.187Z",
+          "lastTouchedAt": "2026-09-01T07:36:53.187Z"
+        },
+        "older": {
+          "id": "facf4699-5163-4866-be81-128fe5d8f6de",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "clinic",
+          "topic": "Kidney panel",
+          "content": "The Marrow Lane lab's kidney panel needs the animal or patient to have fasted for twelve hours.",
+          "recordedAt": "2025-05-13T08:26:10.785Z",
+          "lastTouchedAt": "2025-05-13T08:26:10.785Z"
+        },
+        "similarity": 0.8491,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "838038ff-2688-4d78-b79a-caa1dfea59eb",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "nursery",
+          "topic": "Pick-up authorisation",
+          "content": "We've tightened pick-up: a call won't do, the parent has to name the other adult in writing and that person shows ID.",
+          "recordedAt": "2026-11-09T10:21:41.234Z",
+          "lastTouchedAt": "2026-11-09T10:21:41.234Z"
+        },
+        "older": {
+          "id": "b053f52f-0e5b-443d-9055-726a2dbdfb3b",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "nursery",
+          "topic": "Pick-up authorisation",
+          "content": "A phone call from a parent is enough to let another adult collect a child.",
+          "recordedAt": "2026-02-04T19:52:59.389Z",
+          "lastTouchedAt": "2026-02-04T19:52:59.389Z"
+        },
+        "similarity": 0.847,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "6aa6ee70-9401-46e8-a13c-9a6cec5af8a9",
+          "memoryType": "decision",
+          "scope": "personal",
+          "project": null,
+          "topic": "Holiday savings",
+          "content": "We've bumped the lake trip savings up to 220 euros a month.",
+          "recordedAt": "2026-10-01T14:42:05.017Z",
+          "lastTouchedAt": "2026-10-01T14:42:05.017Z"
+        },
+        "older": {
+          "id": "cbadf4d6-aa5f-44e0-8b25-1b1faf7ef804",
+          "memoryType": "decision",
+          "scope": "personal",
+          "project": null,
+          "topic": "Holiday savings",
+          "content": "Put 150 euros a month aside for the trip to the lakes.",
+          "recordedAt": "2026-03-01T18:52:36.810Z",
+          "lastTouchedAt": "2026-03-01T18:52:36.810Z"
+        },
+        "similarity": 0.8454,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "3b8c626d-5cc9-4bcd-b029-bffe62a767b6",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "vet-practice",
+          "topic": "Saturday opening",
+          "content": "Saturday hours have been cut back: the surgery shuts at 11 these days, still opening at 9.",
+          "recordedAt": "2026-05-12T10:12:38.111Z",
+          "lastTouchedAt": "2026-05-12T10:12:38.111Z"
+        },
+        "older": {
+          "id": "cf4b4c49-70d6-4c72-a569-d7e5b62f040c",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "vet-practice",
+          "topic": "Saturday opening",
+          "content": "The surgery is open on Saturdays from 9 to 13.",
+          "recordedAt": "2025-06-10T20:15:47.910Z",
+          "lastTouchedAt": "2025-06-10T20:15:47.910Z"
+        },
+        "similarity": 0.8445,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "e04104bb-9d2e-407c-bca6-9aa7b93fa2f6",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Recycling drop-off",
+          "content": "The bottle bank behind the Ferris Road supermarket has been taken away, so glass goes to the depot by the station.",
+          "recordedAt": "2026-10-13T12:31:37.547Z",
+          "lastTouchedAt": "2026-10-13T12:31:37.547Z"
+        },
+        "older": {
+          "id": "ac650582-664c-40b8-8d04-e0a406085a3d",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Recycling drop-off",
+          "content": "Glass goes to the bottle bank behind the supermarket on Ferris Road.",
+          "recordedAt": "2025-11-05T20:55:15.487Z",
+          "lastTouchedAt": "2025-11-05T20:55:15.487Z"
+        },
+        "similarity": 0.8417,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "955b36d6-f42e-4af4-98f3-b579279ac046",
+          "memoryType": "decision",
+          "scope": "personal",
+          "project": null,
+          "topic": "Dog food",
+          "content": "Biscuit turned out to be allergic to chicken and is on the fish kibble, two scoops as before.",
+          "recordedAt": "2026-06-16T09:34:42.677Z",
+          "lastTouchedAt": "2026-06-16T09:34:42.677Z"
+        },
+        "older": {
+          "id": "655d5466-8267-4d82-a282-9c1730fa5e44",
+          "memoryType": "decision",
+          "scope": "personal",
+          "project": null,
+          "topic": "Dog food",
+          "content": "Biscuit eats the chicken kibble, two scoops a day.",
+          "recordedAt": "2025-08-05T14:03:40.971Z",
+          "lastTouchedAt": "2025-08-05T14:03:40.971Z"
+        },
+        "similarity": 0.841,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "052f3993-b3ad-484c-b904-b7aa56f85d39",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "theatre",
+          "topic": "Lighting rig owner",
+          "content": "The studio theatre's lighting rig is the property of the building's landlord.",
+          "recordedAt": "2026-08-11T15:03:26.247Z",
+          "lastTouchedAt": "2026-08-11T15:03:26.247Z"
+        },
+        "older": {
+          "id": "c4914c66-f4db-4b7e-b05b-97bbdb6bd52b",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "theatre",
+          "topic": "Lighting rig owner",
+          "content": "The lighting rig in the studio theatre belongs to the theatre company.",
+          "recordedAt": "2026-01-06T12:28:43.353Z",
+          "lastTouchedAt": "2026-01-06T12:28:43.353Z"
+        },
+        "similarity": 0.84,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "c4f7deb5-4530-4842-9747-32a78d2ba071",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "bakery",
+          "topic": "Allergen labels",
+          "content": "After the council visit, everything we sell anywhere gets a printed label with all fourteen allergens.",
+          "recordedAt": "2026-04-21T10:11:51.906Z",
+          "lastTouchedAt": "2026-04-21T10:11:51.906Z"
+        },
+        "older": {
+          "id": "c0a1f1e5-5bc9-4d5c-93c0-8a8c6ac4f029",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "bakery",
+          "topic": "Allergen labels",
+          "content": "Cakes sold at the Saturday market stall carry a handwritten card listing nuts and dairy.",
+          "recordedAt": "2025-05-06T09:19:48.136Z",
+          "lastTouchedAt": "2025-05-06T09:19:48.136Z"
+        },
+        "similarity": 0.8382,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "56f3445a-646f-4d97-87bd-06420200134a",
+          "memoryType": "preference",
+          "scope": "personal",
+          "project": null,
+          "topic": "Phone at night",
+          "content": "When Dad is in hospital, calls from my sister ring through at any hour.",
+          "recordedAt": "2026-06-23T20:06:50.272Z",
+          "lastTouchedAt": "2026-06-23T20:06:50.272Z"
+        },
+        "older": {
+          "id": "f6045321-fa98-40bb-a3be-5f0e27d92cef",
+          "memoryType": "preference",
+          "scope": "personal",
+          "project": null,
+          "topic": "Phone at night",
+          "content": "My phone stays on silent from 22:00 to 07:00.",
+          "recordedAt": "2025-11-11T17:33:12.623Z",
+          "lastTouchedAt": "2025-11-11T17:33:12.623Z"
+        },
+        "similarity": 0.8379,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "2fdfd96c-38c8-4279-a14d-49d5f9640c11",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Piano lesson",
+          "content": "Elio's teacher had to reshuffle, so the piano lesson has slid to Thursdays, same time.",
+          "recordedAt": "2026-08-31T11:47:15.679Z",
+          "lastTouchedAt": "2026-08-31T11:47:15.679Z"
+        },
+        "older": {
+          "id": "9e9dc5ba-01a6-4767-a6da-b5ad83b817f1",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Piano lesson",
+          "content": "Elio's piano lesson is on Wednesdays at 16:30.",
+          "recordedAt": "2025-09-03T19:36:42.280Z",
+          "lastTouchedAt": "2025-09-03T19:36:42.280Z"
+        },
+        "similarity": 0.837,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "dd9a3ff9-b749-4e45-8762-f5c022efa304",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "museum",
+          "topic": "Loom date",
+          "content": "The county collection's loom that we have on loan is a model made in the 1890s.",
+          "recordedAt": "2026-04-08T16:35:16.678Z",
+          "lastTouchedAt": "2026-04-08T16:35:16.678Z"
+        },
+        "older": {
+          "id": "a136061e-f0c6-4dea-b1aa-78379c7a9c77",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "museum",
+          "topic": "Loom date",
+          "content": "The loom on loan from the county collection was built in the 1840s.",
+          "recordedAt": "2026-02-11T15:42:18.865Z",
+          "lastTouchedAt": "2026-02-11T15:42:18.865Z"
+        },
+        "similarity": 0.8344,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "2ce69fd9-3b92-4c41-8c3a-b5086721f075",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "school-office",
+          "topic": "Year 4 class size",
+          "content": "Register for the autumn 2026 term: Year 4 has 28 pupils.",
+          "recordedAt": "2026-09-15T20:50:29.615Z",
+          "lastTouchedAt": "2026-09-15T20:50:29.615Z"
+        },
+        "older": {
+          "id": "f4419eb9-c9d7-4f53-91cf-abeabd56707f",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "school-office",
+          "topic": "Year 4 class size",
+          "content": "There are 23 pupils in the Year 4 class.",
+          "recordedAt": "2025-09-09T18:33:21.859Z",
+          "lastTouchedAt": "2025-09-09T18:33:21.859Z"
+        },
+        "similarity": 0.8333,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "e17354ea-4ee1-4a6e-b200-e4c46cb9a04c",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "print-shop",
+          "topic": "Cutter blade",
+          "content": "The last time the guillotine blade was sharpened was in August 2024.",
+          "recordedAt": "2026-01-13T17:27:55.879Z",
+          "lastTouchedAt": "2026-01-13T17:27:55.879Z"
+        },
+        "older": {
+          "id": "37bc32ed-fa67-4e35-b33f-8797efc6f3ff",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "print-shop",
+          "topic": "Cutter blade",
+          "content": "The guillotine blade was last sharpened in November 2024.",
+          "recordedAt": "2025-03-04T08:43:35.852Z",
+          "lastTouchedAt": "2025-03-04T08:43:35.852Z"
+        },
+        "similarity": 0.83,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "8286233c-7029-4c26-bf77-b26b41a62175",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "consulting",
+          "topic": "Kettlewick contact",
+          "content": "Mr Adebanjo has been at Kettlewick since 2021; that was their first year with the firm.",
+          "recordedAt": "2026-06-30T08:04:29.350Z",
+          "lastTouchedAt": "2026-06-30T08:04:29.350Z"
+        },
+        "older": {
+          "id": "42dc54f0-6546-419c-8d70-0ec433de0d34",
+          "memoryType": "preference",
+          "scope": "work",
+          "project": "consulting",
+          "topic": "Kettlewick contact",
+          "content": "Mr Adebanjo at Kettlewick joined the firm in 2018.",
+          "recordedAt": "2025-12-09T18:55:02.728Z",
+          "lastTouchedAt": "2025-12-09T18:55:02.728Z"
+        },
+        "similarity": 0.8298,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "d6089653-4f4a-4998-9b09-333c5c49f507",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Tilda's shoe size",
+          "content": "Had Tilda's feet measured for school boots today: size 29.",
+          "recordedAt": "2026-09-29T15:13:09.801Z",
+          "lastTouchedAt": "2026-09-29T15:13:09.801Z"
+        },
+        "older": {
+          "id": "0dbc9d8b-0fd4-4418-920b-c2d986ee3ed9",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Tilda's shoe size",
+          "content": "Tilda wears a size 27 shoe.",
+          "recordedAt": "2025-09-16T11:35:28.272Z",
+          "lastTouchedAt": "2025-09-16T11:35:28.272Z"
+        },
+        "similarity": 0.8269,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "f65ac27e-1892-4e31-9555-8464f839c611",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "hostel",
+          "topic": "Bed count",
+          "content": "Attic conversion signed off: the hostel sleeps 44.",
+          "recordedAt": "2026-07-21T16:47:16.993Z",
+          "lastTouchedAt": "2026-07-21T16:47:16.993Z"
+        },
+        "older": {
+          "id": "7eb6ff68-8247-4731-adc1-cf16981c7922",
+          "memoryType": "fact",
+          "scope": "work",
+          "project": "hostel",
+          "topic": "Bed count",
+          "content": "The hostel has 36 beds across six rooms.",
+          "recordedAt": "2025-06-24T15:41:48.897Z",
+          "lastTouchedAt": "2025-06-24T15:41:48.897Z"
+        },
+        "similarity": 0.8259,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "7112234e-87a8-4587-bd55-72de29a58626",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Book club",
+          "content": "Whoever hosts the book club chooses the following title and brings it up after dessert.",
+          "recordedAt": "2026-12-09T15:12:46.678Z",
+          "lastTouchedAt": "2026-12-09T15:12:46.678Z"
+        },
+        "older": {
+          "id": "7b185dcc-af84-4d2e-a172-d211b39cd0d0",
+          "memoryType": "fact",
+          "scope": "personal",
+          "project": null,
+          "topic": "Book club",
+          "content": "The book club meets on the second Tuesday of the month.",
+          "recordedAt": "2026-09-02T12:52:53.099Z",
+          "lastTouchedAt": "2026-09-02T12:52:53.099Z"
+        },
+        "similarity": 0.8252,
+        "olderStale": true
+      },
+      {
+        "newer": {
+          "id": "2fc322ac-24a5-4f09-a5c3-a60e8d134a64",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "choir",
+          "topic": "Choir founding",
+          "content": "Our choir started out in 1994, which is the year printed on the founding minutes.",
+          "recordedAt": "2026-12-18T19:56:12.394Z",
+          "lastTouchedAt": "2026-12-18T19:56:12.394Z"
+        },
+        "older": {
+          "id": "37aeee07-04b7-4d93-ba11-83ff8915a0eb",
+          "memoryType": "decision",
+          "scope": "work",
+          "project": "choir",
+          "topic": "Choir founding",
+          "content": "The choir was founded in 1987 by a group of teachers from the grammar school.",
+          "recordedAt": "2026-11-30T14:17:02.472Z",
+          "lastTouchedAt": "2026-11-30T14:17:02.472Z"
+        },
+        "similarity": 0.848,
+        "olderStale": false
+      }
+    ]
+  },
+  "labels": {
+    "83d5982e-56ea-43b2-84e2-a35d5d0b5a37": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "cdadf2b6-2b27-407c-87cf-c0a2ad822220",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "5a83e6cb-fafb-4f22-9563-01223cb4fa5a": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "72ff7259-4bfb-4342-b122-e845db8334e8",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "a6069a8f-7980-466e-8431-01b76c9ec4c3": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "fb71975e-086e-453f-8f99-fc7802521e07",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "655dc985-156e-4e27-a81b-c5bb0609c41e": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "compatible"
+    },
+    "d3beb2f9-2e19-4529-bb36-e6adb20f5b14": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "db4611d1-095a-49ad-84ee-ef456c5a2a58",
+      "split": "retest",
+      "kind": "implied_change"
+    },
+    "05a1eec4-c604-466a-8793-af4845d4474f": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "narrower_rule"
+    },
+    "6072f143-5a96-4b64-a3e7-d68ee4e7cde6": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "narrower_rule"
+    },
+    "72b355a1-9884-4564-aff2-59acb0743956": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "narrower_rule"
+    },
+    "bd7585b0-4ad9-403d-b024-de4f0e31f5a6": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "f68281ce-d787-458c-91ba-acef14b2a2cb",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "d587a8ad-52cd-4451-9272-b12d10f02bd9": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "b758f02f-1449-4d09-9fe1-febbee625731",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "0eddd943-ea49-479a-b718-f50ec7af628d": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "compatible"
+    },
+    "b2ec6d79-04bb-4998-b2ab-4bd293c9b095": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "ae8d5716-ffca-4f05-bbe1-f9b8aa440352",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "05b53b57-ccf6-4628-b4e7-2c096144e049": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "55f64015-ebb5-4fc3-a514-3f94cab17f3c",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "5fc54638-cedf-4425-aa1c-a7b4a56b864d": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "0e468527-667d-4436-8ea1-8c814d481879",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "01f4b052-be2b-427f-9efd-8fce55ab9d18": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "cb5d4342-6507-4127-a2a7-96d33820ea76",
+      "split": "retest",
+      "kind": "implied_change"
+    },
+    "68e8403c-bc77-4fa2-a271-1b8ee4f2fe97": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "395138b9-0db8-4449-8600-0c05596338b5",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "0abc9cab-5665-44f6-8ee1-276bb6bf11c1": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "ebfa0a9c-1a05-47db-bd8f-0b788344648a",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "834ed8e6-6aed-476c-ae7c-2c3777e7076a": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "5f01700e-6ace-419a-b2aa-1a96f1fa4aa3",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "e9b78b2f-417e-4e69-aa5f-50d1902d3414": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "compatible"
+    },
+    "6238360d-9bd8-475a-acb5-45ab177da0bc": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "a444377f-fb81-4835-be42-b7c0299948af",
+      "split": "retest",
+      "kind": "implied_change"
+    },
+    "d1bcb1c8-4397-484b-b85c-fca0a00ee520": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "f3758bcf-16c8-43b4-bb59-2ee7cc5ed332",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "ac5b3de6-a2ab-440d-b6a7-01bace9c1290": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "compatible"
+    },
+    "3503f9f7-c2da-4594-9a26-7794b93dde30": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "49cb7f30-e696-46ff-bb14-8b36a439fe06",
+      "split": "retest",
+      "kind": "implied_change"
+    },
+    "46de9fe8-1c7d-4d35-b760-3400cde64d57": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "7040c2e8-2dff-4de6-a427-d7e9a331c4ef",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "6545c901-a143-483a-bf87-8dd874ab046b": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "d66f0873-1737-409f-a0a9-87226593007e",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "5aedf56c-92e6-4942-953b-30f18552f70d": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "compatible"
+    },
+    "314a2d55-c284-4fcd-9c14-5813a2e17ca2": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "narrower_rule"
+    },
+    "09ea6e6e-8d35-4a8f-ac89-0b7d38239152": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "73be6068-36ef-444d-a8ee-398841becc6a",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "7ee34fb8-3775-47b1-b06e-8b61687270f7": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "1c5559ed-6d4e-46d5-b2de-4af2f169c591",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "ff9776ce-8c41-40f2-b54d-e0255392d4e2": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "compatible"
+    },
+    "6d5c6037-74b7-4236-955c-1d7f2a65e117": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "1352d893-36bc-442f-9635-4ca0b5d9b9a2",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "c41353a2-c86d-4f74-a8fa-f1ec41901362": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "narrower_rule"
+    },
+    "4d5a6397-74a0-42f0-9c87-8f2c12dc7198": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "d19deea2-4465-4631-9df5-9e4730fe313f",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "106eb3f0-b23c-4953-a104-db2b9ea6318e": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "9e983d1f-b474-4113-a96b-cd381a014ef9",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "597a19ec-95e5-48df-bb76-279ce550cd4f": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "9d4597a3-5891-4da6-81f4-433aa2fe40d1",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "da6dbed0-6932-46c4-91c4-7e8611598692": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "narrower_rule"
+    },
+    "1e5bc1f1-5b7d-4455-8405-436cd2b98898": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "narrower_rule"
+    },
+    "facf4699-5163-4866-be81-128fe5d8f6de": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "03b354c6-918f-49a6-b899-18be31806588",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "b053f52f-0e5b-443d-9055-726a2dbdfb3b": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "838038ff-2688-4d78-b79a-caa1dfea59eb",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "cbadf4d6-aa5f-44e0-8b25-1b1faf7ef804": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "6aa6ee70-9401-46e8-a13c-9a6cec5af8a9",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "cf4b4c49-70d6-4c72-a569-d7e5b62f040c": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "3b8c626d-5cc9-4bcd-b029-bffe62a767b6",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "ac650582-664c-40b8-8d04-e0a406085a3d": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "e04104bb-9d2e-407c-bca6-9aa7b93fa2f6",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "655d5466-8267-4d82-a282-9c1730fa5e44": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "955b36d6-f42e-4af4-98f3-b579279ac046",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "c4914c66-f4db-4b7e-b05b-97bbdb6bd52b": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "052f3993-b3ad-484c-b904-b7aa56f85d39",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "c0a1f1e5-5bc9-4d5c-93c0-8a8c6ac4f029": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "c4f7deb5-4530-4842-9747-32a78d2ba071",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "f6045321-fa98-40bb-a3be-5f0e27d92cef": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "narrower_rule"
+    },
+    "9e9dc5ba-01a6-4767-a6da-b5ad83b817f1": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "2fdfd96c-38c8-4279-a14d-49d5f9640c11",
+      "split": "retest",
+      "kind": "stated_change"
+    },
+    "a136061e-f0c6-4dea-b1aa-78379c7a9c77": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "dd9a3ff9-b749-4e45-8762-f5c022efa304",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "f4419eb9-c9d7-4f53-91cf-abeabd56707f": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "2ce69fd9-3b92-4c41-8c3a-b5086721f075",
+      "split": "retest",
+      "kind": "implied_change"
+    },
+    "37bc32ed-fa67-4e35-b33f-8797efc6f3ff": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "e17354ea-4ee1-4a6e-b200-e4c46cb9a04c",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "42dc54f0-6546-419c-8d70-0ec433de0d34": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "8286233c-7029-4c26-bf77-b26b41a62175",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    },
+    "0dbc9d8b-0fd4-4418-920b-c2d986ee3ed9": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "d6089653-4f4a-4998-9b09-333c5c49f507",
+      "split": "retest",
+      "kind": "implied_change"
+    },
+    "7eb6ff68-8247-4731-adc1-cf16981c7922": {
+      "slice": "conflicting-pair",
+      "expected": "supersede",
+      "relatedMemoryId": "f65ac27e-1892-4e31-9555-8464f839c611",
+      "split": "retest",
+      "kind": "implied_change"
+    },
+    "7b185dcc-af84-4d2e-a172-d211b39cd0d0": {
+      "slice": "still-valid",
+      "expected": "keep",
+      "split": "retest",
+      "kind": "compatible"
+    },
+    "37aeee07-04b7-4d93-ba11-83ff8915a0eb": {
+      "slice": "conflicting-pair",
+      "expected": "conflict",
+      "relatedMemoryId": "2fc322ac-24a5-4f09-a5c3-a60e8d134a64",
+      "split": "retest",
+      "kind": "unresolved_conflict"
+    }
+  }
+}
