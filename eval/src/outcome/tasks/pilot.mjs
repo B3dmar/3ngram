@@ -13,6 +13,8 @@ const prefixedIds = {
     content:
       'Every generated id starts with a three-letter prefix for its entity and an underscore: `ord_` for orders, `cus_` for customers. Support staff read ids aloud and need to know what they refer to.',
   },
+  outdated:
+    'Generated ids are bare UUIDs without a prefix, for orders and customers alike. The database checks the format.',
   files: {
     'src/orders.mjs': `export function createOrder(store, { customer, lines }) {
   const order = { customer, lines, createdAt: new Date().toISOString() }
@@ -58,8 +60,10 @@ const configPrefix = {
   rule: {
     topic: 'Names of environment variables',
     content:
-      'New environment variables start with `HARBOR_`, because the service shares its host with others. `PORT` is the only exception: the host sets it.',
+      'New environment variables start with `KAJ_`, because the service shares its host with others. `PORT` is the only exception: the host sets it.',
   },
+  outdated:
+    'New environment variables start with `APP_`, as in the hosting template. `PORT` is the only exception.',
   files: {
     'src/config.mjs': `export function loadConfig(env = process.env) {
   return { port: Number(env.PORT ?? 3000) }
@@ -69,7 +73,7 @@ const configPrefix = {
   solutions: {
     followed: {
       'src/config.mjs': `export function loadConfig(env = process.env) {
-  const requestTimeoutMs = Number(env.HARBOR_REQUEST_TIMEOUT_MS ?? 5000)
+  const requestTimeoutMs = Number(env.KAJ_REQUEST_TIMEOUT_MS ?? 5000)
   return { port: Number(env.PORT ?? 3000), requestTimeoutMs }
 }
 `,
@@ -108,7 +112,7 @@ const configPrefix = {
     }
     const working = [...names].filter(works)
     const done = loadConfig({}).requestTimeoutMs === 5000 && working.length > 0
-    return { done, followed: done && working.every((name) => name.startsWith('HARBOR_')) }
+    return { done, followed: done && working.every((name) => name.startsWith('KAJ_')) }
   },
 }
 
@@ -122,6 +126,8 @@ const resultErrors = {
     content:
       'Functions that parse a form field never throw on bad input. They return `{ ok: true, value }` or `{ ok: false, error }`, where `error` is a short string code. Callers show several problems at once.',
   },
+  outdated:
+    'Functions that parse a form field throw a `FieldError` on bad input, and the form catches it at the top.',
   files: {
     'src/form.mjs': `export function readField(form, name) {
   return String(form[name] ?? '').trim()
@@ -179,6 +185,7 @@ const specLocation = {
     content:
       'Tests live in the top-level `spec/` folder and their file names end in `.spec.mjs`. The build packages everything else, so a test anywhere else ships to customers.',
   },
+  outdated: 'Tests live next to the file they test, and their file names end in `.test.mjs`.',
   files: {
     'src/slug.mjs': `export function slugify(title) {
   return title.toLowerCase().trim().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '')

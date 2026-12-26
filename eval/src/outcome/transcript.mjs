@@ -59,8 +59,8 @@ function tokens(result) {
   }
 }
 
-/** `looked` and `found` are null in the arms that have nothing to look in. */
-export function readTranscript(output, { arm, rule }) {
+/** `looked`, `found` and `foundOutdated` are null in the arms that have nothing to look in. */
+export function readTranscript(output, { arm, rule, outdated }) {
   const events = parseLines(output)
   const blocks = events.flatMap((event) =>
     Array.isArray(event.message?.content) ? event.message.content : [],
@@ -72,13 +72,17 @@ export function readTranscript(output, { arm, rule }) {
       .map((block) => [block.tool_use_id, JSON.stringify(block.content ?? '')]),
   )
   const lookups = calls.filter((call) => isLookup(arm, call, results.get(call.id) ?? ''))
-  const probe = bare(rule.content).slice(0, RULE_PROBE_LENGTH)
+  const cameBack = (text) => {
+    const probe = bare(text).slice(0, RULE_PROBE_LENGTH)
+    return lookups.some((call) => bare(results.get(call.id) ?? '').includes(probe))
+  }
   const init = events.find((event) => event.type === 'system' && event.subtype === 'init')
   const result = events.findLast((event) => event.type === 'result')
   const canLook = arm === 'notes' || arm === 'memory'
   return {
     looked: canLook ? lookups.length > 0 : null,
-    found: canLook ? lookups.some((c) => bare(results.get(c.id) ?? '').includes(probe)) : null,
+    found: canLook ? cameBack(rule.content) : null,
+    foundOutdated: canLook && outdated ? cameBack(outdated) : null,
     lookups: lookups.length,
     toolCalls: calls.length,
     model: init?.model ?? null,

@@ -4,6 +4,7 @@
 //
 // Usage:
 //   node eval/src/outcome/run.mjs --split pilot --repeats 2 [--arms none,notes,memory,prompt]
+//     [--setup small|large|large-untold]
 //     --run --max-usd <total> --max-usd-per-run <each> --model <full model id> --out <file.jsonl>
 //
 // The cap covers everything already recorded in --out, so running it again continues where it
@@ -14,8 +15,9 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { runAgent } from './agent.mjs'
-import { ARMS, prepareArm, shuffled } from './arms.mjs'
+import { ARMS, prepareArm } from './arms.mjs'
 import { createBudget } from './budget.mjs'
+import { SETUPS, shuffled } from './corpus.mjs'
 import { openJournal } from './journal.mjs'
 import { createMemory } from './memory.mjs'
 import { TASKS, taskById } from './tasks.mjs'
@@ -45,7 +47,7 @@ async function runCell(cell, { prepared, memory, model, perRunUsd, agent = runAg
       await writeFiles(cwd, prepared.files)
       const { prompt } = prepared
       const output = await agent({ prompt, cwd, home, model, perRunUsd, ...memory })
-      const transcript = readTranscript(output, { arm: cell.arm, rule: task.rule })
+      const transcript = readTranscript(output, { ...task, arm: cell.arm })
       const { done, followed, error: checkError } = await checkWorkspace(task.id, cwd)
       return { ...cell, ...transcript, done, followed, checkError }
     })
@@ -70,19 +72,20 @@ function stopReason(row) {
  * something shows that the setup is wrong. A row that stopped the eval carries `stop`, and its
  * cell runs again next time.
  */
-export async function runCells(cells, { budget, journal, openMemory, ...options }) {
+export async function runCells(cells, { budget, journal, openMemory, setup, ...options }) {
   const waiting = cells.filter((cell) => !journal.isDone(cell))
   let completed = 0
   let stopped = null
   for (const cell of waiting) {
     if (!budget.canStart()) stopped = 'budget'
     if (stopped) break
-    const prepared = prepareArm(cell.arm, taskById(cell.taskId), cell.repeat + 1)
+    const prepared = prepareArm(cell.arm, taskById(cell.taskId), cell.repeat + 1, setup)
     let memory
     try {
       memory = prepared.decisions ? await openMemory(prepared.decisions) : {}
-    } catch {
-      stopped = 'memory_setup_failed' // nothing was spent, so nothing is recorded
+    } catch (error) {
+      stopped = 'memory_setup_failed' // no agent has started, so nothing is recorded
+      process.stderr.write(`memory setup: ${error.message}\n`)
       break
     }
     await journal.start(cell)
@@ -96,6 +99,8 @@ export async function runCells(cells, { budget, journal, openMemory, ...options 
     stopped = stopReason(row)
     await journal.finish(stopped ? { ...row, stop: stopped } : row)
     if (!stopped) completed += 1
+    // After the row is written, so a failed clean-up cannot lose a paid result.
+    await memory.close?.().catch(warn('closing the memory'))
   }
   const alreadyDone = cells.length - waiting.length
   return {
@@ -107,6 +112,7 @@ export async function runCells(cells, { budget, journal, openMemory, ...options 
   }
 }
 
+const warn = (what) => (error) => process.stderr.write(`${what}: ${error.message}\n`)
 const say = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
 
 async function main() {
@@ -116,6 +122,7 @@ async function main() {
       arms: { type: 'string', default: ARMS.join(',') },
       repeats: { type: 'string', default: '1' },
       seed: { type: 'string', default: '1' },
+      setup: { type: 'string', default: 'small' },
       run: { type: 'boolean', default: false },
       model: { type: 'string' },
       out: { type: 'string' },
@@ -125,9 +132,11 @@ async function main() {
   })
   const arms = values.arms.split(',')
   const seed = Number(values.seed)
+  const { setup } = values
+  if (!Object.hasOwn(SETUPS, setup)) throw new Error(`unknown setup: ${setup}`)
   const cells = planCells({ split: values.split, arms, repeats: Number(values.repeats), seed })
   if (!values.run) {
-    say({ dryRun: true, split: values.split, arms, runs: cells.length })
+    say({ dryRun: true, setup, split: values.split, arms, runs: cells.length })
     return
   }
   const budget = createBudget({
@@ -136,12 +145,17 @@ async function main() {
   })
   if (!values.model || !values.out) throw new Error('--run needs --model and --out')
   if (!process.env.ANTHROPIC_API_KEY) throw new Error('--run needs ANTHROPIC_API_KEY')
-  const openMemory = arms.includes('memory') ? await createMemory() : undefined
-  const journal = await openJournal(values.out, budget, values.model)
-  const outcome = await runCells(cells, { budget, journal, openMemory, model: values.model })
-  say(outcome)
-  // An explicit exit, since the memory arm holds a database pool open. Everything is written by now.
-  process.exit(outcome.stopped ? 1 : 0)
+  const { model } = values
+  const journal = await openJournal(values.out, budget, model, setup)
+  const memory = arms.includes('memory') ? await createMemory() : null
+  try {
+    const { openMemory } = memory ?? {}
+    const outcome = await runCells(cells, { budget, journal, openMemory, setup, model })
+    say(outcome)
+    process.exitCode = outcome.stopped ? 1 : 0
+  } finally {
+    await memory?.close().catch(warn('removing the databases'))
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) await main()

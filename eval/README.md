@@ -376,6 +376,18 @@ open, and code written to forge its own result could.
 (task only), `notes` (every decision in a file), `memory` (the same decisions in a fresh 3ngram
 account, through the product's own MCP tools) and `prompt` (the one relevant rule in the prompt).
 
+`--setup` says how hard it is to know the decision. One file holds one setup.
+
+| Setup | Decisions | The prompt |
+|---|---|---|
+| `small` (default) | 36, all about this project | says where they are and to consult them |
+| `large` | 2,028 from 46 services. The other 45 answer the same questions their own way, and an outdated answer of our own comes before each rule | the same |
+| `large-untold` | the same as `large` | says only where they are. The memory arm is still told to search, by the MCP server's own instructions |
+
+In the large setups `foundOutdated` says whether a lookup returned the answer that was replaced. Both
+arms can tell that it was: the file has dates and a "Replaces" line, and 3ngram marks it as
+superseded.
+
 The file also holds a `started` line before each run, and a run that stopped the eval carries `stop`
 and is run again later. **Leave out both kinds when you analyse it**, or runs are counted twice. One
 file holds one model.
@@ -391,10 +403,16 @@ Without `--run` it prints its plan and stops. `--run` **spends money** and needs
   where it stopped; it does not start a new budget. A run that was cut off counts at its full cap.
 - Claude Code checks a run's cap between responses, so one run can pass it by one response, which is
   limited to 8,000 output tokens. The runner keeps room for the dearest run so far.
-- Embedding calls are not counted. Each memory run embeds a few dozen short texts, well under a cent.
+- Embedding calls are not counted. A corpus is embedded once per repeat, not once per run: about
+  60,000 tokens in a large setup, which is about a cent.
 
 It stops at once, with exit code 1, when the setup is wrong: an API error, no MCP connection, a
 memory that was not embedded, or a foreign plugin. Nothing in CI calls it.
+
+Each memory run gets its own copy of a seeded database, and the runner drops the copies it made. It
+connects as the owner to do that, only to a server on this machine, and copies only a database whose
+name ends in `_test`. If it is killed, databases
+called `outcome_…` stay behind until `C down`.
 
 Run it in the container. Plugins and hooks that a machine's administrator manages load in every
 Claude Code mode, and a memory plugin among them would feed all four arms. The runner stops at the
