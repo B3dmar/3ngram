@@ -318,6 +318,42 @@ describe('the @3ngram/db exports (unbound admin path)', () => {
     expect(await rowCount()).toBe(0)
   })
 
+  it('refuses a grant to an account without a verified email and writes nothing', async () => {
+    const unverified = await seedUser(`unverified-${randomUUID()}@grants.example.com`)
+    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [unverified])
+    await expect(grantAccount(login, unverified, 'Acme')).rejects.toMatchObject({
+      name: 'AccountGrantRefusedError',
+      reason: 'unverified_account',
+    })
+    const rows = await ownerPool.query('SELECT 1 FROM account_grants WHERE account_user_id = $1', [
+      unverified,
+    ])
+    expect(rows.rowCount).toBe(0)
+  })
+
+  it('refuses to relabel a grant once the account is unverified, but withdraws it', async () => {
+    await grantAccount(login, account, 'Acme')
+    await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [account])
+    await expect(grantAccount(login, account, 'Acme Ltd')).rejects.toMatchObject({
+      reason: 'unverified_account',
+    })
+    const rows = await ownerPool.query(
+      'SELECT label FROM account_grants WHERE login_user_id = $1',
+      [login],
+    )
+    expect(rows.rows).toEqual([{ label: 'Acme' }])
+    expect(await withdrawAccount(login, account)).toBe(true)
+    expect(await rowCount()).toBe(0)
+  })
+
+  it('refuses an erased account as unknown_or_erased, though it is unverified too', async () => {
+    await withTenant(account, (tx) => eraseAccountData(tx, account, new Date()))
+    await expect(grantAccount(login, account, 'Acme')).rejects.toMatchObject({
+      reason: 'unknown_or_erased',
+    })
+    expect(await rowCount()).toBe(0)
+  })
+
   it('lists only live accounts with a verified email', async () => {
     await grantAccount(login, account, 'Acme')
     await grantAccount(login, other, 'Other')
