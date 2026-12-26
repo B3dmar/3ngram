@@ -11,8 +11,9 @@
 // KEEP grantAccount AND withdrawAccount OFF EVERY REQUEST PATH. Only the owner
 // and members of app_operator may execute their functions (provision-roles.sql),
 // so they run in an operator process whose DATABASE_URL logs in as such a
-// member. The runtime role gets a permission error, and the operator role can do
-// nothing else: listAccountGrants is not available to it.
+// member. The runtime role gets a permission error. app_operator alone can do
+// nothing else: an operator process that also lists, or revokes tokens after a
+// withdrawal, needs a login that is a member of app_user too.
 //
 // Each call is its own transaction, which is the lock order the migration
 // documents: users rows in id order, then grant rows.
@@ -108,7 +109,7 @@ export async function grantAccount(
  * that account stay live until the caller ends them with revokeActorGrant
  * (from @3ngram/core/auth),
  * AFTER this call has returned (it has then committed), retried until it
- * succeeds. That runs as the runtime role, not the operator role.
+ * succeeds. That needs app_user's privileges, which app_operator lacks.
  */
 export async function withdrawAccount(
   loginUserId: string,

@@ -116,7 +116,11 @@ Self-host writes no account grant, so there is nothing to do here. A deployment 
 ```sql
 CREATE ROLE ops_login LOGIN PASSWORD '<password>';
 GRANT app_operator TO ops_login;
+-- Also needed to list grants and to run revokeActorGrant after a withdrawal:
+GRANT app_user TO ops_login;
 ```
+
+Never grant `app_operator` to `app_user`: provisioning fails if the runtime role can grant accounts.
 
 The role is shared by every database in the same Postgres cluster. Creating it needs `CREATEROLE`: without it, provisioning skips the role and only the owner can grant accounts. An admin can run `CREATE ROLE app_operator NOLOGIN;` and then provisioning again.
 

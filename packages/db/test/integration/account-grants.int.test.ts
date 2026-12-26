@@ -468,6 +468,20 @@ describe('the operator role (issue #653)', () => {
     ])
   })
 
+  it('lets a login in both roles list and withdraw, without widening the runtime role', async () => {
+    await ownerPool.query(`GRANT app_user TO ${OPERATOR_LOGIN}`)
+    try {
+      await asOperatorProcess(async () => {
+        await grantAccount(login, account, 'Acme')
+        expect(await listAccountGrants(login)).toHaveLength(1)
+        expect(await withdrawAccount(login, account)).toBe(true)
+      })
+      expect(await canExecute('app_user')).toBe(false)
+    } finally {
+      await ownerPool.query(`REVOKE app_user FROM ${OPERATOR_LOGIN}`)
+    }
+  })
+
   it('refuses an unverified account inside the function, for a direct SQL call', async () => {
     await ownerPool.query('UPDATE users SET email_verified_at = NULL WHERE id = $1', [account])
     await expect(grant(login, account, 'Acme')).rejects.toMatchObject({ code: '55000' })
