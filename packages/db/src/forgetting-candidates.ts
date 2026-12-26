@@ -15,7 +15,9 @@
 // a conflict) is skipped only while that proposal is open: it was evidence,
 // not judged itself. A proposal on either side created after both memories'
 // freshness excludes a pair. Freshness is briefing's (`staleFreshness`), so a
-// reaffirm counts as a change.
+// reaffirm counts as a change. For pairs only, a move that changed either
+// side's scope or project also counts (issue #595): it moves no freshness
+// column, but can bring two judged memories into one group.
 //
 // Observability (hard rule 6): these reads return memory content for the
 // judge; this module logs nothing.
@@ -191,7 +193,8 @@ export async function newerNeighbours(
  * of the same type, scope and project, with the type in `memoryTypes`, at or
  * above `conflictFloor`. A pair is skipped when it already has an edge, a
  * consolidation proposal in any status, or a retention proposal on either side
- * that is still open or was created after both memories last changed. Oriented
+ * that is still open or was created after both memories last changed and after
+ * the last refile (scope or project) of either. Oriented
  * newer first by creation;
  * pairs whose older side is stale rank first, then by similarity.
  */
@@ -253,8 +256,21 @@ export async function conflictPairs(
           WHERE r.user_id = ${userId}::uuid
             AND ((r.memory_id IN (a.id, b.id)
                   AND (r.status = 'proposed'
-                       OR r.created_at > GREATEST(a.updated_at, a.last_reviewed_at,
-                                                  b.updated_at, b.last_reviewed_at)))
+                       OR (r.created_at > GREATEST(a.updated_at, a.last_reviewed_at,
+                                                   b.updated_at, b.last_reviewed_at)
+                           -- A later refile of either side voids the verdict. Read per
+                           -- blocking verdict, on memory_events_memory_idx.
+                           AND NOT EXISTS (
+                             SELECT 1 FROM memory_events m
+                             WHERE m.user_id = ${userId}::uuid
+                               AND m.memory_id IN (a.id, b.id)
+                               AND m.created_at > r.created_at
+                               AND m.event_kind = 'revise'
+                               AND m.payload->>'disposition' = 'move'
+                               AND (m.payload->'from'->>'scope', m.payload->'from'->>'project')
+                                   IS DISTINCT FROM
+                                   (m.payload->'to'->>'scope', m.payload->'to'->>'project')
+                           ))))
                  OR (r.status = 'proposed' AND r.related_memory_id IN (a.id, b.id)))
         )
       ORDER BY LEAST(a.id, b.id), GREATEST(a.id, b.id), (a.embedding <=> b.embedding)

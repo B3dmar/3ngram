@@ -35,7 +35,6 @@ import {
   agentSessionHeartbeatBodySchema,
   agentSessionNaturalKeySchema,
   agentSessionOpenBodySchema,
-  type TriageAttemptLogEntry,
 } from '@3ngram/schema'
 
 export type {
@@ -94,7 +93,7 @@ export async function openAgentSession(
  * SessionEnd. Natural key only — no `activation_epoch`, because SessionEnd does
  * not have one and must not persist a local activation token to get one. A
  * stale close is transient: the next heartbeat or resume resurrects the row and
- * bumps the epoch, so the closer's fence ignores work claimed under the old one.
+ * bumps the epoch.
  * Idempotent: a repeat close reports the FIRST close's timestamp.
  */
 export async function closeAgentSession(
@@ -109,9 +108,8 @@ export async function closeAgentSession(
 
 /**
  * Stop. Refreshes the lease monotonically, resurrecting a closed or
- * lease-expired row, and snapshots the turn's bounded `last_assistant_message`
- * when the hook carries one — SessionEnd has no final-message field, so this is
- * the only path that fills the closer's excerpt in the common case.
+ * lease-expired row. The deprecated `lastMessageExcerpt` an older hook may still
+ * send is accepted and ignored (closer deprecation step 2).
  */
 export async function heartbeatAgentSession(
   userId: string,
@@ -163,35 +161,4 @@ export async function getAgentSessionRun(
   const row = await withTenant(userId, (tx) => readAgentSessionRunDb(tx, userId, sessionRunId))
   if (row === undefined) throw new UnknownSessionRunError(sessionRunId)
   return row
-}
-
-/** One run's interactive nudge history, as the triage-attempts read serves it. */
-export interface SessionTriageAttempts {
-  sessionRunId: string
-  /** Oldest first; the newest MAX_TRIAGE_ATTEMPT_LOG entries the row kept. */
-  items: TriageAttemptLogEntry[]
-  /** The true attempt total the row knows of (see the schema's doc). */
-  count: number
-  /** `count > items.length` — a cap trim, or a legacy seed with no entry. */
-  truncated: boolean
-}
-
-/**
- * The run's interactive nudge history (issue #203). The `truncated`
- * derivation — "the list is not the whole denominator" — is the domain
- * invariant relating the bounded log to the count column, so it lives HERE
- * rather than in a transport (hard rule 5): every consumer gets the same
- * answer, and a route is left with serialization only.
- */
-export async function getSessionTriageAttempts(
-  userId: string,
-  sessionRunId: string,
-): Promise<SessionTriageAttempts> {
-  const row = await getAgentSessionRun(userId, sessionRunId)
-  return {
-    sessionRunId: row.id,
-    items: row.triageAttemptLog,
-    count: row.triageAttemptCount,
-    truncated: row.triageAttemptCount > row.triageAttemptLog.length,
-  }
 }

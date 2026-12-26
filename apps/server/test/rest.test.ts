@@ -16,10 +16,6 @@ import { fakeEmbedding } from '@3ngram/llm'
 import { memoryHistoryResponseSchema, searchRestResponseV2Schema } from '@3ngram/schema'
 import express, { type Response as ExpressResponse, type NextFunction, type Request } from 'express'
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
-// The REAL ZodError: the triage routes no longer pre-parse, so a rejected body
-// reaches the mapper as a throw FROM core, and only the real class matches the
-// `instanceof` ladder in rest/errors.ts.
-import { ZodError } from 'zod'
 import {
   decodeCursor,
   encodeCursor,
@@ -37,6 +33,7 @@ const getFacts = vi.fn()
 const revise = vi.fn()
 const reviseDisposition = vi.fn()
 const resolveByMemoryId = vi.fn()
+const stageEvidenceProposal = vi.fn()
 const archiveMemory = vi.fn()
 const briefing = vi.fn()
 // --- dashboard reads/admin ---
@@ -49,16 +46,13 @@ const applyProposal = vi.fn()
 const rejectProposal = vi.fn()
 const listScopes = vi.fn()
 const listSessionEvents = vi.fn()
+const listCommitmentsToCheck = vi.fn()
 // --- hook-facing session lifecycle (issue #166 step 5a) ---
 const openAgentSession = vi.fn()
 const closeAgentSession = vi.fn()
 const heartbeatAgentSession = vi.fn()
 const getAgentSession = vi.fn()
 const getAgentSessionRun = vi.fn()
-const getSessionTriageAttempts = vi.fn()
-// --- the Stop-nudge handshake (issue #166 step 7a) ---
-const beginAgentSessionTriage = vi.fn()
-const completeAgentSessionTriage = vi.fn()
 const describeEnvironment = vi.fn()
 const getCurrentUser = vi.fn()
 const exportUserData = vi.fn()
@@ -120,6 +114,12 @@ class UnscopedWriteError extends Error {
       "this account requires an explicit scope on writes (write-scope mode 'require') — pass scope; registered scopes: personal, work",
     )
     this.name = 'UnscopedWriteError'
+  }
+}
+class DoneWhenTargetNotFoundError extends Error {
+  constructor() {
+    super('doneWhen must be the memory id of a commitment or blocker in this account')
+    this.name = 'DoneWhenTargetNotFoundError'
   }
 }
 class ResolveReasonNotSupportedError extends Error {
@@ -221,18 +221,6 @@ class AccountDeletedError extends Error {
     this.name = 'AccountDeletedError'
   }
 }
-class AgentSessionTriageConflictError extends Error {
-  readonly agent: string
-  readonly sessionId: string
-  readonly attemptId: string
-  constructor(key: { agent: string; sessionId: string }, attemptId: string) {
-    super('triage attempt is not the current one')
-    this.name = 'AgentSessionTriageConflictError'
-    this.agent = key.agent
-    this.sessionId = key.sessionId
-    this.attemptId = attemptId
-  }
-}
 const getBudgetStatus = vi.fn()
 
 // ASYNC factory so the ONE real export this suite needs can be pulled through
@@ -250,6 +238,7 @@ vi.mock('@3ngram/core', async () => ({
   revise,
   reviseDisposition,
   resolveByMemoryId,
+  stageEvidenceProposal,
   archiveMemory,
   briefing,
   exportUserData,
@@ -266,18 +255,15 @@ vi.mock('@3ngram/core', async () => ({
   rejectProposal,
   listScopes,
   listSessionEvents,
+  listCommitmentsToCheck,
   openAgentSession,
   closeAgentSession,
   heartbeatAgentSession,
   getAgentSession,
   getAgentSessionRun,
-  getSessionTriageAttempts,
-  beginAgentSessionTriage,
-  completeAgentSessionTriage,
   AccountDeletedError,
   AgentSessionNotFoundError,
   AgentSessionParamsConflictError,
-  AgentSessionTriageConflictError,
   describeEnvironment,
   getCurrentUser,
   deleteAccount,
@@ -297,6 +283,7 @@ vi.mock('@3ngram/core', async () => ({
   formatUnscopedRetrievalDetail,
   UnscopedRetrievalError,
   UnscopedWriteError,
+  DoneWhenTargetNotFoundError,
   ResolveReasonNotSupportedError,
   ScopeNameConflictError,
   ScopeNotFoundError,
@@ -361,7 +348,10 @@ const fakeGateway = {
 beforeAll(async () => {
   // A gateway is configured for the contract suite (search needs one); individual
   // tests that assert the no-gateway 503 spin up their own app.
-  server = buildApp(fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway']).listen(0)
+  server = buildApp(fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway']).listen(
+    0,
+    '127.0.0.1',
+  )
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -419,17 +409,16 @@ describe('REST /api/v1 auth (X-API-Key OR session Bearer, issue #194)', () => {
     ['POST', `/api/v1/memories/${NEW_ID}/revise`],
     ['POST', `/api/v1/memories/${NEW_ID}/resolve`],
     ['POST', `/api/v1/memories/${NEW_ID}/archive`],
+    ['POST', '/api/v1/resolution-proposals/evidence'],
     ['GET', '/api/v1/proposals'],
     ['POST', `/api/v1/proposals/${NEW_ID}/apply`],
     ['POST', `/api/v1/proposals/${NEW_ID}/reject`],
     ['GET', `/api/v1/agent-sessions/${NEW_ID}/events`],
+    ['GET', '/api/v1/commitments/done-when'],
     ['GET', `/api/v1/agent-sessions/${NEW_ID}`],
-    ['GET', `/api/v1/agent-sessions/${NEW_ID}/triage-attempts`],
     ['POST', '/api/v1/agent-sessions/open'],
     ['POST', '/api/v1/agent-sessions/close'],
     ['POST', '/api/v1/agent-sessions/heartbeat'],
-    ['POST', '/api/v1/agent-sessions/triage/begin'],
-    ['POST', '/api/v1/agent-sessions/triage/complete'],
     ['GET', '/api/v1/prompts/debrief'],
     ['GET', '/api/v1/scopes'],
     ['GET', '/api/v1/stats'],
@@ -563,6 +552,55 @@ describe('POST /api/v1/memories (remember)', () => {
     expect(res.status).toBe(400)
     expect(await res.json()).toEqual({ error: 'invalid_input' })
     expect(remember).not.toHaveBeenCalled()
+  })
+
+  it('400s an over-cap content and says how far over the cap it is (#454)', async () => {
+    const res = await call('/api/v1/memories', {
+      method: 'POST',
+      key: VALID_KEY,
+      body: { memoryType: 'note', topic: 't', content: 'a'.repeat(2600) },
+    })
+    const body = await res.json()
+    expect(res.status).toBe(400)
+    expect(body).toEqual({
+      error: 'invalid_input',
+      detail:
+        'content is 2,600 characters, 600 over the 2,000 cap; trim it or split it into separate remember calls',
+    })
+    expect(remember).not.toHaveBeenCalled()
+  })
+
+  it('400s an over-cap fact value with fact-specific advice (#454)', async () => {
+    const res = await call('/api/v1/memories', {
+      method: 'POST',
+      key: VALID_KEY,
+      body: {
+        memoryType: 'fact',
+        topic: 't',
+        content: 'c',
+        facts: [{ subject: 's', predicate: 'p', value: 'v'.repeat(2137) }],
+      },
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'invalid_input',
+      detail:
+        'facts.0.value: fact value is 2,137 characters, 137 over the 2,000 cap; shorten it, or move the detail into content',
+    })
+  })
+
+  it('400s an over-cap revise that also has another invalid field (#704)', async () => {
+    const res = await call(`/api/v1/memories/${NEW_ID}/revise`, {
+      method: 'POST',
+      key: VALID_KEY,
+      body: { memoryType: 'note', content: 'a'.repeat(2600) },
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'invalid_input',
+      detail:
+        'content is 2,600 characters, 600 over the 2,000 cap; trim it or split it into separate remember calls',
+    })
   })
 
   it('400s a payload missing required fields (schema boundary)', async () => {
@@ -731,6 +769,56 @@ describe('POST /api/v1/search', () => {
     expect(search).not.toHaveBeenCalled()
   })
 
+  it('threads memoryTypes and the recorded_at range to core, bounds as Dates (#146)', async () => {
+    search.mockResolvedValue({ hits: [], appliedScope: null })
+    const res = await call('/api/v1/search', {
+      method: 'POST',
+      key: VALID_KEY,
+      body: {
+        query: 'q',
+        project: 'engine',
+        memoryTypes: ['decision', 'fact'],
+        recordedAfter: '2026-01-01T00:00:00.000Z',
+        recordedBefore: '2026-02-01T00:00:00.000Z',
+      },
+    })
+    expect(res.status).toBe(200)
+    expect(search.mock.lastCall?.[3]?.filters).toStrictEqual({
+      project: 'engine',
+      memoryTypes: ['decision', 'fact'],
+      recordedAfter: new Date('2026-01-01T00:00:00.000Z'),
+      recordedBefore: new Date('2026-02-01T00:00:00.000Z'),
+    })
+  })
+
+  it('adds no filter keys to a request without the new fields (#146)', async () => {
+    search.mockResolvedValue({ hits: [], appliedScope: null })
+    await call('/api/v1/search', { method: 'POST', key: VALID_KEY, body: { query: 'q' } })
+    expect(search.mock.lastCall?.[3]?.filters).toStrictEqual({})
+  })
+
+  it.each([
+    ['memoryType with memoryTypes', { memoryType: 'fact', memoryTypes: ['fact'] }],
+    ['an empty memoryTypes', { memoryTypes: [] }],
+    ['a non-date bound', { recordedAfter: 'last-tuesday' }],
+    ['a sub-millisecond bound', { recordedBefore: '2026-01-01T00:00:00.1234Z' }],
+    [
+      'an inverted range',
+      { recordedAfter: '2026-02-01T00:00:00Z', recordedBefore: '2026-01-01T00:00:00Z' },
+    ],
+    ['chronological list mode, which is MCP-only', { order: 'chronological' }],
+    ['an explicit relevance order', { order: 'relevance' }],
+  ])('400s %s (#146)', async (_label, extra) => {
+    const res = await call('/api/v1/search', {
+      method: 'POST',
+      key: VALID_KEY,
+      body: { query: 'q', ...extra },
+    })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'invalid_input' })
+    expect(search).not.toHaveBeenCalled()
+  })
+
   it('400s an empty query (schema boundary)', async () => {
     const res = await call('/api/v1/search', {
       method: 'POST',
@@ -751,7 +839,7 @@ describe('POST /api/v1/search', () => {
   })
 
   it('503s when no embedding gateway is configured', async () => {
-    const noGwApp = buildApp(undefined).listen(0)
+    const noGwApp = buildApp(undefined).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => noGwApp.once('listening', resolve))
     const addr = noGwApp.address()
     if (addr === null || typeof addr === 'string') throw new Error('expected a TCP address')
@@ -1058,6 +1146,8 @@ describe('GET /api/v1/facts', () => {
     getFacts.mockResolvedValue([
       {
         id: NEW_ID,
+        memoryId: NEW_ID,
+        basis: 'observed',
         subject: 'seb',
         predicate: 'prefers',
         value: 'rg',
@@ -1071,6 +1161,7 @@ describe('GET /api/v1/facts', () => {
     expect(res.status).toBe(200)
     const body = (await res.json()) as { facts: unknown[]; count: number }
     expect(body.count).toBe(body.facts.length)
+    expect(body.facts).toMatchObject([{ basis: 'observed', memoryId: NEW_ID }])
     expect(getFacts).toHaveBeenCalledWith(
       TENANT,
       expect.objectContaining({ subject: 'seb', limit: 10 }),
@@ -1501,6 +1592,115 @@ describe('POST /api/v1/memories/:id/revise', () => {
       key: VALID_KEY,
       body: { memoryType: 'note', topic: 't', content: 'x', edgeIntent: 'supersedes' },
     })
+    expect(res.status).toBe(404)
+    expect(await res.json()).toEqual({ error: 'not_found' })
+  })
+})
+
+describe('POST /api/v1/resolution-proposals/evidence (issue #662)', () => {
+  const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+  const stage = (body: unknown) =>
+    call('/api/v1/resolution-proposals/evidence', { method: 'POST', key: VALID_KEY, body })
+  const valid = {
+    memoryId: NEW_ID,
+    reference: PR,
+    observedState: 'merged',
+    observedAt: '2026-12-16T18:22:15Z',
+  }
+  const evidence = {
+    id: COMMIT_ID,
+    memoryId: NEW_ID,
+    source: 'evidence' as const,
+    sessionRunId: null,
+    probability: null,
+    evidenceReference: PR,
+    evidenceState: 'merged' as const,
+    evidenceObservedAt: new Date('2026-12-16T18:22:15Z'),
+    status: 'proposed',
+    decidedAt: null,
+    createdAt: new Date('2026-12-16T18:23:00Z'),
+  }
+
+  it('stages through core and returns the evidence record without closer fields', async () => {
+    stageEvidenceProposal.mockResolvedValue({ outcome: 'staged', proposal: evidence })
+    const res = await stage(valid)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({
+      outcome: 'staged',
+      proposal: {
+        id: COMMIT_ID,
+        memoryId: NEW_ID,
+        source: 'evidence',
+        evidenceReference: PR,
+        evidenceState: 'merged',
+        evidenceObservedAt: '2026-12-16T18:22:15.000Z',
+        status: 'proposed',
+        decidedAt: null,
+        createdAt: '2026-12-16T18:23:00.000Z',
+      },
+    })
+    expect(stageEvidenceProposal).toHaveBeenCalledWith(TENANT, valid)
+  })
+
+  it('returns a pending closer proposal as it stands', async () => {
+    const runId = crypto.randomUUID()
+    stageEvidenceProposal.mockResolvedValue({
+      outcome: 'pending',
+      proposal: {
+        ...evidence,
+        source: 'closer',
+        sessionRunId: runId,
+        probability: 0.7,
+        evidenceReference: null,
+        evidenceState: null,
+        evidenceObservedAt: null,
+      },
+    })
+    const res = await stage(valid)
+    expect(res.status).toBe(200)
+    expect(await res.json()).toMatchObject({
+      outcome: 'pending',
+      proposal: { source: 'closer', sessionRunId: runId, probability: 0.7 },
+    })
+  })
+
+  it("400s an unknown key or a state that is not the reference kind's, before core", async () => {
+    for (const body of [
+      { ...valid, probability: 0.9 },
+      { ...valid, observedState: 'completed' },
+      { ...valid, reference: 'https://gitlab.com/o/r/issues/1' },
+    ]) {
+      const res = await stage(body)
+      expect(res.status).toBe(400)
+      expect(((await res.json()) as { error: string }).error).toBe('invalid_input')
+    }
+    expect(stageEvidenceProposal).not.toHaveBeenCalled()
+  })
+
+  it('maps each refusal: the clock to 400, the commitment state to 409, never the reference', async () => {
+    const { EvidenceStageRefusedError } =
+      await vi.importActual<typeof import('@3ngram/core')>('@3ngram/core')
+    const successor = crypto.randomUUID()
+    const cases = [
+      [new EvidenceStageRefusedError('observed_in_future'), 400, 'invalid_input'],
+      [new EvidenceStageRefusedError('commitment_not_open'), 409, 'evidence_refused'],
+      [new EvidenceStageRefusedError('reference_mismatch'), 409, 'evidence_refused'],
+      [new EvidenceStageRefusedError('target_not_done'), 409, 'evidence_refused'],
+      [new EvidenceStageRefusedError('target_superseded', successor), 409, 'evidence_refused'],
+    ] as const
+    for (const [error, status, reason] of cases) {
+      stageEvidenceProposal.mockRejectedValueOnce(error)
+      const res = await stage(valid)
+      expect(res.status).toBe(status)
+      const json = (await res.json()) as { error: string; detail: string }
+      expect(json).toEqual({ error: reason, detail: error.message })
+      expect(json.detail).not.toContain(PR)
+    }
+  })
+
+  it('404s a memory id with no commitment in this account', async () => {
+    stageEvidenceProposal.mockRejectedValue(new CommitmentNotFoundError(NEW_ID))
+    const res = await stage(valid)
     expect(res.status).toBe(404)
     expect(await res.json()).toEqual({ error: 'not_found' })
   })
@@ -2388,6 +2588,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         predicate: 'p',
         value: 'v',
         confidence: 0.9,
+        basis: 'observed',
         validFrom: new Date('2026-01-01T00:00:00.000Z'),
         validTo: null,
         recordedAt: new Date('2026-01-01T00:00:00.000Z'),
@@ -2469,25 +2670,8 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         closedAt: null,
         lastSeenAt: new Date('2026-01-01T00:00:00.000Z'),
         activationEpoch: 1,
-        triageStatus: 'idle',
-        triageAttemptId: null,
-        triageArmedAt: new Date('2026-01-01T00:00:00.000Z'),
-        triageAttemptLog: [
-          {
-            attemptId: COMMIT_ID,
-            armedAt: '2026-01-01T00:00:00.000Z',
-            finalizedAt: '2026-01-01T00:01:00.000Z',
-            outcome: 'expired',
-          },
-        ],
-        triageAttemptCount: 1,
-        lastTriagedEventIds: [],
         briefingDeliveredAt: null,
         briefedMemories: [{ id: NEW_ID, topic: 'ship v1.4.4', status: 'open' }],
-        lastMessageExcerpt: 'we should ship the migration',
-        needsLook: false,
-        closerFailureCount: 0,
-        closerNextAttemptAt: null,
       },
     ],
     userBudgets: [
@@ -2542,6 +2726,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
       createdAt: new Date('2026-01-01T00:00:00.000Z'),
       updatedAt: new Date('2026-01-05T00:00:00.000Z'),
     },
+    accountGrants: [{ accountUserId: '00000000-0000-7000-8000-0000000000b1', label: 'Team B' }],
   })
 
   it('returns the caller dataset, calls core under the key tenant, sets a download header', async () => {
@@ -2558,7 +2743,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
       format: string
       account: { id: string; email: string }
       memories: Array<{ id: string; content: string }>
-      facts: Array<{ value: string }>
+      facts: Array<{ value: string; basis: string | null }>
       edges: Array<{ edgeType: string }>
       memoryEvents: Array<{ payload: unknown }>
       proposals: Array<{ rationale: string | null }>
@@ -2577,6 +2762,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         updatedAt: string
       } | null
       judgmentPolicy: { mode: string; updatedAt: string } | null
+      accountGrants: Array<{ accountUserId: string; label: string }>
       counts: {
         memories: number
         facts: number
@@ -2601,6 +2787,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     })
     expect(body.memories[0]?.content).toBe('export content')
     expect(body.facts[0]?.value).toBe('v')
+    expect(body.facts[0]?.basis).toBe('observed')
     expect(body.facts[0]).toMatchObject({ sourceFactProposalId: NEW_ID })
     expect(body.edges[0]).toMatchObject({
       sourceConsolidationProposalId: COMMIT_ID,
@@ -2616,7 +2803,8 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     expect(body.factProposals[0]?.value).toBe('fly.io')
     expect(body.factProposals[0]?.rationale).toBe('extracted from the memory body')
     expect(body.agentSessions[0]?.agent).toBe('codex')
-    expect(body.agentSessions[0]?.lastMessageExcerpt).toBe('we should ship the migration')
+    // Deprecated key, kept for a stable export shape: always null (issue #673).
+    expect(body.agentSessions[0]?.lastMessageExcerpt).toBeNull()
     // Cost/usage rows are present — user-owned, RLS-scoped like the rest.
     expect(body.userBudgets[0]?.capUsdOverride).toBe('5.000000000000')
     expect(body.llmUsage[0]?.operation).toBe('memory.embed')
@@ -2634,6 +2822,10 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     })
     // The judgment opt-in is a consent setting the owner can take with them (#225).
     expect(body.judgmentPolicy).toEqual({ mode: 'on', updatedAt: '2026-01-05T00:00:00.000Z' })
+    // The accounts this login may authorize, with their labels (#639).
+    expect(body.accountGrants).toEqual([
+      { accountUserId: '00000000-0000-7000-8000-0000000000b1', label: 'Team B' },
+    ])
     expect(body.counts).toEqual({
       memories: 1,
       facts: 1,
@@ -2649,6 +2841,28 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
       userBudgets: 1,
       llmUsage: 1,
     })
+  })
+
+  // #659: rows an ExportEnricher adds reach the response under `extensions`, and
+  // cannot replace an engine field. Without a hook the key is absent.
+  it('returns the enricher rows under extensions and omits the key without a hook', async () => {
+    exportUserData.mockResolvedValue({
+      ...sampleExport(),
+      extensions: { subscriptions: [{ id: 'sub-1', plan: 'pro' }] },
+    })
+    const withHook = (await (await call('/api/v1/export', { key: VALID_KEY })).json()) as {
+      extensions?: unknown
+      memories: unknown[]
+    }
+    expect(withHook.extensions).toEqual({ subscriptions: [{ id: 'sub-1', plan: 'pro' }] })
+    expect(withHook.memories).toHaveLength(1)
+
+    exportUserData.mockResolvedValue(sampleExport())
+    const noHook = (await (await call('/api/v1/export', { key: VALID_KEY })).json()) as Record<
+      string,
+      unknown
+    >
+    expect('extensions' in noHook).toBe(false)
   })
 
   // THE DRIFT THIS CATCHES. The generated OpenAPI is built from the schema
@@ -2688,7 +2902,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         .properties.agentSessions.items.required
 
     expect(Object.keys(body.agentSessions[0] ?? {}).sort()).toEqual([...required].sort())
-    expect(body.agentSessions[0]?.triageArmedAt).toBe('2026-01-01T00:00:00.000Z')
+    expect(body.agentSessions[0]).not.toHaveProperty('triageStatus')
   })
 
   // The same drift one level up: a new export table must reach both the route's
@@ -2765,6 +2979,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
     expect(schema.required).toContain('retrievalPolicy')
     expect(schema.required).toContain('writeScopePolicy')
     expect(schema.required).toContain('judgmentPolicy')
+    expect(schema.required).toContain('accountGrants')
     expect(schema.required).toContain('agentSessions')
     const policy = schema.properties.retrievalPolicy
     const objectBranch = policy?.anyOf?.find((branch) => branch.type === 'object')
@@ -2885,6 +3100,60 @@ describe('GET /api/v1/scopes', () => {
 // (docs/concepts/session-continuity.mdx layer 3). Thin-adapter contract only —
 // the paging, the ceiling and the payload projection are core/db's job; the
 // route validates, calls core, and shapes ISO timestamps.
+describe('GET /api/v1/commitments/done-when (issue #662)', () => {
+  const ROW = crypto.randomUUID()
+  const CURSOR = `2026-12-16T09:30:00.123456Z_${ROW}`
+  const item = {
+    id: ROW,
+    memoryId: NEW_ID,
+    status: 'open',
+    doneWhen: 'https://github.com/B3dmar/3ngram/pull/660',
+    updatedAt: '2026-12-16T09:30:00.000Z',
+  }
+
+  it('defaults the limit to 25 and returns the page as core shaped it', async () => {
+    const page = { commitments: [item], hasMore: true, nextCursor: CURSOR }
+    listCommitmentsToCheck.mockResolvedValue(page)
+    const res = await call('/api/v1/commitments/done-when', { key: VALID_KEY })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual(page)
+    expect(listCommitmentsToCheck).toHaveBeenCalledWith(TENANT, { limit: 25 })
+  })
+
+  it('passes the cursor and a coerced limit through', async () => {
+    listCommitmentsToCheck.mockResolvedValue({ commitments: [], hasMore: false, nextCursor: null })
+    const res = await call(`/api/v1/commitments/done-when?cursor=${CURSOR}&limit=3`, {
+      key: VALID_KEY,
+    })
+    expect(res.status).toBe(200)
+    expect(listCommitmentsToCheck).toHaveBeenCalledWith(TENANT, { cursor: CURSOR, limit: 3 })
+  })
+
+  it.each([
+    ['a limit over 25', '?limit=26'],
+    ['a zero limit', '?limit=0'],
+    ['a malformed cursor', '?cursor=nope'],
+    ['a bare commitment id as the cursor', `?cursor=${ROW}`],
+    ['an unknown key', '?cursro=x'],
+    ['a repeated limit', '?limit=1&limit=2'],
+  ])('400s %s before core', async (_label, query) => {
+    const res = await call(`/api/v1/commitments/done-when${query}`, { key: VALID_KEY })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toMatchObject({ error: 'invalid_input' })
+    expect(listCommitmentsToCheck).not.toHaveBeenCalled()
+  })
+
+  it('500s rather than serving a page whose cursor disagrees with hasMore', async () => {
+    listCommitmentsToCheck.mockResolvedValue({
+      commitments: [item],
+      hasMore: false,
+      nextCursor: ROW,
+    })
+    const res = await call('/api/v1/commitments/done-when', { key: VALID_KEY })
+    expect(res.status).toBe(500)
+  })
+})
+
 describe('GET /api/v1/agent-sessions/:sessionRunId/events', () => {
   const RUN = crypto.randomUUID()
   const EVENT = crypto.randomUUID()
@@ -2996,13 +3265,30 @@ describe('GET /api/v1/agent-sessions/:sessionRunId/events', () => {
   })
 })
 
-// GET /api/v1/agent-sessions/:sessionRunId and .../triage-attempts: the
-// issue #203 validation-phase reads. Thin-adapter contract only — ownership
-// (UnknownSessionRunError) and the row/log projection are core/db's job; the
-// routes validate the path id, call core once, and shape ISO timestamps.
+// GET /api/v1/agent-sessions/:sessionRunId: the issue #203 validation-phase
+// read. Thin-adapter contract only — ownership (UnknownSessionRunError) and the
+// row projection are core/db's job; the route validates the path id, calls core
+// once, and shapes ISO timestamps.
+// Session-closer deprecation step 3 (issue #673): the Stop-nudge handshake and
+// its history read are gone. An authenticated caller gets a plain 404, which a
+// hook installed before the removal treats as "no nudge" (its Stop exits 0).
+describe('removed Stop-nudge routes (issue #673)', () => {
+  it.each([
+    ['POST', '/api/v1/agent-sessions/triage/begin'],
+    ['POST', '/api/v1/agent-sessions/triage/complete'],
+    ['GET', `/api/v1/agent-sessions/${NEW_ID}/triage-attempts`],
+  ])('%s %s answers 404', async (method, path) => {
+    const res = await call(path, {
+      method,
+      key: VALID_KEY,
+      ...(method === 'POST' ? { body: { agent: 'claude-code', sessionId: 'conv-abc' } } : {}),
+    })
+    expect(res.status).toBe(404)
+  })
+})
+
 describe('agent-session run reads (issue #203)', () => {
   const RUN = crypto.randomUUID()
-  const ATTEMPT = crypto.randomUUID()
   const BRIEFED = crypto.randomUUID()
   const run = () => ({
     id: RUN,
@@ -3013,24 +3299,14 @@ describe('agent-session run reads (issue #203)', () => {
     scope: 'work',
     selector: { kind: 'all' },
     activationEpoch: 2,
-    triageStatus: 'completed',
     openedAt: new Date('2026-09-01T08:00:00.000Z'),
     closedAt: new Date('2026-09-01T09:00:00.000Z'),
     lastSeenAt: new Date('2026-09-01T08:59:00.000Z'),
     briefingDeliveredAt: new Date('2026-09-01T08:00:01.000Z'),
     briefedMemories: [{ id: BRIEFED, topic: 'ship #203', status: 'open' }],
-    triageAttemptLog: [
-      {
-        attemptId: ATTEMPT,
-        armedAt: '2026-09-01T08:30:00.000Z',
-        finalizedAt: '2026-09-01T08:31:00.000Z',
-        outcome: 'completed',
-      },
-    ],
-    triageAttemptCount: 1,
   })
 
-  it('GET /:sessionRunId shapes the row and never the excerpt or watermark', async () => {
+  it('GET /:sessionRunId shapes the row with no triage or excerpt fields', async () => {
     getAgentSessionRun.mockResolvedValue(run())
     const res = await call(`/api/v1/agent-sessions/${RUN}`, { key: VALID_KEY })
     expect(res.status).toBe(200)
@@ -3043,7 +3319,6 @@ describe('agent-session run reads (issue #203)', () => {
       scope: 'work',
       selector: { kind: 'all' },
       activationEpoch: 2,
-      triageStatus: 'completed',
       openedAt: '2026-09-01T08:00:00.000Z',
       closedAt: '2026-09-01T09:00:00.000Z',
       lastSeenAt: '2026-09-01T08:59:00.000Z',
@@ -3070,40 +3345,11 @@ describe('agent-session run reads (issue #203)', () => {
     expect(body.briefedMemories).toEqual([])
   })
 
-  it('GET /:sessionRunId/triage-attempts serialises the core result verbatim', async () => {
-    // The `truncated` derivation is CORE's (hard rule 5) — the route only
-    // serialises, so what core answers is what the wire carries.
-    const attempts = {
-      sessionRunId: RUN,
-      items: [
-        {
-          attemptId: ATTEMPT,
-          armedAt: '2026-09-01T08:30:00.000Z',
-          finalizedAt: '2026-09-01T08:31:00.000Z',
-          outcome: 'completed',
-        },
-      ],
-      count: 2,
-      truncated: true,
-    }
-    getSessionTriageAttempts.mockResolvedValue(attempts)
-    const res = await call(`/api/v1/agent-sessions/${RUN}/triage-attempts`, { key: VALID_KEY })
-    expect(res.status).toBe(200)
-    expect(await res.json()).toEqual(attempts)
-    expect(getSessionTriageAttempts).toHaveBeenCalledWith(TENANT, RUN)
-  })
-
-  it('400s a malformed run id before core is reached, on both routes', async () => {
-    for (const path of [
-      '/api/v1/agent-sessions/not-a-uuid',
-      '/api/v1/agent-sessions/not-a-uuid/triage-attempts',
-    ]) {
-      const res = await call(path, { key: VALID_KEY })
-      expect(res.status, path).toBe(400)
-      expect(await res.json()).toEqual({ error: 'invalid_input' })
-    }
+  it('400s a malformed run id before core is reached', async () => {
+    const res = await call('/api/v1/agent-sessions/not-a-uuid', { key: VALID_KEY })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'invalid_input' })
     expect(getAgentSessionRun).not.toHaveBeenCalled()
-    expect(getSessionTriageAttempts).not.toHaveBeenCalled()
   })
 
   it('canonicalizes an uppercase run id before handing it to core', async () => {
@@ -3115,15 +3361,9 @@ describe('agent-session run reads (issue #203)', () => {
 
   it('maps a foreign/unknown run id to 400 invalid_input, matching the events read', async () => {
     getAgentSessionRun.mockRejectedValue(new UnknownSessionRunError(RUN))
-    getSessionTriageAttempts.mockRejectedValue(new UnknownSessionRunError(RUN))
-    for (const path of [
-      `/api/v1/agent-sessions/${RUN}`,
-      `/api/v1/agent-sessions/${RUN}/triage-attempts`,
-    ]) {
-      const res = await call(path, { key: VALID_KEY })
-      expect(res.status, path).toBe(400)
-      expect(await res.json()).toEqual({ error: 'invalid_input' })
-    }
+    const res = await call(`/api/v1/agent-sessions/${RUN}`, { key: VALID_KEY })
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({ error: 'invalid_input' })
   })
 })
 
@@ -3402,7 +3642,10 @@ describe('agent-session lifecycle routes', () => {
       })
     })
 
-    it('passes the bounded excerpt through and reports a resurrection', async () => {
+    it('accepts the deprecated excerpt and reports a resurrection', async () => {
+      // Closer deprecation step 2: a hook installed before it keeps sending the
+      // key. The route still parses it (the body is strict) and hands it to core,
+      // which ignores it; the response never echoes it.
       heartbeatAgentSession.mockResolvedValue({
         row: row({ activationEpoch: 2 }),
         resurrected: true,
@@ -3413,29 +3656,38 @@ describe('agent-session lifecycle routes', () => {
         key: VALID_KEY,
         body,
       })
-      expect(await res.json()).toMatchObject({ resurrected: true, activationEpoch: 2 })
+      expect(res.status).toBe(200)
+      const echoed = await res.json()
+      expect(echoed).toMatchObject({ resurrected: true, activationEpoch: 2 })
+      expect(echoed).not.toHaveProperty('lastMessageExcerpt')
       expect(heartbeatAgentSession).toHaveBeenCalledWith(TENANT, body)
     })
 
-    it('400s an excerpt past the cap — the hook truncates locally, the server does not', async () => {
+    it.each([
+      ['empty', ''],
+      ['past the old cap', 'x'.repeat(4001)],
+    ])(
+      'does not 400 an excerpt that is %s — it is ignored, not validated',
+      async (_name, excerpt) => {
+        heartbeatAgentSession.mockResolvedValue({ row: row(), resurrected: false })
+        const res = await call('/api/v1/agent-sessions/heartbeat', {
+          method: 'POST',
+          key: VALID_KEY,
+          body: { ...KEY, lastMessageExcerpt: excerpt },
+        })
+        expect(res.status).toBe(200)
+      },
+    )
+
+    it('still 400s an unknown key — the body stays strict', async () => {
       const res = await call('/api/v1/agent-sessions/heartbeat', {
         method: 'POST',
         key: VALID_KEY,
-        body: { ...KEY, lastMessageExcerpt: 'x'.repeat(4001) },
+        body: { ...KEY, transcript: 'x' },
       })
       expect(res.status).toBe(400)
       expect(await res.json()).toEqual({ error: 'invalid_input' })
       expect(heartbeatAgentSession).not.toHaveBeenCalled()
-    })
-
-    it('accepts an excerpt exactly at the cap', async () => {
-      heartbeatAgentSession.mockResolvedValue({ row: row(), resurrected: false })
-      const res = await call('/api/v1/agent-sessions/heartbeat', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: { ...KEY, lastMessageExcerpt: 'x'.repeat(4000) },
-      })
-      expect(res.status).toBe(200)
     })
 
     it('404s an unknown natural key', async () => {
@@ -3447,245 +3699,6 @@ describe('agent-session lifecycle routes', () => {
       })
       expect(res.status).toBe(404)
       expect(await res.json()).toEqual({ error: 'not_found' })
-    })
-  })
-
-  // The Stop-nudge handshake (issue #166 step 7a). Thin-adapter contract only:
-  // the entry rule, the debounce arithmetic, the two watermarks and the
-  // attempt-id fence are core/db's and are pinned in packages/db. Here: strict
-  // parsing, the armed / armed-false / 404 / 409 shapes, and that the router
-  // passes validated args straight through.
-  describe('POST /api/v1/agent-sessions/triage/begin', () => {
-    const ATTEMPT = crypto.randomUUID()
-
-    it('returns the armed attempt so the hook knows to inject', async () => {
-      beginAgentSessionTriage.mockResolvedValue({
-        sessionRunId: RUN,
-        armed: true,
-        attemptId: ATTEMPT,
-        triageStatus: 'pending',
-      })
-      const res = await call('/api/v1/agent-sessions/triage/begin', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: { ...KEY, turnCount: 4 },
-      })
-      expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({
-        sessionRunId: RUN,
-        armed: true,
-        attemptId: ATTEMPT,
-        triageStatus: 'pending',
-      })
-      expect(beginAgentSessionTriage).toHaveBeenCalledWith(
-        TENANT,
-        { ...KEY, turnCount: 4 },
-        expect.objectContaining({
-          thresholds: expect.objectContaining({ minTurns: expect.any(Number) }),
-        }),
-      )
-    })
-
-    it('is a 200 with armed:false and a reason when the server declines', async () => {
-      // "No nudge this turn" is the expected answer on most Stops, so it is not
-      // an error status — `reason` is the content-free tag that says which rule
-      // declined, and `attemptId` is simply absent.
-      beginAgentSessionTriage.mockResolvedValue({
-        sessionRunId: RUN,
-        armed: false,
-        triageStatus: 'idle',
-        reason: 'debounce',
-      })
-      const res = await call('/api/v1/agent-sessions/triage/begin', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: KEY,
-      })
-      expect(res.status).toBe(200)
-      const json = await res.json()
-      expect(json).toEqual({
-        sessionRunId: RUN,
-        armed: false,
-        triageStatus: 'idle',
-        reason: 'debounce',
-      })
-      expect('attemptId' in json).toBe(false)
-    })
-
-    it('hands back the in-flight attempt on a pending decline', async () => {
-      // armed:false + attemptId is the "finish it, do not inject again" answer.
-      beginAgentSessionTriage.mockResolvedValue({
-        sessionRunId: RUN,
-        armed: false,
-        attemptId: ATTEMPT,
-        triageStatus: 'pending',
-        reason: 'pending',
-      })
-      const res = await call('/api/v1/agent-sessions/triage/begin', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: KEY,
-      })
-      expect(await res.json()).toMatchObject({ armed: false, attemptId: ATTEMPT })
-    })
-
-    it('404s an unknown natural key rather than declining', async () => {
-      // Stop never creates the row; a decline would hide a broken SessionStart.
-      beginAgentSessionTriage.mockRejectedValue(new AgentSessionNotFoundError(KEY))
-      const res = await call('/api/v1/agent-sessions/triage/begin', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: KEY,
-      })
-      expect(res.status).toBe(404)
-      expect(await res.json()).toEqual({ error: 'not_found' })
-    })
-
-    it('forwards the body VERBATIM — core is the single validation boundary', async () => {
-      // The route does not pre-parse (hard rule 2, the `remember` contract), so
-      // the thin-adapter assertion here is that nothing is reshaped, dropped or
-      // defaulted on the way through. The strict-parsing rules themselves are
-      // pinned where the parse lives: packages/schema/test/agent-sessions.test.ts.
-      beginAgentSessionTriage.mockResolvedValue({
-        sessionRunId: RUN,
-        armed: false,
-        triageStatus: 'idle',
-        reason: 'debounce',
-      })
-      const body = { ...KEY, turnCount: 0 }
-      await call('/api/v1/agent-sessions/triage/begin', { method: 'POST', key: VALID_KEY, body })
-      expect(beginAgentSessionTriage).toHaveBeenCalledWith(TENANT, body, expect.anything())
-    })
-
-    it('400s a body core rejects', async () => {
-      // End to end the behaviour is unchanged by moving the parse: core throws a
-      // ZodError and the shared mapper still returns 400 invalid_input.
-      beginAgentSessionTriage.mockRejectedValue(new ZodError([]))
-      const res = await call('/api/v1/agent-sessions/triage/begin', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: { ...KEY, turnCount: -1 },
-      })
-      expect(res.status).toBe(400)
-      expect(await res.json()).toEqual({ error: 'invalid_input' })
-    })
-  })
-
-  describe('POST /api/v1/agent-sessions/triage/complete', () => {
-    const ATTEMPT = crypto.randomUUID()
-    const BODY = { ...KEY, attemptId: ATTEMPT }
-
-    it('reports the outcome as counts only', async () => {
-      completeAgentSessionTriage.mockResolvedValue({
-        sessionRunId: RUN,
-        triageStatus: 'completed',
-        eventCount: 3,
-        sinceBeginCount: 2,
-        truncated: false,
-      })
-      const res = await call('/api/v1/agent-sessions/triage/complete', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: BODY,
-      })
-      expect(res.status).toBe(200)
-      expect(await res.json()).toEqual({
-        sessionRunId: RUN,
-        triageStatus: 'completed',
-        eventCount: 3,
-        sinceBeginCount: 2,
-        truncated: false,
-      })
-      expect(completeAgentSessionTriage).toHaveBeenCalledWith(TENANT, BODY)
-    })
-
-    it('reports a zero-write continuation as expired', async () => {
-      completeAgentSessionTriage.mockResolvedValue({
-        sessionRunId: RUN,
-        triageStatus: 'expired',
-        eventCount: 1,
-        sinceBeginCount: 0,
-        truncated: false,
-      })
-      const res = await call('/api/v1/agent-sessions/triage/complete', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: BODY,
-      })
-      expect(await res.json()).toMatchObject({ triageStatus: 'expired', sinceBeginCount: 0 })
-    })
-
-    it('forwards a defensive complete verbatim — core owns the rule (issue #189)', async () => {
-      completeAgentSessionTriage.mockResolvedValue({
-        sessionRunId: RUN,
-        triageStatus: 'expired',
-        eventCount: 0,
-        sinceBeginCount: 1,
-        truncated: false,
-      })
-      const body = { ...BODY, defensive: true }
-      const res = await call('/api/v1/agent-sessions/triage/complete', {
-        method: 'POST',
-        key: VALID_KEY,
-        body,
-      })
-      expect(res.status).toBe(200)
-      expect(await res.json()).toMatchObject({ triageStatus: 'expired', sinceBeginCount: 1 })
-      expect(completeAgentSessionTriage).toHaveBeenCalledWith(TENANT, body)
-    })
-
-    it('409s a stale attempt', async () => {
-      // A crashed hook, a second Stop, or a closer that re-claimed the row after
-      // the lease expired mid-handshake. The caller must learn its attempt is
-      // over rather than retry forever.
-      completeAgentSessionTriage.mockRejectedValue(
-        new AgentSessionTriageConflictError(KEY, ATTEMPT),
-      )
-      const res = await call('/api/v1/agent-sessions/triage/complete', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: BODY,
-      })
-      expect(res.status).toBe(409)
-      expect(await res.json()).toEqual({ error: 'conflict' })
-    })
-
-    it('404s an unknown natural key', async () => {
-      completeAgentSessionTriage.mockRejectedValue(new AgentSessionNotFoundError(KEY))
-      const res = await call('/api/v1/agent-sessions/triage/complete', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: BODY,
-      })
-      expect(res.status).toBe(404)
-    })
-
-    it('forwards the body VERBATIM and 400s what core rejects', async () => {
-      // Same pass-through contract as `begin`: core owns the parse, so the
-      // route's job is to hand it the body unchanged and map the throw. The
-      // attemptId/strictness rules live in the schema suite.
-      completeAgentSessionTriage.mockResolvedValue({
-        sessionRunId: RUN,
-        triageStatus: 'expired',
-        eventCount: 0,
-        sinceBeginCount: 0,
-        truncated: false,
-      })
-      await call('/api/v1/agent-sessions/triage/complete', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: BODY,
-      })
-      expect(completeAgentSessionTriage).toHaveBeenCalledWith(TENANT, BODY)
-
-      completeAgentSessionTriage.mockRejectedValue(new ZodError([]))
-      const res = await call('/api/v1/agent-sessions/triage/complete', {
-        method: 'POST',
-        key: VALID_KEY,
-        body: KEY,
-      })
-      expect(res.status).toBe(400)
-      expect(await res.json()).toEqual({ error: 'invalid_input' })
     })
   })
 })
@@ -3842,7 +3855,7 @@ describe('GET /api/v1/budget', () => {
     const budgetServer = buildApp(
       fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway'],
       wiredBudget,
-    ).listen(0)
+    ).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => budgetServer.once('listening', resolve))
     const address = budgetServer.address()
     if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -3939,7 +3952,7 @@ describe('access gate enforcement (#429)', () => {
       fakeGateway as unknown as Parameters<typeof restRouter>[0]['gateway'],
       gatedBudget,
       denyingAccess,
-    ).listen(0)
+    ).listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => gatedServer.once('listening', resolve))
     const address = gatedServer.address()
     if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -3993,6 +4006,13 @@ describe('access gate enforcement (#429)', () => {
     ['stats (read)', 'GET', '/api/v1/stats', undefined, describeEnvironment],
     ['export (read)', 'GET', '/api/v1/export', undefined, exportUserData],
     [
+      'commitments.done-when (read)',
+      'GET',
+      '/api/v1/commitments/done-when',
+      undefined,
+      listCommitmentsToCheck,
+    ],
+    [
       'resolve (write)',
       'POST',
       `/api/v1/memories/${NEW_ID}/resolve`,
@@ -4000,6 +4020,18 @@ describe('access gate enforcement (#429)', () => {
       resolveByMemoryId,
     ],
     ['archive (write)', 'POST', `/api/v1/memories/${NEW_ID}/archive`, {}, archiveMemory],
+    [
+      'resolution-proposals.evidence (write)',
+      'POST',
+      '/api/v1/resolution-proposals/evidence',
+      {
+        memoryId: NEW_ID,
+        reference: 'https://github.com/B3dmar/3ngram/pull/660',
+        observedState: 'merged',
+        observedAt: '2026-12-16T18:22:15Z',
+      },
+      stageEvidenceProposal,
+    ],
     ['apply (write)', 'POST', `/api/v1/proposals/${NEW_ID}/apply`, {}, applyProposal],
     ['reject (write)', 'POST', `/api/v1/proposals/${NEW_ID}/reject`, {}, rejectProposal],
   ]

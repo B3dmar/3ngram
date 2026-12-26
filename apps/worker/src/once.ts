@@ -29,36 +29,17 @@ export function parseOnceJob(arg: string | undefined): OnceJob {
   return job
 }
 
-/** Some closer passes failed; their rows are stamped, the next sweep tick retries. */
-export class CloserDrainError extends Error {
-  override name = 'CloserDrainError'
-  constructor(readonly failed: number) {
-    super(`${failed} session closer pass(es) failed`)
-  }
-}
-
 /**
- * The one-shot sweep: closers drain in-process, one at a time, strictly after
- * sweepSessions resolves. A sweep that throws drains nothing. isLastAttempt is
- * true because there is no in-process retry: each failure stamps
- * closer_next_attempt_at once (#184) and the next sweep tick is the retry.
+ * The one-shot sweep: expired leases close. The closer it once fed
+ * was removed (issue #673), so SESSION_CLOSER_ENABLED only earns a warning.
  */
-async function runSessionSweepOnce(job: OnceJob): Promise<unknown> {
-  if (!loadSessionCloserConfig().enabled) {
-    log().info({ job, skipped: 'closer-disabled' }, 'worker once: session closer disabled')
-    return { skipped: 'closer-disabled' }
-  }
-  const { createCloserCollector } = await import('./once-closer.js')
-  const { buildCloserDeps } = await import('./closer-deps.js')
+async function runSessionSweepOnce(): Promise<unknown> {
   const { runSessionSweep } = await import('./jobs/session-sweep.js')
-  const { runSessionCloser } = await import('./jobs/session-closer.js')
-  const { gateway, budget } = buildCloserDeps()
-  const collector = createCloserCollector()
-  const sweep = await runSessionSweep(collector.enqueue)
-  const drained = await collector.drain((req) => runSessionCloser(req, gateway, budget, true))
-  log().info({ job, ...drained }, 'worker once: closers drained')
-  if (drained.failed > 0) throw new CloserDrainError(drained.failed)
-  return { sweep, ...drained }
+  if (loadSessionCloserConfig().enabled) {
+    const { warnCloserRemoved } = await import('./model-deps.js')
+    warnCloserRemoved()
+  }
+  return { sweep: await runSessionSweep() }
 }
 
 /** The one-shot forgetting pass: a no-op exit 0 while the flag is off. */
@@ -67,9 +48,9 @@ async function runForgettingPassOnce(job: OnceJob): Promise<unknown> {
     log().info({ job, skipped: 'forgetting-disabled' }, 'worker once: forgetting pass disabled')
     return { skipped: 'forgetting-disabled' }
   }
-  const { buildCloserDeps } = await import('./closer-deps.js')
+  const { buildModelDeps } = await import('./model-deps.js')
   const { runForgettingPassJob } = await import('./jobs/forgetting-pass.js')
-  const { gateway, budget } = buildCloserDeps()
+  const { gateway, budget } = buildModelDeps()
   return runForgettingPassJob(gateway, budget)
 }
 
@@ -82,7 +63,7 @@ export async function runOnce(job: OnceJob): Promise<unknown> {
     case 'gc-clients':
       return (await import('./jobs/gc-clients.js')).runGcClients()
     case 'session-sweep':
-      return runSessionSweepOnce(job)
+      return runSessionSweepOnce()
     case 'forgetting-pass':
       return runForgettingPassOnce(job)
   }

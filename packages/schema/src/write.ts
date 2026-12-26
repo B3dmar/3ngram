@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from 'zod'
+import { doneWhenSchema } from './done-when.js'
 import { isoDateTime } from './iso-datetime.js'
-import { actorKindSchema, edgeTypeSchema, memoryTypeSchema } from './memory.js'
+import { actorKindSchema, edgeTypeSchema, factBasisSchema, memoryTypeSchema } from './memory.js'
 import { exceedsFractionalSecondPrecision } from './recorded-range.js'
 import { scopeSchema } from './scope.js'
 import { sessionRunIdSchema } from './session-run-id.js'
@@ -29,6 +30,70 @@ import { sessionRunIdSchema } from './session-run-id.js'
  * than one 10k transcript (issue #166). Import uses a separate, larger bound.
  */
 export const MAX_CONTENT_LENGTH = 2000
+
+/**
+ * The refusal for an over-cap `content` / `facts[].value` (#454): names the
+ * field, its length AFTER trim, the cap and the overshoot, so an agent that
+ * cannot count characters can trim or split once. Defined here once (hard rule
+ * 2) and shared by every transport; carries lengths only, never the content
+ * (hard rule 6). The cap and the generated JSON Schema (`maxLength`) are unchanged.
+ */
+const overCapMessage =
+  (field: string, advice: string) =>
+  (issue: { input?: unknown }): string => {
+    const cap = MAX_CONTENT_LENGTH.toLocaleString('en-US')
+    if (typeof issue.input !== 'string') return `${field} is over the ${cap} character cap`
+    // Zod's .max counts code points, so count the same unit (an emoji is 1, not 2).
+    const length = [...issue.input.trim()].length
+    const over = (length - MAX_CONTENT_LENGTH).toLocaleString('en-US')
+    return `${field} is ${length.toLocaleString('en-US')} characters, ${over} over the ${cap} cap; ${advice}`
+  }
+
+const CONTENT_ADVICE = 'trim it or split it into separate remember calls'
+const FACT_VALUE_ADVICE = 'shorten it, or move the detail into content'
+
+/** Maximum recovery detail exposed in a non-2xx REST response. */
+export const MAX_REST_ERROR_DETAIL_LENGTH = 512
+
+/** Every issue, with each union branch's own issues in place of the combined one. */
+function leafIssues(issues: readonly z.core.$ZodIssue[]): z.core.$ZodIssue[] {
+  return issues.flatMap((i) => (i.code === 'invalid_union' ? leafIssues(i.errors.flat()) : [i]))
+}
+
+/**
+ * The over-cap refusal text carried by a ZodError, or undefined when no issue is
+ * an over-cap `content` / fact `value` one, also when a union (revise) buries it
+ * under other errors. Lets REST put the same message in `detail` without
+ * re-validating; the text holds lengths, field names and indexes only, so it is
+ * safe to surface. Every over-cap field is named, a fact by its index; messages
+ * that together exceed the detail bound shrink to the first plus field names.
+ * Other 2,000-capped fields (e.g. a proposal rejection rationale) keep their
+ * bare 400.
+ */
+export function overCapDetail(error: { issues: readonly z.core.$ZodIssue[] }): string | undefined {
+  const hits = leafIssues(error.issues)
+    .filter(
+      (i) =>
+        i.code === 'too_big' &&
+        i.origin === 'string' &&
+        Number(i.maximum) === MAX_CONTENT_LENGTH &&
+        (i.path.at(-1) === 'content' || i.path.at(-1) === 'value'),
+    )
+    .map((i) => {
+      const field = i.path.join('.')
+      return { field, text: i.path.at(-1) === 'value' ? `${field}: ${i.message}` : i.message }
+    })
+  const [first, ...rest] = hits
+  if (first === undefined) return undefined
+  const full = hits.map((hit) => hit.text).join(' | ')
+  if (full.length <= MAX_REST_ERROR_DETAIL_LENGTH) return full
+  // At most 17 hits (content + MAX_FACTS_PER_WRITE values: a longer array is
+  // refused before its items are read), so the names always fit the bound.
+  const names = rest.map((hit) => hit.field).join(', ')
+  const cap = MAX_CONTENT_LENGTH.toLocaleString('en-US')
+  return `${first.text} | also over the ${cap} cap: ${names}`
+}
+
 /** Topic is a short label, not a body — keep it scannable in lists. */
 export const MAX_TOPIC_LENGTH = 256
 /** Defensive ceiling on tag count; tags are categorisation, not payload. */
@@ -68,7 +133,11 @@ export const rememberInputSchema = z
   .object({
     memoryType: memoryTypeSchema,
     topic: z.string().trim().min(1).max(MAX_TOPIC_LENGTH),
-    content: z.string().trim().min(1).max(MAX_CONTENT_LENGTH),
+    content: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_CONTENT_LENGTH, { error: overCapMessage('content', CONTENT_ADVICE) }),
     /** Defaults to 'personal', matching the `memories.scope` column default. */
     scope: scopeSchema.default('personal'),
     project: projectSchema.optional(),
@@ -128,12 +197,21 @@ function factBoundDescription(bound: 'start' | 'end'): string {
  * The import path's nullableTimestampSchema DOES admit a Date because it is a
  * programmatic/SDK contract, not a tool surface.
  */
-const factTimestampSchema = isoDateTime()
-  .refine((value) => !exceedsFractionalSecondPrecision(value, MAX_FACT_WRITE_FRACTION_DIGITS), {
+const factInstantSchema = isoDateTime().refine(
+  (value) => !exceedsFractionalSecondPrecision(value, MAX_FACT_WRITE_FRACTION_DIGITS),
+  {
     message: `use at most ${MAX_FACT_WRITE_FRACTION_DIGITS} fractional-second digits (millisecond precision) — a finer instant would be silently truncated`,
-  })
-  .nullish()
-  .transform((value) => value ?? undefined)
+  },
+)
+const factTimestampSchema = factInstantSchema.nullish().transform((value) => value ?? undefined)
+
+/** What `confidence` means on a fact input, shared with the import contract. */
+export const FACT_CONFIDENCE_DESCRIPTION =
+  "The writer's probability that the value is correct, from 0 to 1. Self-reported and uncalibrated."
+
+/** What `basis` means on a fact input, shared with the import contract. */
+export const FACT_BASIS_DESCRIPTION =
+  'How the writer knows the value. "stated": the owner said it or confirmed it. "observed": read from a source the writer can name, such as a file or a tool result. "inferred": concluded from other evidence. Omit when unknown.'
 
 /**
  * One structured fact asserted by a write: the (subject, predicate, value)
@@ -153,8 +231,13 @@ export const factWriteSchema = z
   .object({
     subject: z.string().trim().min(1).max(256),
     predicate: z.string().trim().min(1).max(256),
-    value: z.string().trim().min(1).max(MAX_CONTENT_LENGTH),
-    confidence: z.number().min(0).max(1).optional(),
+    value: z
+      .string()
+      .trim()
+      .min(1)
+      .max(MAX_CONTENT_LENGTH, { error: overCapMessage('fact value', FACT_VALUE_ADVICE) }),
+    confidence: z.number().min(0).max(1).optional().describe(FACT_CONFIDENCE_DESCRIPTION),
+    basis: factBasisSchema.optional().describe(FACT_BASIS_DESCRIPTION),
     validFrom: factTimestampSchema.describe(factBoundDescription('start')),
     validTo: factTimestampSchema.describe(factBoundDescription('end')),
     cardinality: z
@@ -213,7 +296,7 @@ export const sessionRunIdField = sessionRunIdSchema
   .nullable()
   .optional()
   .describe(
-    'Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write.',
+    'Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write.',
   )
 
 /**
@@ -240,6 +323,45 @@ const commitmentDueAtField = factTimestampSchema.describe(
 const commitmentOwnerField = commitmentOwnerSchema
   .optional()
   .describe('Commitments only: who owns the commitment, as a short label. Omit when unknown.')
+
+const DONE_WHEN_FORMS =
+  'a GitHub issue or pull request URL, or the memory id of a commitment or blocker'
+
+/**
+ * `doneWhen` (issue #662): the explicit done-condition, {@link doneWhenSchema}.
+ * Declared, never inferred from the content. `null` means none, as for `dueAt`.
+ * Whether a memory id names a commitment or blocker this tenant owns is a read,
+ * checked in the write transaction.
+ */
+const commitmentDoneWhenField = doneWhenSchema
+  .nullish()
+  .transform((value) => value ?? undefined)
+  .describe(
+    `Commitments only: the explicit done-condition, ${DONE_WHEN_FORMS}. Omit (or null) for none; never inferred from content.`,
+  )
+
+/**
+ * Reject a commitment-only VALUE on any other memory type. A silently dropped
+ * value would look accepted to the caller; `null` (no value) is accepted on
+ * every type. The issue is reported at the offending key, not at `memoryType`,
+ * so an agent reading the validation error sees which argument to remove.
+ */
+function rejectCommitmentOnlyValues(
+  input: { memoryType: string } & Partial<Record<CommitmentOnlyKey, unknown>>,
+  ctx: z.RefinementCtx,
+): void {
+  if (input.memoryType === 'commitment') return
+  for (const key of COMMITMENT_ONLY_KEYS) {
+    if (input[key] === undefined || input[key] === null) continue
+    ctx.addIssue({
+      code: 'custom',
+      message: `${key} applies to commitment memories only`,
+      path: [key],
+    })
+  }
+}
+const COMMITMENT_ONLY_KEYS = ['dueAt', 'owner', 'doneWhen'] as const
+type CommitmentOnlyKey = (typeof COMMITMENT_ONLY_KEYS)[number]
 
 /**
  * Native-only optional scope: omission is preserved for the write-scope policy
@@ -277,18 +399,9 @@ export const nativeRememberInputSchema = rememberWithFactsInputSchema
     sessionRunId: sessionRunIdField,
     dueAt: commitmentDueAtField,
     owner: commitmentOwnerField,
+    doneWhen: commitmentDoneWhenField,
   })
-  .superRefine((input, ctx) => {
-    if (input.memoryType === 'commitment') return
-    for (const key of ['dueAt', 'owner'] as const) {
-      if (input[key] === undefined) continue
-      ctx.addIssue({
-        code: 'custom',
-        message: `${key} applies to commitment memories only`,
-        path: [key],
-      })
-    }
-  })
+  .superRefine(rejectCommitmentOnlyValues)
 export type NativeRememberInput = z.infer<typeof nativeRememberInputSchema>
 
 /**
@@ -331,10 +444,40 @@ export const reviseInputSchema = rememberInputSchema
   .strict()
 export type ReviseInput = z.infer<typeof reviseInputSchema>
 
-/** Native successor revise: same optional sessionRunId as {@link nativeRememberInputSchema}. */
+/**
+ * Native successor revise: same optional sessionRunId as
+ * {@link nativeRememberInputSchema}, plus a commitment successor's `dueAt` and
+ * `doneWhen` (issue #662). Unlike remember, `null` keeps its own meaning here:
+ * omitted carries the predecessor commitment's value, `null` clears it, a value
+ * replaces it. A value on a non-commitment successor is rejected by
+ * {@link reviseCommitmentFieldsCheck} on the request unions, not here: this
+ * object stays free of refinements so callers can still `.omit()` from it.
+ */
 export const nativeReviseInputSchema = reviseInputSchema.safeExtend({
   sessionRunId: sessionRunIdField,
+  dueAt: factInstantSchema
+    .nullable()
+    .optional()
+    .describe(
+      `Commitments only: the successor's deadline, as a UTC ISO-8601 instant ending in Z with at most ${MAX_FACT_WRITE_FRACTION_DIGITS} fractional-second digits. Omitted: the predecessor commitment's deadline is kept. null: no deadline.`,
+    ),
+  doneWhen: doneWhenSchema
+    .nullable()
+    .optional()
+    .describe(
+      `Commitments only: the successor's explicit done-condition, ${DONE_WHEN_FORMS}. Omitted: the predecessor commitment's is kept. null: none.`,
+    ),
 })
+
+/**
+ * The refinement every revise request union applies: a successor's `dueAt` or
+ * `doneWhen` VALUE on a non-commitment is rejected; `null` passes on any type.
+ * The move and disposition kinds carry neither field, so they pass.
+ */
+export function reviseCommitmentFieldsCheck(input: object, ctx: z.RefinementCtx): void {
+  if (!('memoryType' in input) || typeof input.memoryType !== 'string') return
+  rejectCommitmentOnlyValues(input as { memoryType: string }, ctx)
+}
 export type NativeReviseInput = z.infer<typeof nativeReviseInputSchema>
 
 /**
@@ -414,10 +557,9 @@ export const reviseRequestSchema = z.union([reviseMoveInputSchema, reviseInputSc
 export type ReviseRequest = z.infer<typeof reviseRequestSchema>
 
 /** Native revise request: both kinds accept the optional sessionRunId. */
-export const nativeReviseRequestSchema = z.union([
-  nativeReviseMoveInputSchema,
-  nativeReviseInputSchema,
-])
+export const nativeReviseRequestSchema = z
+  .union([nativeReviseMoveInputSchema, nativeReviseInputSchema])
+  .superRefine(reviseCommitmentFieldsCheck)
 export type NativeReviseRequest = z.infer<typeof nativeReviseRequestSchema>
 
 /**

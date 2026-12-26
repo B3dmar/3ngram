@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import {
   getMemoriesInputSchema,
-  getMemoriesOutputSchema,
+  getMemoriesOutputV2Schema,
   MAX_GET_PROVENANCE_RESPONSE_BYTES,
   MAX_GET_TOTAL_CHARS,
   MAX_PROVENANCE_EDGES,
@@ -144,7 +144,7 @@ describe('get_memories provenance surface', () => {
       maxContentChars,
       include: ['provenance'],
     })
-    const parsed = getMemoriesOutputSchema.parse(result.structuredContent)
+    const parsed = getMemoriesOutputV2Schema.parse(result.structuredContent)
     expect(parsed.memories.map((m) => m.provenance)).toEqual(memories.map((m) => m.provenance))
     const block = result.content?.[0] as { type: string; text: string }
     expect(JSON.parse(block.text)).toEqual(result.structuredContent)

@@ -6,8 +6,8 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import {
-  factsQueryInputSchema,
-  factsToolOutputSchema,
+  factsQueryInputV2Schema,
+  factsToolOutputV2Schema,
   nativeReviseDispositionBodySchema,
   nativeReviseMoveBodySchema,
   rememberToolInputV2Schema,
@@ -16,8 +16,8 @@ import {
   resolveToolOutputSchema,
   reviseToolInputSchema,
   reviseToolOutputV2Schema,
-  searchQuerySchema,
-  searchRestResponseV2Schema,
+  searchQueryV2Schema,
+  searchRestResponseV3Schema,
 } from '@3ngram/schema'
 import { z } from 'zod'
 import { SDK_ERRORS, SDK_METHODS } from '../src/reference.js'
@@ -28,8 +28,8 @@ const OUT_FILE = resolve(HERE, '../../../docs/reference/sdk.mdx')
 
 const SCHEMAS = {
   remember: { input: rememberToolInputV2Schema, output: rememberToolOutputV2Schema },
-  search: { input: searchQuerySchema, output: searchRestResponseV2Schema },
-  facts: { input: factsQueryInputSchema, output: factsToolOutputSchema },
+  search: { input: searchQueryV2Schema, output: searchRestResponseV3Schema },
+  facts: { input: factsQueryInputV2Schema, output: factsToolOutputV2Schema },
   revise: {
     input: z.union([
       nativeReviseDispositionBodySchema,

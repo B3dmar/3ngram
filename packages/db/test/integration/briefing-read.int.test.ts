@@ -29,6 +29,7 @@ import {
   staleCandidates,
 } from '../../src/briefing-read.js'
 import { withTenant } from '../../src/client.js'
+import { staleSingles } from '../../src/forgetting-candidates.js'
 import { closePools, ownerPool, resetDomainTables, seedUser } from './helpers.js'
 
 let userA: string
@@ -40,12 +41,19 @@ let memCounter = 0
 async function seedMemory(
   userId: string,
   memoryType: string,
-  opts: { scope?: string; project?: string | null; updatedAt?: string; status?: string } = {},
+  opts: {
+    scope?: string
+    project?: string | null
+    updatedAt?: string
+    recordedAt?: string
+    status?: string
+  } = {},
 ): Promise<string> {
   memCounter += 1
   const r = await ownerPool.query(
-    `INSERT INTO memories (user_id, memory_type, topic, content, content_hash, scope, project, status, updated_at)
-     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()))
+    `INSERT INTO memories (user_id, memory_type, topic, content, content_hash, scope, project, status, updated_at, recorded_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9::timestamptz, now()),
+       COALESCE($10::timestamptz, now()))
      RETURNING id`,
     [
       userId,
@@ -57,6 +65,7 @@ async function seedMemory(
       opts.project ?? null,
       opts.status ?? 'active',
       opts.updatedAt ?? null,
+      opts.recordedAt ?? null,
     ],
   )
   return r.rows[0].id
@@ -284,7 +293,7 @@ describe('commitment owner and filing (runtime role, issue #261)', () => {
     return { owned, unscoped, otherScope, otherUnscoped, resolved }
   }
 
-  const byMemory = (items: { memoryId: string }[], id: string) =>
+  const byMemory = <T extends { memoryId: string }>(items: T[], id: string) =>
     items.find((r) => r.memoryId === id)
 
   it('returns owner (null when unrecorded), scope and nullable project on open and overdue rows', async () => {
@@ -490,6 +499,111 @@ describe('staleCandidates (runtime role)', () => {
     )
     expect(page.items).toHaveLength(0)
     expect(page.totalCount).toBe(0)
+  })
+})
+
+describe('staleCandidates project-activity order (runtime role)', () => {
+  const CUTOFF = new Date('2026-01-01T00:00:00.000Z')
+  const month = (m: number) => `2025-${String(m).padStart(2, '0')}-01T00:00:00.000Z`
+
+  /** A stale fact touched in month `touched`, recorded then unless said otherwise. */
+  const stale = (
+    project: string | null,
+    touched: number,
+    opts: { scope?: string; userId?: string; recordedAt?: string } = {},
+  ) =>
+    seedMemory(opts.userId ?? userA, 'fact', {
+      project,
+      ...(opts.scope ? { scope: opts.scope } : {}),
+      updatedAt: month(touched),
+      recordedAt: opts.recordedAt ?? month(touched),
+    })
+
+  /** A write that is never a candidate: it only dates its project's activity. */
+  const write = (
+    project: string | null,
+    recorded: number,
+    opts: { scope?: string; userId?: string; status?: string } = {},
+  ) =>
+    seedMemory(opts.userId ?? userA, 'note', {
+      project,
+      ...(opts.scope ? { scope: opts.scope } : {}),
+      ...(opts.status ? { status: opts.status } : {}),
+      recordedAt: month(recorded),
+    })
+
+  const read = (limit = 25, selector: Parameters<typeof staleCandidates>[2] = ALL) =>
+    withTenant(userA, (tx) => staleCandidates(tx, userA, selector, CUTOFF, limit, STALE_TYPES))
+  const ids = async () => (await read()).items.map((r) => r.id)
+
+  it('ranks the active project first, most stale first inside it', async () => {
+    const dormant = await stale('dormant', 1)
+    const newer = await stale('active', 4)
+    const older = await stale('active', 3)
+    // Archived and non-reviewable rows are still writes.
+    await write('active', 9, { status: 'archived' })
+
+    expect(await ids()).toEqual([older, newer, dormant])
+
+    const page = await read(1)
+    expect(page.items.map((r) => r.id)).toEqual([older])
+    expect(page.totalCount).toBe(3)
+  })
+
+  it('keeps the forgetting pass most stale first across projects', async () => {
+    const dormant = await stale('dormant', 1)
+    const active = await stale('active', 3)
+    await write('active', 9)
+
+    const singles = await withTenant(userA, (tx) =>
+      staleSingles(tx, userA, {
+        staleBefore: CUTOFF,
+        memoryTypes: STALE_TYPES,
+        limit: 25,
+        contentChars: 100,
+      }),
+    )
+    expect(singles.map((r) => r.id)).toEqual([dormant, active])
+  })
+
+  it('places the NULL-project group by its own latest write', async () => {
+    const unfiled = await stale(null, 4)
+    const older = await stale('older', 1)
+    const newer = await stale('newer', 5)
+    await write('older', 6)
+    await write(null, 7)
+    await write('newer', 8)
+
+    expect(await ids()).toEqual([newer, unfiled, older])
+    const filed = { kind: 'scope_project', scope: 'work', project: 'older' } as const
+    const page = await read(25, { ...filed, includeUnscoped: true })
+    expect(page.items.map((r) => r.id)).toEqual([unfiled, older])
+  })
+
+  it('keeps one project name in two scopes apart', async () => {
+    const workRow = await stale('shared', 1)
+    const personal = await stale('shared', 4, { scope: 'personal' })
+    const other = await stale('other', 3)
+    await write('other', 7)
+    await write('shared', 9, { scope: 'personal' })
+
+    expect(await ids()).toEqual([personal, other, workRow])
+  })
+
+  it('is not promoted by old history imported today', async () => {
+    const current = await stale('current', 4)
+    // Imported now (created_at = now) with its original recorded_at.
+    const imported = await stale('imported', 2)
+
+    expect(await ids()).toEqual([current, imported])
+  })
+
+  it("ignores another tenant's writes", async () => {
+    const low = await stale('a', 2)
+    const high = await stale('b', 3)
+    await write('a', 9, { userId: userB })
+
+    expect(await ids()).toEqual([high, low])
   })
 })
 

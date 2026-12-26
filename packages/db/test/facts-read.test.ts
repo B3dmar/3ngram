@@ -22,7 +22,10 @@ import {
 import { facts } from '../src/schema/memory.js'
 
 const dialect = new PgDialect()
-const compile = (sql: ReturnType<typeof validTimePredicate>) => dialect.sqlToQuery(sql)
+const compile = (sql: ReturnType<typeof validTimePredicate> | undefined) => {
+  if (sql === undefined) throw new Error('expected a predicate, got undefined')
+  return dialect.sqlToQuery(sql)
+}
 
 describe('validTimePredicate (valid-time axis)', () => {
   it('current-row default selects the live fact (valid_to IS NULL)', () => {

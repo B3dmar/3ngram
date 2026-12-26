@@ -20,6 +20,8 @@ export interface UserRow {
   email: string
   emailVerifiedAt: Date | null
   passwordHash: string
+  /** Set when direct sign-in is disabled for the account (issue #529). */
+  loginDisabledAt: Date | null
 }
 
 export interface InsertUserOptions {
@@ -51,6 +53,7 @@ export async function insertUser(
   const emailVerifiedAt =
     options.emailVerifiedAt === undefined ? new Date() : options.emailVerifiedAt
   try {
+    // TRUSTED: users is a pre-tenant system table without RLS
     const [row] = await getAdminDb()
       .insert(users)
       .values({ email, emailVerifiedAt, passwordHash })
@@ -59,6 +62,7 @@ export async function insertUser(
         email: users.email,
         emailVerifiedAt: users.emailVerifiedAt,
         passwordHash: users.passwordHash,
+        loginDisabledAt: users.loginDisabledAt,
       })
     if (!row) throw new Error('insertUser returned no row')
     return row
@@ -70,12 +74,14 @@ export async function insertUser(
 
 /** Fetch one identity by email, or undefined when none exists. */
 export async function getUserByEmail(email: string): Promise<UserRow | undefined> {
+  // TRUSTED: users is a pre-tenant system table; lookup precedes tenant binding
   const [row] = await getAdminDb()
     .select({
       id: users.id,
       email: users.email,
       emailVerifiedAt: users.emailVerifiedAt,
       passwordHash: users.passwordHash,
+      loginDisabledAt: users.loginDisabledAt,
     })
     .from(users)
     .where(eq(users.email, email))
@@ -98,12 +104,33 @@ export async function getUserByEmail(email: string): Promise<UserRow | undefined
  * the only column selected; the email is not, to keep the surface minimal.
  */
 export async function getUserPasswordHashById(userId: string): Promise<string | undefined> {
+  // TRUSTED: users is a pre-tenant system table; keyed by authenticated user id
   const [row] = await getAdminDb()
     .select({ passwordHash: users.passwordHash })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1)
   return row?.passwordHash
+}
+
+/**
+ * The stored password hash of a login that may still sign in with it, for
+ * redeeming a consent login proof (issue #506): `undefined` for an unknown id
+ * and for a login whose sign-in is disabled (issue #529), so the caller gives
+ * both the one answer. Like getUserPasswordHashById, it is keyed on an id the
+ * caller already authenticated (the proof's signed `sub`), and selects nothing
+ * it does not need. The code mint repeats both checks under its own lock; this
+ * read only keeps a disabled login from getting any further.
+ */
+export async function getSignInPasswordHashById(userId: string): Promise<string | undefined> {
+  // TRUSTED: users is a pre-tenant system table; keyed by verified login id
+  const [row] = await getAdminDb()
+    .select({ passwordHash: users.passwordHash, loginDisabledAt: users.loginDisabledAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1)
+  if (row === undefined || row.loginDisabledAt !== null) return undefined
+  return row.passwordHash
 }
 
 /**
@@ -126,12 +153,13 @@ export async function insertUnverifiedUserWithEmailVerificationToken(
   token: SignupEmailVerificationToken,
 ): Promise<UserRow> {
   try {
+    // TRUSTED: pre-tenant signup via SECURITY DEFINER auth_create_unverified_signup
     const result = await getAdminDb().execute<{ user_id: string }>(
       sql`SELECT user_id FROM auth_create_unverified_signup(${email}, ${passwordHash}, ${token.tokenHash}, ${token.clientProofHash}, ${token.expiresAt})`,
     )
     const userId = result.rows[0]?.user_id
     if (userId === undefined) throw new Error('auth_create_unverified_signup returned no row')
-    return { id: userId, email, emailVerifiedAt: null, passwordHash }
+    return { id: userId, email, emailVerifiedAt: null, passwordHash, loginDisabledAt: null }
   } catch (error) {
     if (isUniqueViolation(error)) throw new DuplicateEmailError()
     throw error
@@ -144,6 +172,7 @@ export async function retryUnverifiedSignupWithEmailVerificationToken(
   passwordHash: string,
   token: SignupEmailVerificationToken,
 ): Promise<boolean> {
+  // TRUSTED: pre-tenant retry via SECURITY DEFINER auth_retry_unverified_signup
   const result = await getAdminDb().execute<{ retried: boolean }>(
     sql`SELECT auth_retry_unverified_signup(${userId}, ${expectedHash}, ${passwordHash}, ${token.tokenHash}, ${token.clientProofHash}, ${token.expiresAt}) AS retried`,
   )
@@ -169,6 +198,7 @@ export async function updateUserPassword(
   expectedHash: string,
   passwordHash: string,
 ): Promise<boolean> {
+  // TRUSTED: users is a pre-tenant system table; CAS update keyed by id and expectedHash
   const rows = await getAdminDb()
     .update(users)
     .set({ passwordHash })
@@ -186,6 +216,7 @@ export async function updateUserPassword(
  * content-free (ids only; hard rule 6). Ordered for a stable, resumable fan-out.
  */
 export async function listTenantIds(): Promise<string[]> {
+  // TRUSTED: users is a pre-tenant system table; enumerates tenant ids for worker fan-out
   const rows = await getAdminDb().select({ id: users.id }).from(users).orderBy(users.id)
   return rows.map((r) => r.id)
 }

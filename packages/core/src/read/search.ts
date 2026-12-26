@@ -25,6 +25,7 @@
 // lengths/ids/counts. The returned hits carry memory content (that is the read
 // payload, not a log), but no log line here echoes it.
 import {
+  countArchivedMatches,
   type SearchFilters as DbSearchFilters,
   EMBEDDING_DIMENSIONS,
   fetchHitsByIds,
@@ -34,6 +35,7 @@ import {
   withTenant,
 } from '@3ngram/db'
 import type { Gateway } from '@3ngram/llm'
+import type { ArchivedMatches } from '@3ngram/schema'
 import {
   type BudgetEnforcement,
   type BudgetReservationHandle,
@@ -41,6 +43,7 @@ import {
   reserveBudgetSlot,
 } from '../budget/index.js'
 import { DEFAULT_EMBEDDING_MODEL, embeddingCostUsd } from '../write/embed.js'
+import { findOutsideFilterHit } from './outside-filter.js'
 import type { RetrievalPolicy } from './retrieval-policy.js'
 import {
   type DashboardPageOptions,
@@ -81,6 +84,17 @@ export type { ScopedSearchResult, SearchHit } from './search-results.js'
 export type EmbeddingSource =
   | { gateway: Gateway; queryEmbedding?: undefined }
   | { gateway?: undefined; queryEmbedding: number[] }
+
+/** Count archived matches, unless the caller already asked for history (#607). */
+async function archivedMatchesFor(
+  tx: Parameters<typeof searchFused>[0],
+  userId: string,
+  query: string,
+  filters: DbSearchFilters,
+): Promise<ArchivedMatches | undefined> {
+  if (filters.status !== undefined || filters.asOf !== undefined) return undefined
+  return countArchivedMatches(tx, userId, query, filters)
+}
 
 /**
  * Unified search for `userId`.
@@ -166,8 +180,9 @@ export async function search(
     throw new InvalidEmbeddingError(queryEmbedding.length)
   }
 
-  const hits = await withTenant(userId, (tx) =>
-    searchFused(
+  const countArchived = opts.archivedMatchCount === true && cursor === undefined
+  const { hits, archivedMatches } = await withTenant(userId, async (tx) => {
+    const hits = await searchFused(
       tx,
       userId,
       query,
@@ -177,9 +192,14 @@ export async function search(
       queryEmbedding,
       filters,
       cursor,
-    ),
-  )
-  return shapeSearchResult(hits, appliedScope, opts.retrievalPolicy !== undefined)
+    )
+    const archivedMatches = countArchived
+      ? await archivedMatchesFor(tx, userId, query, filters)
+      : undefined
+    return { hits, archivedMatches }
+  })
+  const policyAware = opts.retrievalPolicy !== undefined
+  return shapeSearchResult(hits, appliedScope, policyAware, archivedMatches)
 }
 
 /** The page-1 ranked ordering frozen into the dashboard cursor. */
@@ -205,6 +225,10 @@ export interface DashboardSearchPage {
    * so the echo never drifts mid-walk.
    */
   appliedScope: string | null
+  /** First ranked page only: a clearly stronger match outside the type/project filter (#768). */
+  outsideFilter?: SearchHit
+  /** First ranked page only: archived rows matching the query (#607). */
+  archivedMatches?: ArchivedMatches
 }
 
 type FrozenPageState = NonNullable<DashboardPageOptions['frozen']>
@@ -288,17 +312,17 @@ async function rankDashboardPage(
   userId: string,
   query: string,
   source: EmbeddingSource,
-  budget: BudgetEnforcement | undefined,
+  opts: Pick<DashboardPageOptions, 'budget' | 'outsideFilterHint' | 'archivedMatchCount'>,
   resolved: ResolvedDashboardPageOptions,
 ): Promise<DashboardSearchPage> {
   const { gateway, queryEmbedding: precomputed } = source
   const queryEmbedding =
-    precomputed ?? (await embedQuery(userId, gateway as Gateway, query, budget))
+    precomputed ?? (await embedQuery(userId, gateway as Gateway, query, opts.budget))
   if (queryEmbedding.length !== EMBEDDING_DIMENSIONS) {
     throw new InvalidEmbeddingError(queryEmbedding.length)
   }
-  const ranked = await withTenant(userId, (tx) =>
-    searchFused(
+  const { ranked, outsideFilter, archivedMatches } = await withTenant(userId, async (tx) => {
+    const ranked = await searchFused(
       tx,
       userId,
       query,
@@ -309,8 +333,15 @@ async function rankDashboardPage(
       resolved.filters,
       undefined,
       { returnFullPool: true },
-    ),
-  )
+    )
+    const outsideFilter = opts.outsideFilterHint
+      ? await findOutsideFilterHit(tx, userId, query, queryEmbedding, resolved, ranked[0])
+      : undefined
+    const archivedMatches = opts.archivedMatchCount
+      ? await archivedMatchesFor(tx, userId, query, resolved.filters)
+      : undefined
+    return { ranked, outsideFilter, archivedMatches }
+  })
   return {
     hits: ranked.slice(0, resolved.limit).map(shapeSearchHit),
     frozen: {
@@ -321,6 +352,8 @@ async function rankDashboardPage(
     nextOffset: resolved.limit,
     hasMore: ranked.length > resolved.limit,
     appliedScope: resolved.appliedScope,
+    ...(outsideFilter === undefined ? {} : { outsideFilter }),
+    ...(archivedMatches && { archivedMatches }),
   }
 }
 
@@ -347,7 +380,9 @@ export async function searchDashboardPage(
   if (opts.frozen !== undefined && !shouldRestartFrozenWalk(opts.frozen, resolved.appliedScope)) {
     return continueDashboardPage(userId, opts.frozen, resolved)
   }
-  return rankDashboardPage(userId, query, source, opts.budget, resolved)
+  // A walk restarted by a policy change is still a continuation: no count.
+  const ranking = opts.frozen === undefined ? opts : { ...opts, archivedMatchCount: false }
+  return rankDashboardPage(userId, query, source, ranking, resolved)
 }
 
 /**

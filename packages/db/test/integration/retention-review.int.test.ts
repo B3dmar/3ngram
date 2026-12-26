@@ -48,7 +48,7 @@ async function seedProposal(
   userId: string,
   memoryId: string,
   action: string,
-  opts: { related?: string; status?: string } = {},
+  opts: { related?: string | undefined; status?: string } = {},
 ): Promise<string> {
   const r = await ownerPool.query(
     `INSERT INTO retention_proposals (user_id, memory_id, action, related_memory_id, probability,
@@ -97,7 +97,7 @@ async function supersessionCase(path: string) {
     older,
     newer,
     id,
-    apply: (tx: TenantTx) =>
+    apply: (tx: TenantTx): Promise<unknown> =>
       path === 'retention'
         ? acceptRetentionProposal(tx, userA, id, 'user_mcp')
         : applyProposal(tx, userA, id, 'user_mcp'),
@@ -392,19 +392,14 @@ describe('accept: account erasure', () => {
 })
 
 describe('archive acceptance: provenance and decision races', () => {
-  it('waits for provenance without holding the memory row', async () => {
+  it('completes unattributed without blocking on the provenance attach lock (#745)', async () => {
     const m = await seedMemory(userA)
     const id = await seedProposal(userA, m, 'archive')
     const provenance = holdOpen(userA, (tx) => lockSessionAttach(tx, userA, null))
     await provenance.ready
-    const apply = track(accept(userA, id))
-    await waitForLockWait({ locktype: 'advisory', blockedBy: provenance.pid })
-    // A revise holding provenance can still acquire the memory, so no AB-BA cycle.
-    await withTenant(userA, (tx) =>
-      tx.execute(sql`SELECT 1 FROM memories WHERE id = ${m} FOR UPDATE NOWAIT`),
-    )
+    const applied = await accept(userA, id)
     await provenance.commit()
-    expect((await apply).status).toBe('applied')
+    expect(applied.status).toBe('applied')
     expect(await events(m)).toEqual(['archive'])
   })
 

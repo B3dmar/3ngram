@@ -45,6 +45,28 @@ export const SELECTION_RULE = Object.freeze({
   conflict: Object.freeze({ minPrecision: 0.8, minProposals: 10 }),
 })
 
+/**
+ * Slices left out of the selection sweep, because production never sends their
+ * rows to the pass: `event` and `note` rows enter neither stale singles nor
+ * conflict pairing (docs/concepts/forgetting-pass.mdx, "Eval plan").
+ *
+ * AMENDMENT to the pre-registration, owner decision of 2026-12-05, made after
+ * two live calibration runs with the shipped wording and recorded as such
+ * (issue #598). The reason is the reach of the shipped pass, not a figure. What
+ * prompted it: in the run that kept per-item verdicts (jev-1.14.0, archive 39
+ * of 43 at the 0.50 cut-off) all four wrong archives were recurring-episodic
+ * rows. The slice still counts where it always did: the report's collapse count
+ * and the enablement bar's zero-collapse condition are unchanged.
+ */
+export const SELECTION_EXCLUDED_SLICES = Object.freeze(['recurring-episodic'])
+
+/** The labels the selection sweep reads: every label outside the excluded slices. */
+export function selectionLabels(labels) {
+  return Object.fromEntries(
+    Object.entries(labels).filter(([, l]) => !SELECTION_EXCLUDED_SLICES.includes(l.slice)),
+  )
+}
+
 /** The ADR's enablement bar, read over every personal item with frozen thresholds. */
 export const ENABLEMENT_BAR = Object.freeze({
   archivePrecision: 0.95,
@@ -95,16 +117,26 @@ export function assertThresholdMode({ selectPath, thresholdsPath }, calibration)
   }
 }
 
+async function coreCriteriaSha256() {
+  const { criteriaSha256 } = await import('@3ngram/core')
+  return criteriaSha256()
+}
+
+/** 3 since #600: binds source.criteriaSha256 to the core forgetting judge criteria. */
+export const SELECTION_VERSION = 3
+
 /** Write the thresholds the rule selects on `metrics`' dev sweep, with their provenance. */
-export function writeSelection(path, metrics, mode) {
+export async function writeSelection(path, metrics, mode) {
   const selection = {
-    version: 1,
+    version: SELECTION_VERSION,
     rule: SELECTION_RULE,
     source: {
       fixture: 'forgetting-calibration.json',
       sha256: metrics.golden.sha256,
       labelsSha256: metrics.golden.labelsSha256,
+      criteriaSha256: metrics.criteriaSha256 ?? (await coreCriteriaSha256()),
       split: metrics.thresholds.split,
+      excludedSlices: metrics.thresholds.excludedSlices,
     },
     mode,
     model: metrics.model,
@@ -117,22 +149,40 @@ export function writeSelection(path, metrics, mode) {
 
 /**
  * Read a thresholds file and refuse one that does not match what selection
- * writes for the pinned fixture. An ACCIDENT GUARD against applying the wrong
- * file, not proof of provenance: a hand-written file with these fields passes.
+ * writes for the pinned fixture and current core criteria digest. An ACCIDENT
+ * GUARD against applying the wrong file, not proof of provenance: a
+ * hand-written file with these fields passes.
  */
-export function loadFrozenThresholds(path) {
+export async function loadFrozenThresholds(path, expectedCriteriaSha256) {
   let raw
   try {
     raw = JSON.parse(readFileSync(path, 'utf8'))
   } catch {
     throw new Error(`thresholds file is missing or not valid JSON: ${path}`)
   }
-  if (raw?.version !== 1) throw new Error('thresholds: version must be 1')
+  if (raw?.version !== SELECTION_VERSION) {
+    throw new Error(`thresholds: version must be ${SELECTION_VERSION}`)
+  }
   if (raw.source?.sha256 !== CALIBRATION_SHA256) {
     throw new Error('thresholds were not selected on the pinned calibration fixture')
   }
   if (raw.source.labelsSha256 !== CALIBRATION_LABELS_SHA256) {
     throw new Error('thresholds: labelsSha256 is not the pinned label checksum')
+  }
+  if (
+    typeof raw.source.criteriaSha256 !== 'string' ||
+    !/^[0-9a-f]{64}$/.test(raw.source.criteriaSha256)
+  ) {
+    throw new Error('thresholds: source.criteriaSha256 must be a sha256 hex digest')
+  }
+  const expected = expectedCriteriaSha256 ?? (await coreCriteriaSha256())
+  if (raw.source.criteriaSha256 !== expected) {
+    throw new Error('thresholds: criteriaSha256 does not match current forgetting judge criteria')
+  }
+  if (!isDeepStrictEqual(raw.source.excludedSlices, [...SELECTION_EXCLUDED_SLICES])) {
+    throw new Error(
+      'thresholds: excludedSlices is not the pre-registered SELECTION_EXCLUDED_SLICES',
+    )
   }
   if (!isDeepStrictEqual(raw.rule, { ...SELECTION_RULE })) {
     throw new Error('thresholds: rule is not the pre-registered SELECTION_RULE')

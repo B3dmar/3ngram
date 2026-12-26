@@ -27,7 +27,7 @@ Two things follow:
 - **Supersession only happens if something proposes it.** People do not maintain lineage by hand.
 - **Proposals cannot be applied blindly.** In the S1 data, high similarity could not tell "same fact, restated" from "same ritual, new day".
 
-Commitments are out of scope here: the [session closer](/concepts/session-continuity) owns their lifecycle.
+Commitments are out of scope here: `resolve`, expiry and resolution proposals own their lifecycle.
 
 ## Decision (proposed)
 
@@ -44,8 +44,8 @@ The pass reads two candidate streams per tenant. Both use the live-row predicate
 
 **Stale singles.** Exactly briefing's stale predicate (`packages/db/src/briefing-read.ts`):
 - type in `STALE_CANDIDATE_TYPES` (decision, preference, blocker, fact);
-- freshness `GREATEST(updated_at, last_reviewed_at)` older than `STALE_WINDOW_DAYS` (30);
-- ordered most stale first;
+- freshness `GREATEST(updated_at, last_reviewed_at)` older than `STALE_WINDOW_DAYS` (30). A refile (`revise` with `kind: "move"`) changes neither column, so it does not restart the window ([#593](https://github.com/B3dmar/3ngram/issues/593));
+- ordered most stale first across the whole tenant (briefing ranks by project activity first; the pass does not);
 - capped at 60 per tenant per run.
 
 Blockers are only ever judged `keep` or `conflict-with`, because blockers settle through `resolve`. A stale blocker with no newer neighbour is therefore not judged at all.
@@ -66,27 +66,25 @@ AND (1 - (a.embedding <=> b.embedding)) >= :conflict_floor   -- 0.82 to start, s
 - **Anti-joins:**
   - an existing edge;
   - a consolidation proposal in any status;
-  - a retention proposal in any status created after both memories' freshness.
+  - a retention proposal on either side that is still open, or one in any status created after both memories' freshness and after the last refile of either side that changed its `scope` or `project`.
 
-  So a decision stays final for a pair until a newer memory reopens it (the [memory model](/concepts/memory-model) rule).
+  So a verdict stays final for a pair until one side's freshness moves or a refile changes where one side is filed.
 
 A single that also appears in a pair is judged once, inside the pair. Each memory is judged at most once per run: a pair that shares a memory with a higher-ranked pair waits for a later run, so one run never stages two contradictory verdicts on one memory. A pair verdict is recorded on the older memory. A supersede or conflict verdict also names the newer one, which is skipped while that proposal is open; otherwise the newer one can still come up later as a stale single.
 
 ## Judgment: the Jev state shape
 
-- **Calls:** one `decide()` call per batch of up to 12 items, through the composed gateway. `JEV_API_KEY` and `JEV_MODEL` are pinned (`jev-1.14.0`), the same configuration the session closer uses.
+- **Calls:** one `decide()` call per batch of up to 12 items, through the composed gateway. `JEV_API_KEY` and `JEV_MODEL` are pinned (`jev-1.14.0`), the same pinned configuration as the judgment gateway everywhere else.
 - **Size limits:** the judged memory's content is cut to 1,200 characters, and each `newer` neighbour's to 300. A single item then carries at most about 2,100 characters of content and a pair about 2,400. Twelve items plus JSON overhead stay under 40k characters, against Jev's limits of 64k (`MAX_DECIDE_STATE_CHARS`) and 100 questions. The batcher measures the rendered state and splits a batch that would pass 48k, so an unusually long topic cannot trip `assertDecideRequest`.
 - **Metering:** each call is metered as a new operation, `memory.forget.decide`. That takes two registry edits in `packages/llm/src/operations.ts`:
   - an `llmOperations` entry with its own cost ceiling;
   - an addition to `METERED_JUDGMENT_OPERATIONS`.
 
-  The pass uses the same injected `BudgetEnforcement` and the closer's metered-call shape: reserve, send, record usage, release.
+  The pass uses the same injected `BudgetEnforcement` and the standard metered-call shape: reserve, send, record usage, release.
 - **Opt-in:** `isJudgmentEnabled(userId)` is read immediately before every send.
 - **No fallback:** there is no fallback to `complete()`. A tenant without the opt-in, or a deployment without a judgment gateway, gets no forgetting pass at all.
 
-The state is the closer's untrusted-data preamble followed by one fenced JSON block. It is built with the closer's helpers:
-- `fenceExcerpt`, which is exported from `session-closer-prompt.ts`;
-- `jsonLiteral`, which is private to `session-closer-judgment.ts` today. PR 2 moves it beside `fenceExcerpt` and exports it.
+The state is an untrusted-data preamble followed by one fenced JSON block. Both are built in `forgetting-judgment.ts`, whose private `fenceJson` picks a fence longer than any backtick run in the payload and escapes U+2028 and U+2029.
 
 ```json
 {
@@ -164,23 +162,23 @@ CREATE INDEX retention_proposals_review_idx ON retention_proposals (user_id, sta
 -- runtime grants SELECT, INSERT, UPDATE only (no DELETE); covered by export and account deletion.
 ```
 
-- **Keep verdicts**, and verdicts below their threshold, are stored with status `dismissed` and are never listed. Only the pass sets `dismissed`; a reviewer's no is `rejected`, with `decided_at` set, so calibration can tell the two apart. They stop the pass from re-judging a memory until that memory's freshness moves past the verdict, through a filing change with `revise` (scope, project or tags) or a reaffirm. A newer memory does not move it: it can only form a separate pair candidate, whose anti-join compares against both sides' freshness.
+- **Keep verdicts**, and verdicts below their threshold, are stored with status `dismissed` and are never listed. Only the pass sets `dismissed`; a reviewer's no is `rejected`, with `decided_at` set, so calibration can tell the two apart. They stop the pass from re-judging a memory as a single until that memory's freshness moves past the verdict. On a live memory a reaffirm does that, and so does an embedding backfill, which writes `updated_at` (`packages/db/src/memory-embedding.ts`, reached through `retryFailedEmbeds`; no app in this repository calls that repair path). A refile with `revise` does not move freshness ([#593](https://github.com/B3dmar/3ngram/issues/593)), so it does not reopen a single. A pair is skipped only while a verdict on either side is newer than both sides' freshness; one judged side is enough. For pairs, a refile that changes either side's `scope` or `project` also outdates the verdict, so two judged memories brought into one group are judged as a pair ([#595](https://github.com/B3dmar/3ngram/issues/595)). A tags-only refile does not. A newer memory does not move it: it can only form a separate pair candidate, whose anti-join compares against both sides' freshness.
 - **Table count:** this is the 32nd physical table. Its JTBD is "a memory the judge thinks is finished waits for a human yes instead of lingering in every briefing, or being dropped", and no existing proposal table can carry it, as argued above.
 - **Accepting:**
   - **archive:** `archiveMemoryIn` with the `disposition` policy, the same rejection rules and an audited `archive` event.
   - **supersede:** a `supersedes` edge from the newer to the older memory, with `applyProposal`'s predecessor-close semantics. It refuses event-type and no-longer-live memories.
   - **conflict:** records the review only, with no memory change. The user resolves it with `revise`.
-- **Rejecting:** final for that memory and action, until the memory's freshness moves.
+- **Rejecting:** final for that memory and action, until the memory's freshness moves (for a pair, also until a refile changes either side's `scope` or `project`).
 
 **The MCP surface.** A fourth kind changes the strict `review_proposals` output counts, so this ships as a V4 output under ADR-0011. V4 itself left the tool description unchanged; a follow-up rewrote it to name all four kinds, regenerated the tool-selection embeddings, replaced one consolidation scenario with a retention one, and reran the eval gate at the current floors. Hard rule 8 still requires exactly 5 scenarios per tool.
 
 ## Flag and schedule
 
-The pattern is `SESSION_CLOSER_ENABLED`:
+The flag is a default-off kill switch:
 - `FORGETTING_PASS_ENABLED` in `packages/config`, a `stringbool` that defaults to false, loaded with `loadForgettingPassConfig()`.
 - **Resident worker:** with the flag on, upsert a job scheduler at `0 30 4 * * *`, daily at 04:30 UTC, clear of the hourly consolidation tick. With it off, remove the scheduler, and gate the processor so a residual job completes as a no-op.
 - **One-shot:** add `forgetting-pass` to `ONCE_JOBS`. With the flag off it exits 0 without reading anything. Add a row to the [operate](/operate) job table (`30 4 * * *`).
-- **Budget:** the injected `BudgetEnforcement` reserves a slot before every `decide()` call, as the closer does, and the pass rejects instead of billing past the cap.
+- **Budget:** the injected `BudgetEnforcement` reserves a slot before every `decide()` call, and the pass rejects instead of billing past the cap.
 
 ## Eval plan
 
@@ -195,6 +193,8 @@ The pattern is `SESSION_CLOSER_ENABLED`:
 
 **Calibration fixture.** Judge thresholds are selected on `eval/fixtures/forgetting-calibration.json`, a public fixture of wholly invented memories with exactly the slice mix above: 60 archive, 40 pairs (25 supersede, 15 conflict), 60 keep and 30 recurring episodic, all in the `dev` split. It includes hard cases: near-duplicate pairs that both hold, dated episodes whose later entries read like corrections, and old, dated items that still hold. A unit test pins its counts and checks that no label follows from a structural feature (length, position, age, neighbour count or similarity) or from a cue-word list. Supersede newers signal an update, as real ones do, but the same words also appear in other senses on conflict and keep newers, so the words alone recover nothing. `eval/fixtures/README.md` documents it, with the commands for both threshold steps.
 
+**Quiet-project rule, measured in the eval only.** Issue #606 measures a second rule in the eval harness: a stale decision, preference or fact in a project with no write for 120 days becomes an archive candidate, a confident judge `keep` vetoes it, and a supersede verdict leaves it to the supersede path. It is **not in the shipped pass**: the candidate query, thresholds, judge state and criteria described here are unchanged, and nothing enables it. Its veto is selected only on a second public invented fixture, `eval/fixtures/forgetting-quiet-project.json`, and frozen before any held-out capture is scored. `eval/fixtures/README.md` documents the rule, its selection rule and both commands.
+
 The recurring-episodic slice must stay at **zero false collapses**. The fixture-backed eval measures judge verdicts on supplied candidates; it does not exercise production candidate selection. Neither `event` nor `note` rows enter stale singles or conflict pairing in the shipped pass. The core `forgetting-pass.int.test.ts` integration suite checks both exclusions through `dbForgettingRepo.readCandidates`, with otherwise-eligible recurring episodes and a decision-pair positive control.
 
 **Metrics.**
@@ -204,9 +204,10 @@ The recurring-episodic slice must stay at **zero false collapses**. The fixture-
 **Protocol.** It follows the #166 pre-registration, amended by the owner decision of 2026-11-03: "Judge thresholds are selected only on the dev split of a public synthetic fixture in the engine's eval/. Every personal item, historical or fresh, is held-out evidence only." The private set has two split-safe development items, too few to calibrate on.
 - Labels are frozen before the first judged run. The calibration fixture froze in #399, before any judge run, at SHA-256 `7a06d172a117f614ce7f475ccc51dedeed9d1d90b7d6d8d9b2f3a82ef0e464d8`, with label checksum `8aaf06abc1243a575d2e8dd87de81fdcbe1d6b4495144abea8c2e87ffd70a7b0`. A changed byte makes a new fixture that needs a new pre-registration.
 - Thresholds are selected on the calibration fixture's dev split by a pre-registered rule. For each action it takes the lowest swept threshold (0.50 to 0.95 in steps of 0.05) whose precision reaches 0.97 for archive and supersede, or 0.80 for conflict, over at least 10 proposals. When no threshold qualifies, that action proposes nothing. The 0.97 is a deliberate margin over the 0.95 bar: a wrong archive costs more than a missed one, and selecting at the bar leaves no held-out margin.
+- Amended on 2026-12-05, after two live calibration runs with the shipped wording (#598): the selection sweep leaves out the recurring-episodic slice, because `event` and `note` rows never reach the shipped pass as stale singles or in conflict pairing. The amendment was made after seeing results and is recorded as such in the fixture README. The slice still counts as collapses in every report, and the bar's zero-collapse condition is unchanged.
 - The private set is then scored with those thresholds frozen. No personal item feeds the selection, so a personal item's fixed split label is only a record. A frozen run reports no sweep, and it reports the bar's inputs over all items together beside the per-split breakdown, with a met or not-met verdict per condition. The overall verdict requires the caller's `--personal-evidence` assertion; otherwise it is not evaluated (`null` in the JSON report). The assertion does not prove origin, and synthetic data must never be asserted as personal evidence. The verdict is report-only. The harness refuses a thresholds file that does not match what selection writes for the pinned fixture. That is a guard against applying the wrong file by accident, not proof of where a file came from.
 - Recorded Jev responses become fixtures for deterministic CI, as `jev-recorded.test.ts` does.
-- A live re-measurement runs whenever `JEV_MODEL` changes. Thresholds belong to the model that selected them, and the harness refuses a frozen run on another model.
+- A live re-measurement runs whenever `JEV_MODEL` or the judge's criteria wording changes. Thresholds belong to the model and criteria digest (`criteriaSha256`) that selected them, and the harness refuses a frozen run on another model or criteria digest.
 
 **Bars.** The pass stays report-only, like the `revise#disposition` slice, until both hold over every personal item, whatever its fixed split label, scored with thresholds frozen from the synthetic dev split. Synthetic results, the calibration fixture's included, never count toward a bar:
 - archive precision of at least 0.95 with at least 40 proposals;
@@ -230,4 +231,3 @@ A staging trial follows with one opted-in tenant. Production only on an explicit
 1. Should confident `keep` verdicts also propose a `reaffirm`? It would shrink the stale list, but it is a write the user did not ask for. The v1 answer is no: a keep stays silent.
 2. Should notes join candidate selection after the eval, as singles, pairs, or neither?
 3. Should accepting a `conflict` offer the two resolutions inline (archive the older, or supersede), instead of sending the user to `revise`?
-4. How does the pass share the daily budget with the session closer when both are on?

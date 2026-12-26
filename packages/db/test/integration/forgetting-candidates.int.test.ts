@@ -10,6 +10,7 @@
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { withTenant } from '../../src/client.js'
 import { conflictPairs, newerNeighbours, staleSingles } from '../../src/forgetting-candidates.js'
+import { moveMemory } from '../../src/memory-revise.js'
 import { closePools, ownerPool, resetDomainTables, seedUser } from './helpers.js'
 
 let userA: string
@@ -127,6 +128,27 @@ afterAll(async () => {
 })
 
 describe('staleSingles', () => {
+  it('still returns a stale memory after it is refiled (issue #593)', async () => {
+    const stalest = await seed(userA, { touchedDaysAgo: 200, project: 'old-name' })
+    const stale = await seed(userA, { touchedDaysAgo: 60 })
+
+    const moved = await moveMemory({
+      userId: userA,
+      memoryId: stalest,
+      project: 'new-name',
+      tags: ['refiled'],
+      actorKind: 'user_api',
+    })
+    expect(moved).toMatchObject({ changed: true, project: 'new-name' })
+
+    // A refile is not an edit or a review of the content: the row keeps its
+    // freshness, so it stays in the stale order, in its old place.
+    const rows = await singles(userA)
+    expect(rows.map((r) => r.id)).toEqual([stalest, stale])
+    expect(rows[0]?.project).toBe('new-name')
+    expect(rows[0]?.lastTouchedAt.getTime()).toBeLessThan(STALE_BEFORE.getTime())
+  })
+
   it('returns live stale memories of the allowed types, most stale first, with content cut', async () => {
     const stalest = await seed(userA, { touchedDaysAgo: 200, content: 'x'.repeat(50) })
     const stale = await seed(userA, { type: 'fact', touchedDaysAgo: 60 })
@@ -288,6 +310,48 @@ describe('conflictPairs', () => {
 
     const rows = await pairs(userA)
     expect(rows.map((r) => [r.older.id, r.newer.id].sort())).toEqual([[...reopened].sort()])
+  })
+
+  const refile = (
+    userId: string,
+    memoryId: string,
+    to: { scope?: string; project?: string; tags?: string[] },
+  ) => moveMemory({ userId, memoryId, ...to, actorKind: 'user_api' })
+
+  it.each([
+    { label: 'project', from: { project: 'old-name' }, to: { project: '3ngram' } },
+    { label: 'scope', from: { scope: 'personal' }, to: { scope: 'work' } },
+  ])('judges a pair that a $label refile brings together (issue #595)', async ({ from, to }) => {
+    const older = await seed(userA, { createdDaysAgo: 100, ...from })
+    const newer = await seed(userA, { createdDaysAgo: 10 })
+    await verdictOn(userA, older, 10)
+    await verdictOn(userA, newer, 10)
+    expect(await pairs(userA)).toEqual([])
+
+    await refile(userA, older, to)
+    expect((await pairs(userA)).map((p) => [p.older.id, p.newer.id])).toEqual([[older, newer]])
+    // The refile reopens the pair only: neither side comes back as a single.
+    expect(await singles(userA)).toEqual([])
+
+    await verdictOn(userA, older, -1) // a verdict newer than the refile
+    expect(await pairs(userA)).toEqual([])
+  })
+
+  it('keeps a refiled pair blocked while a proposal is open', async () => {
+    const older = await seed(userA, { project: 'old-name' })
+    await seed(userA)
+    await openProposalOn(userA, older, 10)
+    await refile(userA, older, { project: '3ngram' })
+    expect(await pairs(userA)).toEqual([])
+  })
+
+  it("does not reopen a verdict on a tags-only refile or another tenant's refile", async () => {
+    const older = await seed(userA)
+    await seed(userA)
+    await verdictOn(userA, older, 10)
+    await refile(userA, older, { tags: ['retagged'] })
+    await refile(userB, await seed(userB), { project: 'new-name' })
+    expect(await pairs(userA)).toEqual([])
   })
 
   it('ranks pairs whose older side is stale first, then by similarity, within the limit', async () => {

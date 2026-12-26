@@ -4,11 +4,12 @@ import { join } from 'node:path'
 import {
   actorKindSchema,
   agentSessionSourceSchema,
-  agentSessionTriageStatusSchema,
   commitmentStatusSchema,
   edgeTypeSchema,
   eventKindSchema,
+  factBasisSchema,
   judgmentModeSchema,
+  MAX_ACCOUNT_GRANT_LABEL_LENGTH,
   MAX_RESOLUTION_REASON_LENGTH,
   memoryStatusSchema,
   memoryTypeSchema,
@@ -138,6 +139,11 @@ const rateLimitsSql = readFileSync(
   join(import.meta.dirname, '../migrations/0042_rate_limits.sql'),
   'utf8',
 )
+// 0058 adds the account grants a deployment's consent hook reads (issue #639).
+const accountGrantsSql = readFileSync(
+  join(import.meta.dirname, '../migrations/0058_account_grants.sql'),
+  'utf8',
+)
 const drizzleConfig = readFileSync(join(import.meta.dirname, '../drizzle.config.ts'), 'utf8')
 const retrievalPolicySnapshot = JSON.parse(
   readFileSync(join(import.meta.dirname, '../migrations/meta/0030_snapshot.json'), 'utf8'),
@@ -160,13 +166,15 @@ const rolesSql = readFileSync(join(import.meta.dirname, '../provision-roles.sql'
 /** Tables named in `ALTER TABLE "x" <verb> ROW LEVEL SECURITY` across all migrations. */
 function tablesWith(verb: 'ENABLE' | 'FORCE'): Set<string> {
   const re = new RegExp(`ALTER TABLE "([^"]+)" ${verb} ROW LEVEL SECURITY`, 'g')
-  return new Set([...allMigrations.matchAll(re)].map((m) => m[1]))
+  return new Set([...allMigrations.matchAll(re)].flatMap((m) => (m[1] === undefined ? [] : [m[1]])))
 }
 
 /** Tables carrying a `CREATE POLICY "tenant_isolation" ON "x"` across all migrations. */
 function tablesWithTenantPolicy(): Set<string> {
   return new Set(
-    [...allMigrations.matchAll(/CREATE POLICY "tenant_isolation" ON "([^"]+)"/g)].map((m) => m[1]),
+    [...allMigrations.matchAll(/CREATE POLICY "tenant_isolation" ON "([^"]+)"/g)].flatMap((m) =>
+      m[1] === undefined ? [] : [m[1]],
+    ),
   )
 }
 
@@ -182,7 +190,6 @@ describe('0000_init.sql ↔ @3ngram/schema drift', () => {
       ...proposalStatusSchema.options,
       ...tokenEndpointAuthMethodSchema.options,
       ...agentSessionSourceSchema.options,
-      ...agentSessionTriageStatusSchema.options,
     ]
     for (const v of allValues) {
       expect(allMigrations, `enum value '${v}' missing from generated CHECKs`).toContain(`'${v}'`)
@@ -677,12 +684,9 @@ describe('agent_sessions table (0032, issue #166)', () => {
     )
   })
 
-  it('generates source and triage CHECKs from the schema enums', () => {
+  it('generates the source CHECK from the schema enum', () => {
     for (const s of agentSessionSourceSchema.options) {
       expect(agentSessionsSql, `source '${s}' missing from CHECK`).toContain(`'${s}'`)
-    }
-    for (const s of agentSessionTriageStatusSchema.options) {
-      expect(agentSessionsSql, `triage '${s}' missing from CHECK`).toContain(`'${s}'`)
     }
   })
 
@@ -814,6 +818,69 @@ describe('rate_limits table (0042, issue #315)', () => {
 
   it('runtime grant covers the upsert, read and expired-row DELETE', () => {
     expect(rolesSql).toContain('GRANT SELECT, INSERT, UPDATE, DELETE ON rate_limits TO app_user;')
+  })
+})
+
+describe('account_grants table (0058, issue #639)', () => {
+  const fns = [
+    'auth_list_account_grants(uuid)',
+    'auth_grant_account(uuid, uuid, text)',
+    'auth_withdraw_account(uuid, uuid)',
+    'auth_drop_account_grants(uuid)',
+  ]
+
+  it('keys one row per (login, account), cascading with either user', () => {
+    expect(accountGrantsSql).toContain(
+      'CONSTRAINT "account_grants_pk" PRIMARY KEY("login_user_id","account_user_id")',
+    )
+    expect(
+      accountGrantsSql.match(/REFERENCES "public"\."users"\("id"\) ON DELETE cascade/g),
+    ).toHaveLength(2)
+  })
+
+  it('refuses a self-grant and derives the label CHECK from the schema bound', () => {
+    expect(accountGrantsSql).toContain(
+      'CHECK ("account_grants"."login_user_id" <> "account_grants"."account_user_id")',
+    )
+    expect(accountGrantsSql).toContain(
+      `CHECK (char_length("account_grants"."label") BETWEEN 1 AND ${MAX_ACCOUNT_GRANT_LABEL_LENGTH})`,
+    )
+  })
+
+  it('is a system table: no RLS, and the runtime role gets no privilege on it', () => {
+    expect(tablesWith('ENABLE').has('account_grants')).toBe(false)
+    expect(accountGrantsSql).not.toMatch(/GRANT /)
+    // No statement may name the table (the function names do not end a word at
+    // `account_grants`), and none may grant on every table at once. Comments
+    // are dropped first: they mention the table. What a role inherits outside
+    // this file is the integration suite's to prove.
+    const statements = rolesSql.replace(/^\s*--.*$/gm, '')
+    expect(statements).not.toMatch(/\bGRANT\b[^;]*\baccount_grants\b/i)
+    expect(statements).not.toMatch(/\bGRANT\b[^;]*\bALL\s+TABLES\b/i)
+    expect(statements).not.toMatch(/\bALTER\s+DEFAULT\s+PRIVILEGES\b/i)
+  })
+
+  it('revokes EXECUTE from PUBLIC in the migration and grants it in provision-roles', () => {
+    for (const fn of fns) {
+      expect(accountGrantsSql).toContain(`REVOKE ALL ON FUNCTION ${fn} FROM PUBLIC;`)
+      expect(rolesSql).toContain(`GRANT EXECUTE ON FUNCTION ${fn} TO app_user;`)
+    }
+  })
+
+  it('lets only an unbound caller grant or withdraw', () => {
+    const latest = latestFunctionDefinitions()
+    for (const name of ['auth_grant_account', 'auth_withdraw_account']) {
+      expect(latest.get(name) ?? '').toContain(
+        "IF nullif(current_setting('app.user_id', true), '') IS NOT NULL THEN",
+      )
+    }
+  })
+
+  it('lists only live accounts with a verified email', () => {
+    const body = latestFunctionDefinitions().get('auth_list_account_grants') ?? ''
+    expect(body).toContain('u.email_verified_at IS NOT NULL')
+    expect(body).toContain("u.email <> 'deleted-' || u.id::text || '@deleted.invalid'")
+    expect(body).toContain("u.password_hash <> '!erased'")
   })
 })
 
@@ -963,5 +1030,76 @@ describe('retention proposals table (0045, forgetting pass)', () => {
     expect(retentionProposalsSql).not.toMatch(/DROP (TABLE|POLICY)/)
     expect(rolesSql).toContain('GRANT SELECT, INSERT, UPDATE ON retention_proposals TO app_user;')
     expect(rolesSql).not.toMatch(/DELETE[^\n]*retention_proposals/)
+  })
+})
+
+/**
+ * The latest definition of each SQL function across the migrations, by name: a
+ * later CREATE OR REPLACE wins, so this is what a migrated database runs.
+ */
+function latestFunctionDefinitions(): Map<string, string> {
+  const re =
+    /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?"?(\w+)"?\s*\([\s\S]*?\bAS\s+(\$\w*\$)[\s\S]*?\2/gi
+  const latest = new Map<string, string>()
+  for (const f of migrationFiles) {
+    for (const m of readFileSync(join(migrationsDir, f), 'utf8').matchAll(re)) {
+      latest.set(m[1] as string, m[0])
+    }
+  }
+  return latest
+}
+
+/** A definition's text before its body: the signature and its options. */
+const functionHeader = (definition: string) => definition.split(/\bAS\s+\$\w*\$/i)[0] ?? ''
+
+describe('SECURITY DEFINER functions (issue #591)', () => {
+  const latest = latestFunctionDefinitions()
+  const definers = [...latest].filter(([, d]) => /SECURITY\s+DEFINER/i.test(functionHeader(d)))
+
+  it('pins search_path in the latest definition of every definer', () => {
+    expect(definers.length).toBeGreaterThan(10)
+    const unpinned = definers
+      .filter(([, d]) => !/SET\s+search_path\s*=\s*public,\s*pg_temp\b/i.test(functionHeader(d)))
+      .map(([name]) => name)
+    expect(unpinned).toEqual([])
+  })
+
+  it("keeps auth_revoke_login_grants' token and code passes the reset's", () => {
+    // The two must take tokens, then codes, in one id order (0051, 0054), or a
+    // reset and a revoking password change could deadlock on shared rows.
+    const passes = (name: string, login: string) => {
+      const body = (latest.get(name) ?? '')
+        .replace(/--[^\n]*/g, '')
+        .replace(/\s+/g, ' ')
+        .replaceAll(login, 'LOGIN')
+      const tokens = body.match(/PERFORM 1 FROM oauth_tokens .*?UPDATE oauth_tokens [^;]*;/)
+      const codes = body.match(/PERFORM 1 FROM oauth_codes .*?DELETE FROM oauth_codes [^;]*;/)
+      // Tokens first: a block found after the other would be a different order.
+      expect(tokens?.index, `${name}: token pass before code pass`).toBeLessThan(codes?.index ?? -1)
+      return [tokens?.[0], codes?.[0]]
+    }
+    const reset = passes('auth_reset_password', 'v_user_id')
+    expect(reset.every((block) => block?.includes('ORDER BY'))).toBe(true)
+    expect(passes('auth_revoke_login_grants', 'p_login')).toEqual(reset)
+  })
+
+  it('refuses a NULL login in auth_revoke_login_grants before its tenant guard', () => {
+    const body = latest.get('auth_revoke_login_grants') ?? ''
+    const nullGuard = body.indexOf('IF p_login IS NULL THEN')
+    expect(nullGuard).toBeGreaterThan(-1)
+    expect(nullGuard).toBeLessThan(body.indexOf("current_setting('app.user_id', true)"))
+  })
+})
+
+describe('fact basis (0061, issue #436)', () => {
+  const sql = readFileSync(join(import.meta.dirname, '../migrations/0061_fact_basis.sql'), 'utf8')
+
+  it('bounds the lock wait, then adds one nullable column and the generated CHECK', () => {
+    const statements = sql.replace(/^--.*\n/gm, '').split('--> statement-breakpoint')
+    expect(statements.map((statement) => statement.trim())).toEqual([
+      "SET LOCAL lock_timeout = '5s';",
+      'ALTER TABLE "facts" ADD COLUMN "basis" text;',
+      `ALTER TABLE "facts" ADD CONSTRAINT "facts_basis_check" CHECK ("facts"."basis" IN (${factBasisSchema.options.map((b) => `'${b}'`).join(', ')}));`,
+    ])
   })
 })

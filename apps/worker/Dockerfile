@@ -1,6 +1,6 @@
 # Production image for @3ngram/worker (BullMQ background jobs: consolidation
 # proposals, surfacing/overdue, OAuth-client GC, the session lease-expiry sweep
-# and the resolve-only session closer). Build context MUST be the repo root (the
+# and the forgetting pass). Build context MUST be the repo root (the
 # build needs the workspace manifests + lockfile + sources of every workspace
 # dependency), e.g.:
 #   docker build -f apps/worker/Dockerfile -t 3ngram-worker .
@@ -55,11 +55,13 @@ ENV NODE_ENV=production
 # npm's own transitive tooling cannot expand the production attack surface.
 RUN rm -rf /usr/local/lib/node_modules/npm \
   && rm -f /usr/local/bin/npm /usr/local/bin/npx
-# CVE-2025-6020 (pam), CVE-2026-124851 (zstd) and CVE-2026-85091 (zlib) are
-# fixed in Debian 12 security updates, while upstream node:26.13.1-bookworm-slim
-# has not been rebuilt with them yet. Upgrade only those packages, pinned to
-# their fixed versions so the build fails loudly if a candidate moves. Drop this
-# step once NODE_IMAGE ships those versions or newer.
+# CVE-2025-6020 (pam), CVE-2026-124851 (zstd), CVE-2026-85091 (zlib),
+# CVE-2026-136270 (glibc), CVE-2026-53613 (util-linux) and CVE-2026-150246
+# (shadow: login, passwd) are fixed in Debian 12
+# security updates, while upstream node:26.13.1-bookworm-slim has not been
+# rebuilt with them yet. Upgrade only those packages, pinned to their fixed
+# versions so the build fails loudly if a candidate moves. Drop this step once
+# NODE_IMAGE ships those versions or newer.
 RUN apt-get update \
   && apt-get install -y --no-install-recommends --only-upgrade \
     libpam-modules=1.5.2-6+deb12u3 \
@@ -68,10 +70,22 @@ RUN apt-get update \
     libpam0g=1.5.2-6+deb12u3 \
     libzstd1=1.5.4+dfsg2-5+deb12u1 \
     zlib1g=1:1.2.13.dfsg-1+deb12u1 \
+    login=1:4.13.1+dfsg1-0+deb12u1 \
+    passwd=1:4.13.1+dfsg1-0+deb12u1 \
+    libc-bin=2.36-9+deb12u15 \
+    libc6=2.36-9+deb12u15 \
+    bsdutils=1:2.38.1-5+deb12u4 \
+    libblkid1=2.38.1-5+deb12u4 \
+    libmount1=2.38.1-5+deb12u4 \
+    libsmartcols1=2.38.1-5+deb12u4 \
+    libuuid1=2.38.1-5+deb12u4 \
+    mount=2.38.1-5+deb12u4 \
+    util-linux=2.38.1-5+deb12u4 \
+    util-linux-extra=2.38.1-5+deb12u4 \
   && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 LABEL org.opencontainers.image.title="3ngram worker" \
-  org.opencontainers.image.description="Background jobs for 3ngram: consolidation proposals, surfacing, and the session closer" \
+  org.opencontainers.image.description="Background jobs for 3ngram: consolidation proposals, surfacing, and the session lease sweep" \
   org.opencontainers.image.source="https://github.com/B3dmar/3ngram" \
   org.opencontainers.image.documentation="https://docs.3ngram.ai/container-image" \
   org.opencontainers.image.vendor="B3dmar ApS" \

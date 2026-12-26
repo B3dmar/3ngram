@@ -4,6 +4,7 @@ import type { EngineInterface, PluginOptions } from 'claude-code'
 import type { Selection } from './lib/argv.ts'
 import { listArgv, selectionKey, showArgv } from './lib/argv.ts'
 import { parseEnvelope } from './lib/contract.ts'
+import { effectiveOptions } from './lib/options.ts'
 import { needsVerification } from './lib/state.ts'
 import {
   confirmSelection,
@@ -24,13 +25,8 @@ import { commitmentStatus } from './status.ts'
 // The module state those checks read is declared in runtime.ts.
 
 function selectionOf(options: PluginOptions, cwd: string): Selection {
-  const scope = typeof options.scope === 'string' ? options.scope.trim() : ''
-  return {
-    cwd,
-    scope,
-    includeUnscoped: options.include_unscoped === true,
-    github: options.github_evidence === true,
-  }
+  const eff = effectiveOptions(options)
+  return { cwd, scope: eff.scope, includeUnscoped: eff.includeUnscoped, github: eff.github }
 }
 
 // verifyIfNeeded settles a pending verification: the probe's fingerprint, or

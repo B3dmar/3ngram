@@ -367,17 +367,10 @@ export const envSchema = z
     // account creation when the corpus is down. The toggle and the fail-open
     // behaviour are separate axes (data-model D4).
     PASSWORD_BREACH_CHECK_ENABLED: z.stringbool().default(false),
-    // Session closer (docs/concepts/session-continuity.mdx layer 5). When true,
-    // the worker registers the lease-expiry sweep and processes closer jobs: a
-    // background LLM pass that auto-RESOLVES briefed commitments a closed
-    // session completed. Nothing else — it never writes new memories.
-    //
-    // DEFAULT OFF, and it stays off until measured. The page's validation bar is
-    // a positive commitment-recall improvement over the 0% baseline, judged by a
-    // dogfood audit rather than by CI, plus a spurious rate near the curated
-    // path's zero. Flipping this default is that later decision, not this one.
-    // With the flag off the sweep is never scheduled, so no row is implicitly
-    // closed and no generation is billed.
+    // Session closer (docs/concepts/session-continuity.mdx layer 5), removed in
+    // step 3 of its deprecation (issue #673). The flag has no effect beyond one
+    // warning from the worker at boot and per one-shot `session-sweep` run; it
+    // stays parseable so a deployment that still sets it boots unchanged.
     SESSION_CLOSER_ENABLED: z.stringbool().default(false),
     // Forgetting pass (docs/concepts/forgetting-pass.mdx). When true, the worker
     // runs a daily pass that judges stale and conflicting memories of tenants
@@ -386,6 +379,11 @@ export const envSchema = z
     // itself. DEFAULT OFF; with the flag off the scheduler is removed and no
     // judgment call is billed.
     FORGETTING_PASS_ENABLED: z.stringbool().default(false),
+    // Outside-filter pointer on MCP search (issue #768). When true, a search
+    // filtered by type or project also names one clearly stronger match outside
+    // that filter, at the cost of a second ranking query. DEFAULT OFF until the
+    // margin is validated on unseen searches.
+    SEARCH_OUTSIDE_FILTER_HINT_ENABLED: z.stringbool().default(false),
     // Overdue grace window for the surfacing sweep (issue #221). The sweep used
     // to expire every open|waiting commitment the moment due_at passed, and no
     // briefing section reads `expired`, so an overdue item was visible for at
@@ -399,56 +397,6 @@ export const envSchema = z
     COMMITMENT_EXPIRY_GRACE_DAYS: z.preprocess(
       (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
       z.coerce.number().int().min(0).max(365).default(14),
-    ),
-    // Stop-nudge debounce (docs/concepts/session-continuity.mdx layer 4,
-    // "Debounce"; issue #166 step 7a). "Briefed ids non-empty and never triaged"
-    // is true at turn 1 of almost every session with open commitments, so the
-    // page requires session SUBSTANCE before a nudge: a minimum turn count OR
-    // elapsed time OR a provenance event that is not itself a prior-triage
-    // write. The thresholds are tunable; the condition is not optional, which is
-    // why the third disjunct has no env var — it is a fact about the run, not a
-    // knob.
-    //
-    // DEFAULTS. Three turns is the first Stop at which a session has plausibly
-    // done something worth debriefing (turn 1 is the briefing itself and turn 2
-    // is usually the first real exchange). Ten minutes is the elapsed-time
-    // escape hatch for a session doing long, low-turn-count work — a single
-    // 20-minute refactor turn is substance even though the turn count says
-    // otherwise. Both are floors: raising them makes the nudge rarer, and
-    // lowering them past 1 / 0 would defeat the debounce entirely, so the bounds
-    // below refuse that.
-    SESSION_TRIAGE_MIN_TURNS: z.coerce.number().int().min(1).max(1000).default(3),
-    SESSION_TRIAGE_MIN_ELAPSED_MINUTES: z.coerce.number().int().min(1).max(1440).default(10),
-    // The age guard on an OUTSTANDING attempt (issue #188). `begin` hands the
-    // in-flight attempt token back so a later Stop finalizes it instead of
-    // injecting again — but two hook processes handling ONE Stop concurrently
-    // would let the sibling finalize the arming process's attempt milliseconds
-    // after it was armed, which drops that continuation's writes outside the
-    // watermark and draws a second nudge for one turn's work. Below this floor
-    // the server declines `pending-fresh` and withholds the token.
-    //
-    // DEFAULT. Thirty seconds sits between the two populations by orders of
-    // magnitude: a sibling process reads the row within milliseconds of the arm,
-    // and a genuine later ordinary Stop is a whole model turn away. The floor of
-    // 1 keeps the guard from being switched off entirely; the ceiling of 600
-    // keeps a misconfiguration from deferring every finalize to the closer.
-    SESSION_TRIAGE_MIN_ATTEMPT_AGE_SECONDS: z.coerce.number().int().min(1).max(600).default(30),
-    // The re-arm cooldown (issue #166 follow-up). A run that keeps writing
-    // re-arms on every turn that produced provenance, so without a floor a long
-    // agentic session gets a debrief prompt after nearly every turn. `begin`
-    // declines `cooldown` until this long after the run's last ARMED attempt;
-    // the signal it declines stays untriaged, so the first Stop after the
-    // window arms on it and the closer still sees it.
-    //
-    // DEFAULT. Thirty minutes allows a handful of nudges in a long session
-    // instead of one per writing turn. 0 switches the cooldown off and restores
-    // the per-turn bound; the ceiling of a day keeps a typo from silencing the
-    // nudge for good. A blank value is UNSET, not 0, as for
-    // COMMITMENT_EXPIRY_GRACE_DAYS: an injector that always sets the key must
-    // not switch the cooldown off by accident.
-    SESSION_TRIAGE_REARM_COOLDOWN_MINUTES: z.preprocess(
-      (value) => (typeof value === 'string' && value.trim() === '' ? undefined : value),
-      z.coerce.number().int().min(0).max(1440).default(30),
     ),
     // SMTP delivery for password-reset emails (self-host hardening). ALL OPTIONAL and env-GATED: when SMTP_HOST +
     // SMTP_FROM are both set the app constructs a real nodemailer transport and
@@ -949,7 +897,7 @@ export function loadRateLimitStoreConfig(): { kind: RateLimitStoreKind; explicit
 
 /** Resolved session-closer config (docs/concepts/session-continuity.mdx layer 5). */
 export interface SessionCloserConfig {
-  /** Register the lease-expiry sweep and process closer jobs. Default off. */
+  /** Process closer jobs and let the sweep enqueue them. Default off; deprecated. */
   enabled: boolean
 }
 
@@ -979,6 +927,17 @@ export function loadForgettingPassConfig(): ForgettingPassConfig {
   return { enabled: loadEnv().FORGETTING_PASS_ENABLED }
 }
 
+/** Resolved search policy toggles (issue #768). */
+export interface SearchConfig {
+  /** Point to a stronger match outside the type/project filter. Default off. */
+  outsideFilterHint: boolean
+}
+
+/** Resolve the search toggles for the server. */
+export function loadSearchConfig(): SearchConfig {
+  return { outsideFilterHint: loadEnv().SEARCH_OUTSIDE_FILTER_HINT_ENABLED }
+}
+
 /** Resolved surfacing-sweep policy (issue #221; docs/concepts/memory-model.mdx). */
 export interface SurfacingConfig {
   /** Days past `due_at` an open|waiting commitment stays overdue before it expires. */
@@ -992,42 +951,6 @@ export interface SurfacingConfig {
  */
 export function loadSurfacingConfig(): SurfacingConfig {
   return { expiryGraceDays: loadEnv().COMMITMENT_EXPIRY_GRACE_DAYS }
-}
-
-/**
- * Resolved Stop-nudge debounce thresholds
- * (docs/concepts/session-continuity.mdx layer 4, "Debounce").
- *
- * Milliseconds rather than the env's minutes: every clock in the session family
- * is a `Date` difference, and converting once here keeps the unit change at the
- * boundary instead of at each comparison.
- */
-export interface SessionTriageConfig {
-  /** Turns the hook must have seen before a nudge may arm on turn count alone. */
-  minTurns: number
-  /** Elapsed time since `opened_at` before a nudge may arm on age alone. */
-  minElapsedMs: number
-  /** Age an outstanding attempt must reach before `begin` publishes its token. */
-  minAttemptAgeMs: number
-  /** Time after a run's last armed attempt before `begin` may arm again; 0 = off. */
-  rearmCooldownMs: number
-}
-
-/**
- * Resolve the Stop-nudge debounce thresholds. Always returns a value — both
- * knobs have bounded defaults, so the debounce is never accidentally disabled by
- * an unset env. There is no enable flag here on purpose: the triage ROUTES are
- * inert until something calls them, and "is the nudge on" is the hook's
- * registration decision (step 7b), not the server's.
- */
-export function loadSessionTriageConfig(): SessionTriageConfig {
-  const env = loadEnv()
-  return {
-    minTurns: env.SESSION_TRIAGE_MIN_TURNS,
-    minElapsedMs: env.SESSION_TRIAGE_MIN_ELAPSED_MINUTES * 60_000,
-    minAttemptAgeMs: env.SESSION_TRIAGE_MIN_ATTEMPT_AGE_SECONDS * 1_000,
-    rearmCooldownMs: env.SESSION_TRIAGE_REARM_COOLDOWN_MINUTES * 60_000,
-  }
 }
 
 /**

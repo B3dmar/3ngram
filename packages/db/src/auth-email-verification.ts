@@ -7,7 +7,7 @@
 // verified, and burn sibling verification links atomically.
 import { sql } from 'drizzle-orm'
 import { getAdminDb, withTenant } from './client.js'
-import { guardCredentialIssuance } from './credential-guard.js'
+import { guardCredentialIssuance, LoginDisabledError } from './credential-guard.js'
 import { emailVerificationTokens } from './schema/identity.js'
 
 export interface NewEmailVerificationToken {
@@ -25,6 +25,15 @@ export async function insertEmailVerificationToken(
     // tombstoned account. (A verification token only sets email_verified_at, not
     // a login credential, so this is defense-in-depth rather than a live vector.)
     await guardCredentialIssuance(tx, userId)
+    // No link for an account whose sign-in is disabled (issues #529, #580):
+    // redeeming one would mark the email verified, though it mints no session
+    // (insertSession refuses a disabled login). Read under the lifecycle lock
+    // the guard just took, which disableLogin holds, so this either committed
+    // before the disable (which then deletes the link) or is refused.
+    const disabled = await tx.execute(
+      sql`SELECT 1 FROM users WHERE id = ${userId} AND login_disabled_at IS NOT NULL`,
+    )
+    if (disabled.rows.length > 0) throw new LoginDisabledError()
     await tx.insert(emailVerificationTokens).values({ ...token, userId })
   })
 }
@@ -61,6 +70,7 @@ export async function replaceEmailVerificationTokens(
   userId: string,
   token: NewEmailVerificationToken,
 ): Promise<boolean> {
+  // TRUSTED: pre-tenant resend via SECURITY DEFINER auth_resend_email_verification
   const result = await getAdminDb().execute<{ minted: boolean }>(
     sql`SELECT auth_resend_email_verification(${userId}, ${token.tokenHash}, ${token.clientProofHash}, ${token.expiresAt}) AS minted`,
   )
@@ -71,6 +81,7 @@ export async function peekEmailVerificationToken(
   tokenHash: string,
   clientProofHash: string,
 ): Promise<string | undefined> {
+  // TRUSTED: pre-tenant token check via SECURITY DEFINER auth_peek_email_verification_token
   const result = await getAdminDb().execute<{ user_id: string }>(
     sql`SELECT user_id FROM auth_peek_email_verification_token(${tokenHash}, ${clientProofHash})`,
   )
@@ -81,6 +92,7 @@ export async function verifyEmailTokenAtomic(
   tokenHash: string,
   clientProofHash: string,
 ): Promise<string | undefined> {
+  // TRUSTED: pre-tenant verify via SECURITY DEFINER auth_verify_email
   const result = await getAdminDb().execute<{ user_id: string }>(
     sql`SELECT user_id FROM auth_verify_email(${tokenHash}, ${clientProofHash})`,
   )

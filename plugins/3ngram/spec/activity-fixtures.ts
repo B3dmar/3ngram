@@ -2,7 +2,7 @@
 
 import {
   briefingToolOutputV4Schema,
-  factsToolOutputSchema,
+  factsToolOutputV2Schema,
   getMemoriesOutputSchema,
   handoffToolOutputV4Schema,
   rememberToolOutputV2Schema,
@@ -234,7 +234,7 @@ export const handedOff = checked(handoffToolOutputV4Schema, {
   truncated: { decisions: false, commitments: false, preferences: false },
 })
 
-export const facts = checked(factsToolOutputSchema, {
+export const facts = checked(factsToolOutputV2Schema, {
   facts: [
     {
       id: id(300),
@@ -242,6 +242,8 @@ export const facts = checked(factsToolOutputSchema, {
       predicate: 'version',
       value: '0.3.0',
       confidence: null,
+      basis: 'observed',
+      memoryId: id(19),
       validFrom: AT,
       validTo: null,
       recordedAt: AT,

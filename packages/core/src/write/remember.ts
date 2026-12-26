@@ -26,7 +26,12 @@ import { assertWithinBudget, resolveResourceLimits } from '../budget/index.js'
 import { resolveWriteScope } from '../scope/write-policy.js'
 import { EMBED_OPERATION, type EmbedOptions, kickEmbed } from './embed.js'
 
-export { DuplicateMemoryError, UnknownSessionRunError, type WrittenMemory } from '@3ngram/db'
+export {
+  DoneWhenTargetNotFoundError,
+  DuplicateMemoryError,
+  UnknownSessionRunError,
+  type WrittenMemory,
+} from '@3ngram/db'
 export type { EmbedOptions } from './embed.js'
 
 /**
@@ -64,6 +69,7 @@ function toFactWrite(fact: FactWriteInput): MemoryFactWrite {
     predicate: fact.predicate,
     value: fact.value,
     confidence: fact.confidence,
+    basis: fact.basis,
     validFrom: fact.validFrom === undefined ? undefined : new Date(fact.validFrom),
     validTo: fact.validTo === undefined ? undefined : new Date(fact.validTo),
     cardinality: fact.cardinality,
@@ -167,6 +173,7 @@ export async function remember(
       commitment: {
         dueAt: parsed.dueAt === undefined ? undefined : new Date(parsed.dueAt),
         owner: parsed.owner,
+        doneWhen: parsed.doneWhen,
       },
     },
     maxLiveMemories,

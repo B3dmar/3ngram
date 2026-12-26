@@ -27,6 +27,15 @@ export const memoryStatusSchema = z.enum(['active', 'archived'])
 export type MemoryStatus = z.infer<typeof memoryStatusSchema>
 
 /**
+ * How the writer of a fact knows its value (docs/concepts/fact-basis.mdx):
+ * `stated` by the owner, `observed` in a source the writer can name, or
+ * `inferred` from other evidence. `stated` and `observed` are the grounded
+ * tier. A fact without one is unknown (NULL).
+ */
+export const factBasisSchema = z.enum(['stated', 'observed', 'inferred'])
+export type FactBasis = z.infer<typeof factBasisSchema>
+
+/**
  * Typed relationships between memories (docs/concepts/memory-model.mdx "Append-and-supersede").
  * The write path appends; meaning lives on edges, never in destructive merges.
  */

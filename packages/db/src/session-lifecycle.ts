@@ -11,10 +11,11 @@
 //
 // LOCK ORDER (repo-wide): account-lifecycle BEFORE session-attach BEFORE row.
 // `open` and a RESURRECTING heartbeat change the leased-open set, so they take
-// lockSessionAttach() on the row's project and only then row-lock. The two paths
-// that write user CONTENT take the account-lifecycle lock in SHARED mode ahead of
-// both: `open` (which inserts the selector and briefing rows, or restamps them on
-// reopen) and a heartbeat carrying an excerpt. `close` takes no advisory lock at
+// lockSessionAttach() on the row's project and only then row-lock. The one path
+// that writes user CONTENT takes the account-lifecycle lock in SHARED mode ahead of
+// both: `open` (which inserts the selector and briefing rows, or restamps
+// them on reopen). A heartbeat writes no content since closer deprecation step 2,
+// so it takes no account-lifecycle lock. `close` takes no advisory lock at
 // all — it must fit the SessionEnd hook budget — which is safe precisely because
 // it never waits on one, so it cannot invert the order. Its row lock is what the
 // attach path's `SELECT ... FOR UPDATE` queues against (session-provenance.ts).
@@ -22,18 +23,14 @@ import type {
   AgentSessionHeartbeatInput,
   AgentSessionNaturalKey,
   AgentSessionOpenInput,
-  AgentSessionTriageStatus,
   BriefedMemory,
   BriefingSelectorV2Input,
-  TriageAttemptLogEntry,
 } from '@3ngram/schema'
 import { and, eq, isNull, sql } from 'drizzle-orm'
-import { deletedEmail } from './account-delete.js'
-import { lockAccountLifecycleShared, lockSessionAttach, type TenantTx } from './client.js'
+import { lockSessionAttach, type TenantTx } from './client.js'
 import { guardSessionMutation } from './credential-guard.js'
 import { isUniqueViolation } from './pg-errors.js'
 import { agentSessions } from './schema/agent-sessions.js'
-import { users } from './schema/identity.js'
 import { isLeased, monotonicLastSeen } from './session-lease.js'
 
 /** No row for this tenant's `(agent, session_id)`. Never a cross-tenant probe: RLS hides those identically. */
@@ -140,18 +137,8 @@ export async function readAgentSession(
   return readByKey(tx, userId, key)
 }
 
-/**
- * The record plus the triage state and the bounded nudge history — what the
- * issue #203 read endpoints project. Deliberately NOT the whole row:
- * `last_message_excerpt` (user/assistant content with exactly one consumer, the
- * closer) and the watermark ids (readable as the run's events through the
- * events endpoint) stay off the wire.
- */
-export interface AgentSessionRunRead extends AgentSessionRecord {
-  triageStatus: AgentSessionTriageStatus
-  triageAttemptLog: TriageAttemptLogEntry[]
-  triageAttemptCount: number
-}
+/** What the run read projects: the record. */
+export type AgentSessionRunRead = AgentSessionRecord
 
 /**
  * Read one row by `sessionRunId`, or undefined. Read-only for the same reason
@@ -166,19 +153,11 @@ export async function readAgentSessionRun(
   sessionRunId: string,
 ): Promise<AgentSessionRunRead | undefined> {
   const [row] = await tx
-    .select({
-      ...RECORD_COLUMNS,
-      triageStatus: agentSessions.triageStatus,
-      triageAttemptLog: agentSessions.triageAttemptLog,
-      triageAttemptCount: agentSessions.triageAttemptCount,
-    })
+    .select(RECORD_COLUMNS)
     .from(agentSessions)
     .where(and(eq(agentSessions.userId, userId), eq(agentSessions.id, sessionRunId)))
     .limit(1)
-  if (row === undefined) return undefined
-  // TEXT column with a generated CHECK, so the driver types it as string; the
-  // CHECK is what makes the narrowing true (same shape readCloserSession uses).
-  return { ...row, triageStatus: row.triageStatus as AgentSessionTriageStatus }
+  return row
 }
 
 /**
@@ -343,11 +322,6 @@ export async function openSession(
       // truncated a fresh briefing, so it restamps what survived. A startup onto
       // a still-live row is a duplicate delivery and restamps nothing.
       ...(reopened && input.source === 'startup' ? briefingStamp(input, now) : {}),
-      // GENUINELY RE-ARMED BY NEW WORK (issue #184): the primary SessionStart
-      // resume path. A stale backoff from the PREVIOUS activation must not gate
-      // the row this activation eventually closes — see the same reset in
-      // session-provenance.ts `resurrect` for the full argument.
-      ...(reopened ? { closerFailureCount: 0, closerNextAttemptAt: null } : {}),
     })
     .where(naturalKeyPredicate(userId, input))
     .returning(RECORD_COLUMNS)
@@ -374,8 +348,7 @@ export interface CloseSessionResult {
  *
  * Deliberately does NOT touch `last_seen_at`: an explicit close freezes it, so
  * `closed_at <= last_seen_at + lease` keeps identifying this as a SessionEnd
- * rather than a sweeper's implicit close, forever. It also does not clear
- * `last_message_excerpt` — only the closer, once it has durably consumed it.
+ * rather than a sweeper's implicit close, forever.
  *
  * READ THE ROW UNDER A LOCK, then write. An earlier shape ran a guarded
  * `WHERE closed_at IS NULL` UPDATE and, on zero rows, re-read to decide between
@@ -418,65 +391,6 @@ export interface HeartbeatSessionResult {
 }
 
 /**
- * The excerpt patch, or `{}` when writing it would land user CONTENT on an
- * erased account.
- *
- * `last_message_excerpt` is the only user content this module writes, and
- * account erasure must be the FINAL content write (account-delete.ts). Without
- * this guard an in-flight heartbeat that blocks on the row erasure is updating
- * resumes after erasure commits — credentials already revoked — and writes the
- * agent's message back onto the tombstoned account.
- *
- * The SHARED account-lifecycle lock is what makes the check trustworthy. A
- * tombstone test alone is not: under READ COMMITTED an UPDATE that waits on a
- * concurrently-updated row re-evaluates its qual against the new row version but
- * evaluates subqueries over OTHER relations (here `users`) with the ORIGINAL
- * snapshot, so an `EXISTS (... users ...)` guard would still pass. Holding the
- * lock in shared mode means no erasure can be mid-flight or commit while we
- * decide and write, and the fresh statement below sees any erasure that
- * committed before we acquired it. Heartbeats do not conflict with each other,
- * so the hot path stays parallel; only erasure waits.
- *
- * LOCK ORDER: account-lifecycle BEFORE the session-attach advisory lock and
- * before any row lock. Erasure takes account-lifecycle and never takes
- * session-attach, so the two orders share a prefix and cannot cycle. Acquiring
- * here is therefore either the transaction's first lock (the fast heartbeat
- * path) or a re-acquisition of one {@link heartbeatSession} already hoisted
- * above its attach lock for exactly this reason.
- *
- * DROPS the excerpt rather than throwing, unlike {@link openSession}, which
- * refuses outright: the rest of a heartbeat is structural skeleton erasure
- * preserves, so the lease refresh still means something on a tombstoned account,
- * whereas an open exists only to write the row it is refused.
- */
-async function excerptPatch(
-  tx: TenantTx,
-  userId: string,
-  input: AgentSessionHeartbeatInput,
-): Promise<{ lastMessageExcerpt?: string }> {
-  if (input.lastMessageExcerpt === undefined) return {}
-  await lockAccountLifecycleShared(tx, userId)
-  const [user] = await tx
-    .select({ email: users.email })
-    .from(users)
-    .where(eq(users.id, userId))
-    .limit(1)
-  // No row, or a tombstoned one: drop the excerpt and keep the rest of the
-  // heartbeat. The lease is structural skeleton that erasure never touches, so
-  // refreshing it writes nothing that was erased. The epoch is NOT untouched
-  // any more (issue #185): erasure now bumps it in the same statement as the
-  // redaction (account-delete.ts), specifically so an in-flight closer pass
-  // fences off the content this function is about to drop. A heartbeat that
-  // still reaches this point is running on a credential that erasure has
-  // already revoked in the same tx — an ordinary post-revocation race, not one this
-  // shared lock closes — and if it goes on to resurrect a closed row below, it
-  // only bumps the epoch further, never back to a value a closer could have
-  // claimed at.
-  if (user === undefined || user.email === deletedEmail(userId)) return {}
-  return { lastMessageExcerpt: input.lastMessageExcerpt }
-}
-
-/**
  * Write the lease refresh.
  *
  * `onlyOpen` guards the UPDATE with `closed_at IS NULL` and returns undefined
@@ -491,19 +405,14 @@ async function refreshLease(
   resurrect: boolean,
   onlyOpen = false,
 ): Promise<HeartbeatSessionResult | undefined> {
-  const excerpt = await excerptPatch(tx, userId, input)
   const [row] = await tx
     .update(agentSessions)
     .set({
       lastSeenAt: monotonicLastSeen(now),
-      ...excerpt,
       ...(resurrect
         ? {
             closedAt: null,
             activationEpoch: sql`${agentSessions.activationEpoch} + 1`,
-            // Same reset, same reason (issue #184): Stop's own resurrect branch.
-            closerFailureCount: 0,
-            closerNextAttemptAt: null,
           }
         : {}),
     })
@@ -521,9 +430,10 @@ async function refreshLease(
 }
 
 /**
- * Stop. Refreshes the lease monotonically and, when the hook carries one,
- * snapshots the turn's bounded `last_assistant_message` — SessionEnd has no
- * final-message field, so without this the closer sees null in the common case.
+ * Stop. Refreshes the lease monotonically. It writes no content: since closer
+ * deprecation step 2 (docs/concepts/session-continuity.mdx, Deprecation) the
+ * deprecated `lastMessageExcerpt` field is accepted from hooks that still send it
+ * and ignored, and no excerpt column is written (it is gone from the schema; issue #673).
  *
  * RESURRECTS a closed or lease-expired row, per the page: implicit close is not
  * SessionEnd, and "a delayed stale close is transient — the next heartbeat or
@@ -539,7 +449,7 @@ async function refreshLease(
  *
  * That unlocked probe is why the fast path's UPDATE is GUARDED on
  * `closed_at IS NULL`. A `/close` committing in the gap would otherwise leave a
- * fast heartbeat stamping `last_seen_at` and the excerpt onto a row whose
+ * fast heartbeat stamping `last_seen_at` onto a row whose
  * `closed_at` stays set, returning `resurrected: false` — an active conversation
  * silently left closed and closer-eligible, with nothing to reopen it until the
  * next lease expiry. Zero rows means the probe was stale, so the call falls
@@ -560,22 +470,9 @@ export async function heartbeatSession(
     // A close committed between the probe and the UPDATE. Fall through.
   }
 
-  // LOCK ORDER, and the reason this is hoisted rather than left to
-  // {@link excerptPatch}: that guard runs BELOW the attach lock, so a heartbeat
-  // carrying an excerpt would request account-lifecycle while holding
-  // session-attach — the opposite order from {@link openSession}, which now
-  // holds account-lifecycle SHARED while it waits for session-attach. With an
-  // erasure queued exclusively in between, Postgres makes a new shared request
-  // wait behind that waiter, and the two orders close a cycle. It is a SOFT
-  // deadlock (the shared request conflicts with no granted lock, only with the
-  // queued erasure), so after deadlock_timeout (1s default) Postgres reorders
-  // the queue rather than raising 40P01: the cost is a full stall per
-  // heartbeat under contention, inside the Stop hook's 2s budget, not an
-  // abort. Taking it here keeps every account-lifecycle holder ahead of every
-  // attach holder, so the cycle never forms. Only when
-  // the hook actually carries content: an excerpt-free heartbeat writes nothing
-  // erasure touches and must not pay for the lock.
-  if (input.lastMessageExcerpt !== undefined) await lockAccountLifecycleShared(tx, userId)
+  // No account-lifecycle lock: this path writes no user content (a deprecated excerpt
+  // key is ignored), so there is nothing for an erasure to race. The lease and epoch it
+  // stamps are structural skeleton that erasure keeps.
   await lockSessionAttach(tx, userId, observed.project)
   const fresh = await readByKey(tx, userId, input, { forUpdate: true })
   if (fresh === undefined) throw new AgentSessionNotFoundError(input)

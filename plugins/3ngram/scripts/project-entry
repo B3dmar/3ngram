@@ -1,0 +1,163 @@
+#!/bin/sh
+# SPDX-License-Identifier: Apache-2.0
+#
+# Prints this repository's entry in the 3ngram mapping file, which says which
+# account, scope and project brief and debrief use here:
+#
+#   mapping_file=<path>   $XDG_CONFIG_HOME/3ngram/projects.json, else ~/.config/3ngram/projects.json
+#   repo_key=<key>        the origin remote as host/owner/repo (scheme, user, password, port and
+#                         .git dropped), else the main checkout's absolute path
+#   account_id=<uuid>     the entry, when there is one
+#   scope=<scope>
+#   project=<name>
+#   entry=none            instead, when the file or the entry does not exist
+#   error=<kind>          instead, when it cannot say: no_git, not_a_repository, or unreadable
+#                         when the file is not in the form setup writes, or the origin does not
+#                         make a key that is safe to show (it would keep an `@`)
+#
+# The form setup writes, one entry per line (a linked worktree shares its main
+# repository's entry):
+#
+#   {
+#     "github.com/owner/repo": { "accountId": "<uuid>", "scope": "<scope>", "project": "<name>" }
+#   }
+#
+# It never prints the origin URL, which can hold a credential.
+
+set -eu
+
+mapping_file="${XDG_CONFIG_HOME:-${HOME:-}/.config}/3ngram/projects.json"
+echo "mapping_file=$mapping_file"
+
+if ! command -v git >/dev/null 2>&1; then
+  echo "error=no_git"
+  exit 0
+fi
+if ! git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
+  echo "error=not_a_repository"
+  exit 0
+fi
+main=$(git worktree list --porcelain 2>/dev/null | sed -n '1s/^worktree //p')
+
+# host/owner/repo from a remote URL, with userinfo, port, query and fragment
+# dropped. A key that still holds an `@` is refused below, never shown.
+normalize() {
+  url=${1%%[?#]*}
+  case $url in
+    *://*)
+      rest=${url#*://}
+      case $rest in
+        */*) authority=${rest%%/*} path=${rest#*/} ;;
+        *) authority=$rest path="" ;;
+      esac
+      # file:///srv/x has no authority: keep the absolute path.
+      [ -n "$authority" ] || path="/$path"
+      ;;
+    /*)
+      authority="" path=$url
+      ;;
+    ./* | ../*)
+      # A relative origin is relative to the repository: make it absolute.
+      authority=""
+      path=$(cd "$main" 2>/dev/null && cd "$url" 2>/dev/null && pwd -P) || path=$url
+      ;;
+    *:*)
+      authority=${url%%:*} path=${url#*:}
+      ;;
+    *)
+      authority="" path=$url
+      ;;
+  esac
+  host=${authority##*@}
+  case $host in
+    \[*\]*) host="${host%%]*}]" ;;
+    *) host=${host%%:*} ;;
+  esac
+  host=$(printf '%s' "$host" | tr '[:upper:]' '[:lower:]')
+  path=${path%/}
+  path=${path%.git}
+  path=${path%/}
+  if [ -n "$host" ]; then
+    printf '%s/%s\n' "$host" "${path#/}"
+  else
+    printf '%s\n' "$path"
+  fi
+}
+
+if url=$(git config --get remote.origin.url 2>/dev/null) && [ -n "$url" ]; then
+  # Userinfo with a ? or # in it would be cut by the query strip and read as
+  # the host: an origin with an @ and a ? or # is refused, never shown.
+  case $url in
+    *@*)
+      case $url in
+        *[?#]*)
+          echo "error=unreadable"
+          exit 0
+          ;;
+      esac
+      ;;
+  esac
+  repo_key=$(normalize "$url")
+  case $repo_key in
+    *@*)
+      echo "error=unreadable"
+      exit 0
+      ;;
+  esac
+else
+  repo_key=$main
+fi
+echo "repo_key=$repo_key"
+
+case $repo_key in
+  *'"'* | *'\'*)
+    echo "error=unreadable"
+    exit 0
+    ;;
+esac
+
+if [ ! -f "$mapping_file" ]; then
+  echo "entry=none"
+  exit 0
+fi
+
+# The one line whose key is exactly repo_key, compared as text, not as a
+# pattern; it prints what follows the key.
+line=$(awk -v key="\"$repo_key\":" '
+  { s = $0; sub(/^[ \t]+/, "", s) }
+  index(s, key) == 1 { print substr(s, length(key) + 1); n++ }
+  END { exit n > 1 }
+' "$mapping_file") || {
+  echo "error=unreadable"
+  exit 0
+}
+
+if [ -z "$line" ]; then
+  if grep -qF "\"$repo_key\"" "$mapping_file"; then
+    echo "error=unreadable"
+  else
+    echo "entry=none"
+  fi
+  exit 0
+fi
+
+# What follows the key must be exactly one entry, in setup's field order, and
+# at most a comma: anything else on the line (a second entry, another field)
+# is unreadable, never a guess.
+s='[[:space:]]*'
+v='"\([^"\\]*\)"'
+form="^$s{$s\"accountId\"$s:$s$v$s,$s\"scope\"$s:$s$v$s,$s\"project\"$s:$s$v$s}$s,\\{0,1\\}$s\$"
+field() {
+  printf '%s\n' "$line" | sed -n "s/$form/\\$1/p"
+}
+account_id=$(field 1)
+scope=$(field 2)
+project=$(field 3)
+
+if [ -z "$account_id" ] || [ -z "$scope" ] || [ -z "$project" ]; then
+  echo "error=unreadable"
+  exit 0
+fi
+echo "account_id=$account_id"
+echo "scope=$scope"
+echo "project=$project"

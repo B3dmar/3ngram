@@ -35,7 +35,7 @@ export const SDK_METHODS: readonly SdkMethodReference[] = [
   },
   {
     name: 'search',
-    signature: 'search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV2>',
+    signature: 'search(query: string, opts?: SearchOptions): Promise<SearchRestResponseV3>',
     route: 'POST /api/v1/search',
     summary: 'Run semantic and keyword retrieval with optional pre-fusion filters.',
     requestSchema: 'search',
@@ -50,9 +50,10 @@ export const SDK_METHODS: readonly SdkMethodReference[] = [
   },
   {
     name: 'getFacts',
-    signature: 'getFacts(filters?: FactsQueryArgs): Promise<FactsToolOutput>',
+    signature: 'getFacts(filters?: FactsQueryArgsV2): Promise<FactsToolOutputV2>',
     route: 'GET /api/v1/facts',
-    summary: 'Read currently-valid facts, with optional bi-temporal filters.',
+    summary:
+      'Read currently-valid facts, with optional bi-temporal filters, or a valid-time window with range: { from, to }. Each fact names its memoryId and its basis (null: unknown).',
     requestSchema: 'facts',
     responseSchema: 'facts',
     example: [
@@ -98,6 +99,11 @@ export const SDK_ERRORS = [
     name: 'ThreengramApiError',
     description:
       'Thrown for non-2xx REST responses. Carries status, reason, and optional recovery detail from the response body.',
+  },
+  {
+    name: 'ThreengramValidationError',
+    description:
+      'Thrown before any request when the input fails the shared schema (a malformed getFacts range). Carries issues.',
   },
   {
     name: 'ThreengramNetworkError',

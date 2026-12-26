@@ -65,24 +65,12 @@ async function seedFactProposal(userId: string, memoryId: string, value: string)
 
 // agent_sessions is user-owned (excerpt, briefing topics, selector) and the
 // users row is tombstoned, so the FK cascade never fires.
-async function seedAgentSession(
-  userId: string,
-  sessionId: string,
-  excerpt: string,
-  topic: string,
-): Promise<void> {
+async function seedAgentSession(userId: string, sessionId: string, topic: string): Promise<void> {
   await ownerPool.query(
     `INSERT INTO agent_sessions
-       (user_id, agent, session_id, source, project, scope, selector, briefed_memories,
-        last_message_excerpt, needs_look, closer_failure_count, closer_next_attempt_at)
-     VALUES ($1, 'codex', $2, 'startup', '3ngram', 'work', '{"kind":"all"}'::jsonb, $3::jsonb, $4,
-             true, 2, now() + interval '1 hour')`,
-    [
-      userId,
-      sessionId,
-      JSON.stringify([{ id: crypto.randomUUID(), topic, status: 'open' }]),
-      excerpt,
-    ],
+       (user_id, agent, session_id, source, project, scope, selector, briefed_memories)
+     VALUES ($1, 'codex', $2, 'startup', '3ngram', 'work', '{"kind":"all"}'::jsonb, $3::jsonb)`,
+    [userId, sessionId, JSON.stringify([{ id: crypto.randomUUID(), topic, status: 'open' }])],
   )
 }
 
@@ -132,11 +120,11 @@ describe('eraseAccountData — PII erasure (runtime role, real RLS + grants)', (
     await seedMemory(userA, 'second', 'secret body two')
     await seedFact(userA, m1, 'secret value')
     await seedFactProposal(userA, m1, 'secret proposed value')
-    await seedAgentSession(userA, 'sess-a', 'secret last message', 'secret briefing topic')
+    await seedAgentSession(userA, 'sess-a', 'secret briefing topic')
     // A second session, explicitly CLOSED, to prove the epoch bump lands on
     // EVERY row of the account (issue #185) — open and closed alike — not just
     // the one row the other PII assertions below happen to inspect.
-    await seedAgentSession(userA, 'sess-a2', 'second secret message', 'second briefing topic')
+    await seedAgentSession(userA, 'sess-a2', 'second briefing topic')
     await ownerPool.query(
       `UPDATE agent_sessions SET closed_at = now() WHERE user_id = $1 AND session_id = 'sess-a2'`,
       [userA],
@@ -248,8 +236,7 @@ describe('eraseAccountData — PII erasure (runtime role, real RLS + grants)', (
     expect(proposal.rows[0].value).toBe(ERASED_PII)
     expect(proposal.rows[0].rationale).toBeNull()
     const session = await ownerPool.query(
-      `SELECT project, scope, selector, briefed_memories, last_message_excerpt, needs_look,
-              closer_failure_count, closer_next_attempt_at
+      `SELECT project, scope, selector, briefed_memories
        FROM agent_sessions WHERE user_id = $1 AND session_id = 'sess-a'`,
       [userA],
     )
@@ -257,14 +244,6 @@ describe('eraseAccountData — PII erasure (runtime role, real RLS + grants)', (
     expect(session.rows[0].scope).toBeNull()
     expect(session.rows[0].selector).toEqual({ kind: 'all' })
     expect(session.rows[0].briefed_memories).toEqual([])
-    expect(session.rows[0].last_message_excerpt).toBe(ERASED_PII)
-    // Reset with the watermark it is derived from: leaving it raised would park a
-    // tombstoned account's whole session history in the closer's candidate index.
-    expect(session.rows[0].needs_look).toBe(false)
-    // Same reasoning for the closer backoff (issue #184): a tombstoned account
-    // has no writer left that could ever clear a stale one.
-    expect(session.rows[0].closer_failure_count).toBe(0)
-    expect(session.rows[0].closer_next_attempt_at).toBeNull()
 
     // EPOCH FENCE (issue #185): every row of the account is bumped by this same
     // UPDATE, open or closed — this is the closer's fence against sending
@@ -385,7 +364,7 @@ describe('eraseAccountData — PII erasure (runtime role, real RLS + grants)', (
   it('RLS scopes erasure to the tenant — user B is untouched', async () => {
     await seedMemory(userA, 'a-topic', 'a-body')
     await seedMemory(userB, 'b-topic', 'b-body')
-    await seedAgentSession(userB, 'sess-b', 'b last message', 'b briefing')
+    await seedAgentSession(userB, 'sess-b', 'b briefing')
 
     await withTenant(userA, (tx) => eraseAccountData(tx, userA, NOW))
 
@@ -398,10 +377,9 @@ describe('eraseAccountData — PII erasure (runtime role, real RLS + grants)', (
     const bUser = await ownerPool.query('SELECT email FROM users WHERE id = $1', [userB])
     expect(bUser.rows[0].email).toBe('acct-del-b@test.local')
     const bSession = await ownerPool.query(
-      'SELECT last_message_excerpt, project FROM agent_sessions WHERE user_id = $1',
+      'SELECT project FROM agent_sessions WHERE user_id = $1',
       [userB],
     )
-    expect(bSession.rows[0].last_message_excerpt).toBe('b last message')
     expect(bSession.rows[0].project).toBe('3ngram')
   })
 })
@@ -419,7 +397,7 @@ describe('eraseAccountData — explicit tenant predicates (#494)', () => {
     const m2 = await seedMemory(userId, `${tag}-topic-2`, `${tag}-body-2`)
     await seedFact(userId, m1, `${tag}-value`)
     await seedFactProposal(userId, m1, `${tag}-proposed`)
-    await seedAgentSession(userId, `sess-${tag}`, `${tag} last message`, `${tag} briefing`)
+    await seedAgentSession(userId, `sess-${tag}`, `${tag} briefing`)
     await ownerPool.query(
       `INSERT INTO consolidation_proposals (user_id, from_id, to_id, edge_type, memory_type, similarity, rationale)
        VALUES ($1, $2, $3, 'extends', 'note', 0.93, $4)`,
@@ -538,10 +516,8 @@ describe('eraseAccountData — explicit tenant predicates (#494)', () => {
       rationale: 'b rationale',
     })
     expect(
-      await one(
-        'SELECT last_message_excerpt, project, activation_epoch FROM agent_sessions WHERE user_id = $1',
-      ),
-    ).toEqual({ last_message_excerpt: 'b last message', project: '3ngram', activation_epoch: 1 })
+      await one('SELECT project, activation_epoch FROM agent_sessions WHERE user_id = $1'),
+    ).toEqual({ project: '3ngram', activation_epoch: 1 })
     expect(await one('SELECT role FROM user_profile_attributes WHERE user_id = $1')).toEqual({
       role: 'engineer',
     })

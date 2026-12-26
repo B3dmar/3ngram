@@ -34,8 +34,7 @@ export const DATASET_FILENAME = 'longmemeval_s.json'
 // + bytes per subset so a new upstream release is a config change, not a code
 // change. The sha256 values are the HuggingFace Git-LFS `oid sha256` (== the
 // sha256 of the file content) read from the LFS pointer; the bytes are the LFS
-// `size`. Parquet DECODING is deferred (no parquet dependency added this batch),
-// so the download lane verifies integrity only — see memoryagentbench.mjs.
+// `size`. Decoded by the zero-dep reader in mab-parquet.mjs — see memoryagentbench.mjs.
 export const MAB_SUBSETS = ['conflict-resolution', 'test-time-learning']
 
 const MAB_SUBSET_CONFIG = {

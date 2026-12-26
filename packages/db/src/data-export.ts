@@ -33,8 +33,8 @@
 // all three; export is read-only, so the append-only grant is irrelevant here.
 // Also includes the user-owned COST/USAGE rows — `user_budgets` and `llm_usage` —
 // both RLS-scoped (tenantPolicy) so they share the same caller-only guarantee. An
-// optional {@link ExportEnricher} (injected by a platform extension) can merge
-// additional user-owned rows into the archive; self-host adds none.
+// optional {@link ExportEnricher} (injected by a platform extension) can add
+// user-owned rows to the archive under `extensions`; self-host adds none.
 //
 // Content discipline (hard rule 6): this layer returns content/topic/subject/
 // value to assemble the OWNER's own export (its JTBD, like getMemoryById) but
@@ -45,10 +45,9 @@ import type {
   BriefingSelectorV2Input,
   JudgmentMode,
   RetrievalScopeMode,
-  TriageAttemptLogEntry,
   WriteScopeMode,
 } from '@3ngram/schema'
-import { asc, eq } from 'drizzle-orm'
+import { asc, eq, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
 import { RESOLUTION_PROPOSAL_COLUMNS, type ResolutionProposalRow } from './resolution-proposals.js'
 import { RETENTION_PROPOSAL_COLUMNS, type RetentionProposalRow } from './retention-proposals.js'
@@ -112,6 +111,8 @@ export interface ExportFactRow {
   predicate: string
   value: string
   confidence: number | null
+  /** Writer-declared basis; null is unknown. */
+  basis: string | null
   validFrom: Date
   validTo: Date | null
   recordedAt: Date
@@ -130,6 +131,8 @@ export interface ExportCommitmentRow {
   resolvedAt: Date | null
   /** Reason given with the latest transition (issue #234); user content. */
   lastResolutionReason: string | null
+  /** The explicit done-condition (issue #662); user content. */
+  doneWhen: string | null
   createdAt: Date
   updatedAt: Date
 }
@@ -282,18 +285,14 @@ export interface ExportAgentSessionRow {
   closedAt: Date | null
   lastSeenAt: Date
   activationEpoch: number
-  triageStatus: string
-  triageAttemptId: string | null
-  triageArmedAt: Date | null
-  triageAttemptLog: TriageAttemptLogEntry[]
-  triageAttemptCount: number
-  lastTriagedEventIds: string[]
   briefingDeliveredAt: Date | null
   briefedMemories: BriefedMemory[]
-  lastMessageExcerpt: string | null
-  needsLook: boolean
-  closerFailureCount: number
-  closerNextAttemptAt: Date | null
+}
+
+/** An account this login may authorize a connector for (issue #639). */
+export interface ExportAccountGrantRow {
+  accountUserId: string
+  label: string
 }
 
 /** The complete user-owned dataset for a portability export. */
@@ -320,13 +319,28 @@ export interface UserDataExport {
   writeScopePolicy: ExportWriteScopePolicyRow | null
   /** Stored judgment opt-in; null if the user never set one (= off). */
   judgmentPolicy: ExportJudgmentPolicyRow | null
+  /**
+   * The other accounts this user may authorize as a login, with the label a
+   * deployment gave each: what `auth_list_account_grants` answers, so an
+   * account that is erased or has no verified email is left out. Empty on
+   * self-host, which writes no grant.
+   */
+  accountGrants: ExportAccountGrantRow[]
+  /**
+   * What an {@link ExportEnricher} returned, keyed by the name the deployment
+   * gave each set of rows. Namespaced so an extra key can never overwrite an
+   * engine field. Absent when no enricher is injected (self-host).
+   */
+  extensions?: Record<string, unknown>
 }
 
 /**
- * Injected hook that returns ADDITIONAL user-owned rows to merge into the export
- * (e.g. platform-specific records), keyed by field name. Runs inside the SAME
- * withTenant snapshot transaction. Self-host injects none, so the base archive is
- * returned unchanged.
+ * Injected hook that returns ADDITIONAL user-owned rows for the export (e.g.
+ * platform-specific records), keyed by name. The archive carries them under
+ * `extensions`, and the route serializes them with `JSON.stringify`, so every
+ * value must be JSON-serializable (a bigint makes the export fail). Runs inside
+ * the SAME withTenant snapshot transaction. Self-host injects none, so the base
+ * archive is returned unchanged.
  */
 export type ExportEnricher = (tx: TenantTx, userId: string) => Promise<Record<string, unknown>>
 
@@ -338,8 +352,8 @@ export type ExportEnricher = (tx: TenantTx, userId: string) => Promise<Record<st
  * row is an INVARIANT (the caller just authenticated as this id) — its absence is
  * thrown by the core wrapper, not handled here.
  *
- * When `enrich` is supplied, its extra fields are merged over the base archive in
- * the same transaction (self-host passes none, so the base is returned unchanged).
+ * When `enrich` is supplied, its result is returned as `extensions` on the archive,
+ * read in the same transaction (self-host passes none, so the base is returned unchanged).
  *
  * @param tx      The withTenant transaction (RLS context already established).
  * @param userId  The authenticated tenant whose `users` row is keyed by id.
@@ -393,6 +407,7 @@ export async function readUserDataExport(
       predicate: facts.predicate,
       value: facts.value,
       confidence: facts.confidence,
+      basis: facts.basis,
       validFrom: facts.validFrom,
       validTo: facts.validTo,
       recordedAt: facts.recordedAt,
@@ -413,6 +428,7 @@ export async function readUserDataExport(
       nextSurfacingAt: commitments.nextSurfacingAt,
       resolvedAt: commitments.resolvedAt,
       lastResolutionReason: commitments.lastResolutionReason,
+      doneWhen: commitments.doneWhen,
       createdAt: commitments.createdAt,
       updatedAt: commitments.updatedAt,
     })
@@ -521,18 +537,8 @@ export async function readUserDataExport(
       closedAt: agentSessions.closedAt,
       lastSeenAt: agentSessions.lastSeenAt,
       activationEpoch: agentSessions.activationEpoch,
-      triageStatus: agentSessions.triageStatus,
-      triageAttemptId: agentSessions.triageAttemptId,
-      triageArmedAt: agentSessions.triageArmedAt,
-      triageAttemptLog: agentSessions.triageAttemptLog,
-      triageAttemptCount: agentSessions.triageAttemptCount,
-      lastTriagedEventIds: agentSessions.lastTriagedEventIds,
       briefingDeliveredAt: agentSessions.briefingDeliveredAt,
       briefedMemories: agentSessions.briefedMemories,
-      lastMessageExcerpt: agentSessions.lastMessageExcerpt,
-      needsLook: agentSessions.needsLook,
-      closerFailureCount: agentSessions.closerFailureCount,
-      closerNextAttemptAt: agentSessions.closerNextAttemptAt,
     })
     .from(agentSessions)
     .where(eq(agentSessions.userId, userId))
@@ -609,6 +615,12 @@ export async function readUserDataExport(
     .where(eq(userJudgmentPolicy.userId, userId))
     .limit(1)
 
+  // account_grants is closed to the runtime role; its definer lists for the
+  // login the transaction is bound to (or for an unbound owner connection).
+  const accountGrantRows = await tx.execute<{ account_user_id: string; label: string }>(
+    sql`SELECT account_user_id, label FROM auth_list_account_grants(${userId}::uuid)`,
+  )
+
   const base: UserDataExport = {
     account,
     memories: memoryRows,
@@ -628,9 +640,13 @@ export async function readUserDataExport(
     retrievalPolicy: retrievalPolicyRow ?? null,
     writeScopePolicy: writeScopePolicyRow ?? null,
     judgmentPolicy: judgmentPolicyRow ?? null,
+    accountGrants: accountGrantRows.rows.map((row) => ({
+      accountUserId: row.account_user_id,
+      label: row.label,
+    })),
   }
   if (enrich === undefined) return base
-  // Merge the platform hook's extra user-owned rows over the base archive in the
-  // same snapshot. The extras are runtime-only (self-host adds none).
-  return { ...base, ...(await enrich(tx, userId)) } as UserDataExport
+  // The platform hook's extra user-owned rows ride under `extensions`, read in the
+  // same snapshot. Namespaced so a hook key can never replace an engine field.
+  return { ...base, extensions: await enrich(tx, userId) }
 }

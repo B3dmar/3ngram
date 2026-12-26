@@ -16,7 +16,8 @@ import {
   type DashboardSearchQuery,
   dashboardSearchQuerySchema,
   type SearchQueryInput,
-  searchQuerySchema,
+  type SearchQueryV2Input,
+  searchQueryV2Schema,
 } from '@3ngram/schema'
 import { type Request, type Response, Router } from 'express'
 import { decodeSearchCursor, encodeCursor, searchFingerprint } from '../cursor.js'
@@ -38,6 +39,21 @@ function searchFilters(input: SearchQueryInput | DashboardSearchQuery) {
   })
 }
 
+function publicFilters(input: SearchQueryV2Input) {
+  return {
+    ...searchFilters(input),
+    ...defined({
+      memoryTypes: input.memoryTypes,
+      recordedAfter: toDate(input.recordedAfter),
+      recordedBefore: toDate(input.recordedBefore),
+    }),
+  }
+}
+
+function toDate(value: string | undefined): Date | undefined {
+  return value === undefined ? undefined : new Date(value)
+}
+
 function publicResponse(result: ScopedSearchResult) {
   return {
     hits: result.hits.map((hit) => ({
@@ -55,6 +71,7 @@ function publicResponse(result: ScopedSearchResult) {
     })),
     count: result.hits.length,
     ...(result.appliedScope === null ? {} : { appliedScope: result.appliedScope }),
+    ...(result.archivedMatches && { archivedMatches: result.archivedMatches }),
   }
 }
 
@@ -67,7 +84,9 @@ async function handlePublicSearch(
     res.status(503).json({ error: 'embedding_unavailable' })
     return
   }
-  const input = searchQuerySchema.parse(req.body)
+  // The V2 successor (ADR-0011) adds memoryTypes and the recorded_at range.
+  // It stays strict, so `order`/`cursor` are 400s: list mode is MCP-only.
+  const input = searchQueryV2Schema.parse(req.body)
   const userId = tenant(req)
   if (options.access) await options.access.assertRead(userId)
   const retrievalPolicy = await resolveRetrievalPolicy(userId)
@@ -75,7 +94,13 @@ async function handlePublicSearch(
     userId,
     input.query,
     { gateway: options.gateway },
-    { limit: input.limit, filters: searchFilters(input), budget: options.budget, retrievalPolicy },
+    {
+      limit: input.limit,
+      filters: publicFilters(input),
+      budget: options.budget,
+      retrievalPolicy,
+      archivedMatchCount: true,
+    },
   )
   res.status(200).json(publicResponse(result))
 }

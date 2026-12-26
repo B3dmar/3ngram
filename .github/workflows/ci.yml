@@ -224,6 +224,8 @@ jobs:
           bash scripts/check-workflow-safety.sh
           bash scripts/check-db-access.sh --self-test
           bash scripts/check-db-access.sh
+          node scripts/check-trusted-boundaries.mjs --self-test
+          node scripts/check-trusted-boundaries.mjs
           bash scripts/check-db-shards.sh --self-test
           bash scripts/check-db-shards.sh
           bash scripts/check-no-skip.sh --self-test
@@ -452,8 +454,13 @@ jobs:
       - name: Build release runner
         if: ${{ needs.changes.result == 'success' && needs.changes.outputs.container == 'true' }}
         run: |
+          # The Dockerfile's own NODE_IMAGE pin, pulled through mirror.gcr.io
+          # instead of anonymous Docker Hub; the published image keeps the default.
+          node_image=$(sed -n 's/^ARG NODE_IMAGE=//p' apps/server/Dockerfile)
+          test -n "$node_image"
           docker build \
             --pull \
+            --build-arg "NODE_IMAGE=mirror.gcr.io/library/${node_image}" \
             --platform linux/amd64 \
             --target runner \
             --file apps/server/Dockerfile \
@@ -506,8 +513,13 @@ jobs:
       - name: Build worker runner
         if: ${{ needs.changes.result == 'success' && needs.changes.outputs.container == 'true' }}
         run: |
+          # The Dockerfile's own NODE_IMAGE pin, pulled through mirror.gcr.io
+          # instead of anonymous Docker Hub; the published image keeps the default.
+          node_image=$(sed -n 's/^ARG NODE_IMAGE=//p' apps/worker/Dockerfile)
+          test -n "$node_image"
           docker build \
             --pull \
+            --build-arg "NODE_IMAGE=mirror.gcr.io/library/${node_image}" \
             --platform linux/amd64 \
             --target runner \
             --file apps/worker/Dockerfile \
@@ -582,9 +594,11 @@ jobs:
       I_AM_AN_EPHEMERAL_DB: '1'
     # pgvector-capable Postgres, health-checked; a disposable service DB (no
     # hosted-branch secrets) so any fork can run the integration suite.
+    # Pulled through mirror.gcr.io, Google's public Docker Hub mirror: anonymous
+    # Docker Hub pulls failed CI on 2026-12-16. The digest pins the same bytes.
     services:
       postgres:
-        image: pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
+        image: mirror.gcr.io/pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -620,9 +634,12 @@ jobs:
             test_files: >-
               test/integration/auth-api-keys.int.test.ts
               test/integration/auth-sessions.int.test.ts
+              test/integration/auth-session-reset-race.int.test.ts
               test/integration/auth-reset-tokens.int.test.ts
               test/integration/auth-email-verification.int.test.ts
               test/integration/auth-oauth-consent.int.test.ts
+              test/integration/auth-reset-actor-grants.int.test.ts
+              test/integration/account-grants.int.test.ts
               test/integration/resource-limits.int.test.ts
               test/integration/gc-clients.int.test.ts
               test/integration/rate-limit-store.int.test.ts
@@ -638,10 +655,10 @@ jobs:
               test/integration/facts-write.int.test.ts
               test/integration/session-provenance.int.test.ts
               test/integration/session-events-read.int.test.ts
-              test/integration/session-closer.int.test.ts
+              test/integration/session-excerpt-clear.int.test.ts
+              test/integration/session-sweep.int.test.ts
               test/integration/session-contention.int.test.ts
               test/integration/session-lifecycle.int.test.ts
-              test/integration/session-triage.int.test.ts
               test/integration/session-triage-backfill.int.test.ts
               test/integration/memory-read.int.test.ts
               test/integration/memory-history-read.int.test.ts

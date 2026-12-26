@@ -20,19 +20,31 @@
 // Reuses packages/db integration infra (helpers.ts) per docs/concepts/testing.mdx.
 
 import type { ActorKind } from '@3ngram/schema'
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
+import { sql } from 'drizzle-orm'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   CommitmentExistsError,
   CommitmentNotFoundError,
+  CommitmentStateChangedError,
   closeDb,
   createCommitment,
   getCommitmentByMemoryId,
   IllegalCommitmentTransitionError,
   NotCommitmentMemoryError,
+  sweepCommitments,
   transitionCommitment,
   withTenant,
 } from '../../src/index.js'
 import { commitments } from '../../src/schema/memory.js'
+import {
+  assertPending,
+  gate,
+  holdOpen,
+  ROW_LOCK,
+  releaseHeld,
+  track,
+  waitForLockWait,
+} from './concurrency.js'
 import { closePools, ownerPool, resetDomainTables, seedUser } from './helpers.js'
 
 const ACTOR: ActorKind = 'user_api'
@@ -87,6 +99,7 @@ beforeAll(async () => {
   userB = await seedUser('commit-b@test.local')
 })
 beforeEach(resetDomainTables)
+afterEach(releaseHeld)
 afterAll(async () => {
   await resetDomainTables()
   await closeDb()
@@ -266,5 +279,226 @@ describe('getCommitmentByMemoryId (memory -> commitment lookup, issue #117 D1)',
     await createCommitment({ userId: userA, memoryId: memId, actorKind: ACTOR })
 
     expect(await getCommitmentByMemoryId(userB, memId)).toBeUndefined()
+  })
+})
+
+// The compare-and-set `expectedFrom` guard, against real Postgres. Ported from the
+// removed session-closer suite (issue #673): the path stays live through core's
+// resolve, which passes `expectedFrom: observed.status`.
+describe('transitionCommitment compare-and-set loses cleanly (delta audit P1)', () => {
+  it('appends exactly ONE resolve event when two paths resolve the same commitment', async () => {
+    // Both callers observed 'open'. The FSM trigger returns early on
+    // OLD.status = NEW.status, so an UNGUARDED second UPDATE would match the
+    // already-resolved row, re-stamp resolved_at and append a second resolve
+    // event: a duplicated audit trail.
+    const memoryId = await seedCommitmentMemory(userA, 'cas race')
+    const commitment = await createCommitment({
+      userId: userA,
+      memoryId,
+      actorKind: 'user_mcp',
+    })
+
+    await transitionCommitment({
+      userId: userA,
+      commitmentId: commitment.id,
+      to: 'resolved',
+      actorKind: 'worker',
+      expectedFrom: 'open',
+    })
+
+    // The second request observed 'open' before the first committed: it must lose.
+    await expect(
+      transitionCommitment({
+        userId: userA,
+        commitmentId: commitment.id,
+        to: 'resolved',
+        actorKind: 'user_mcp',
+        expectedFrom: 'open',
+      }),
+    ).rejects.toMatchObject({ name: 'CommitmentStateChangedError' })
+
+    const events = await ownerPool.query(
+      `SELECT actor_kind FROM memory_events
+        WHERE user_id = $1 AND memory_id = $2 AND event_kind = 'resolve'`,
+      [userA, memoryId],
+    )
+    expect(events.rows).toHaveLength(1)
+    // The single surviving event belongs to the winner.
+    expect(events.rows[0]).toMatchObject({ actor_kind: 'worker' })
+  })
+
+  it('does not bump resolved_at when the loser is rejected', async () => {
+    const memoryId = await seedCommitmentMemory(userA, 'cas no restamp')
+    const commitment = await createCommitment({
+      userId: userA,
+      memoryId,
+      actorKind: 'user_mcp',
+    })
+    await transitionCommitment({
+      userId: userA,
+      commitmentId: commitment.id,
+      to: 'resolved',
+      actorKind: 'worker',
+      expectedFrom: 'open',
+    })
+    const first = await ownerPool.query(
+      'SELECT resolved_at, updated_at FROM commitments WHERE id = $1',
+      [commitment.id],
+    )
+
+    await expect(
+      transitionCommitment({
+        userId: userA,
+        commitmentId: commitment.id,
+        to: 'resolved',
+        actorKind: 'user_mcp',
+        expectedFrom: 'open',
+      }),
+    ).rejects.toMatchObject({ name: 'CommitmentStateChangedError' })
+
+    const after = await ownerPool.query(
+      'SELECT resolved_at, updated_at FROM commitments WHERE id = $1',
+      [commitment.id],
+    )
+    expect(after.rows[0]).toEqual(first.rows[0])
+  })
+})
+
+describe('memories -> commitments lock order barriers (#726)', () => {
+  const NOW = new Date('2026-09-01T12:00:00.000Z')
+  const PAST_DUE = new Date(NOW.getTime() - 86_400_000)
+
+  it('sweepCommitments queues on memories[M] FOR KEY SHARE before locking commitments[C]', async () => {
+    const memoryId = await seedCommitmentMemory(userA, 'sweep vs memory lock')
+    const { id: commitmentId } = await createCommitment({
+      userId: userA,
+      memoryId,
+      dueAt: PAST_DUE,
+      actorKind: ACTOR,
+    })
+
+    const locked = gate()
+    const proceed = gate()
+    const held = holdOpen(userA, async (tx) => {
+      await tx.execute(sql`SELECT id FROM memories WHERE id = ${memoryId} FOR UPDATE`)
+      locked.open()
+      await proceed.opened
+      await tx.execute(
+        sql`UPDATE commitments SET status = 'resolved', resolved_at = now(), updated_at = now() WHERE id = ${commitmentId}`,
+      )
+    })
+    await locked.opened
+
+    const sweep = track(withTenant(userA, (tx) => sweepCommitments(tx, userA, NOW)))
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: held.pid })
+    await assertPending(sweep, 'sweepCommitments')
+
+    proceed.open()
+    await held.ready
+    await held.commit()
+
+    await expect(sweep).resolves.toEqual({ expired: 0, surfaced: 0 })
+    const row = await ownerPool.query('SELECT status FROM commitments WHERE id = $1', [
+      commitmentId,
+    ])
+    expect(row.rows[0].status).toBe('resolved')
+    const archiveEvents = await ownerPool.query(
+      "SELECT count(*) AS n FROM memory_events WHERE memory_id = $1 AND event_kind = 'archive'",
+      [memoryId],
+    )
+    expect(Number(archiveEvents.rows[0].n)).toBe(0)
+  })
+
+  it('transitionCommitment queues on memories[M] FOR KEY SHARE before updating commitments[C]', async () => {
+    const memoryId = await seedCommitmentMemory(userA, 'transition vs memory lock')
+    const { id: commitmentId } = await createCommitment({
+      userId: userA,
+      memoryId,
+      actorKind: ACTOR,
+    })
+
+    const locked = gate()
+    const proceed = gate()
+    const held = holdOpen(userA, async (tx) => {
+      await tx.execute(sql`SELECT id FROM memories WHERE id = ${memoryId} FOR UPDATE`)
+      locked.open()
+      await proceed.opened
+      await tx.execute(
+        sql`UPDATE commitments SET status = 'resolved', resolved_at = now(), updated_at = now() WHERE id = ${commitmentId}`,
+      )
+    })
+    await locked.opened
+
+    const transition = track(
+      transitionCommitment({
+        userId: userA,
+        commitmentId,
+        to: 'resolved',
+        actorKind: 'user_mcp',
+        expectedFrom: 'open',
+      }),
+    )
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: held.pid })
+    await assertPending(transition, 'transitionCommitment')
+
+    proceed.open()
+    await held.ready
+    await held.commit()
+
+    await expect(transition).rejects.toBeInstanceOf(CommitmentStateChangedError)
+    const row = await ownerPool.query('SELECT status FROM commitments WHERE id = $1', [
+      commitmentId,
+    ])
+    expect(row.rows[0].status).toBe('resolved')
+  })
+
+  it('transitionCommitment retries cleanly when a concurrent carry transfers memory_id', async () => {
+    const m1 = await seedCommitmentMemory(userA, 'predecessor commitment')
+    const m2 = await seedCommitmentMemory(userA, 'successor commitment')
+    const { id: commitmentId } = await createCommitment({
+      userId: userA,
+      memoryId: m1,
+      actorKind: ACTOR,
+    })
+
+    const locked = gate()
+    const proceed = gate()
+    const held = holdOpen(userA, async (tx) => {
+      await tx.execute(sql`SELECT id FROM memories WHERE id = ${m1} FOR UPDATE`)
+      locked.open()
+      await proceed.opened
+      await tx.execute(
+        sql`UPDATE commitments SET memory_id = ${m2}, updated_at = now() WHERE id = ${commitmentId}`,
+      )
+    })
+    await locked.opened
+
+    const transition = track(
+      transitionCommitment({
+        userId: userA,
+        commitmentId,
+        to: 'resolved',
+        actorKind: 'user_mcp',
+        expectedFrom: 'open',
+      }),
+    )
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: held.pid })
+    await assertPending(transition, 'transitionCommitment waiting on m1')
+
+    proceed.open()
+    await held.ready
+    await held.commit()
+
+    await expect(transition).resolves.toEqual({ id: commitmentId, status: 'resolved' })
+    const m1Events = await ownerPool.query(
+      "SELECT count(*) AS n FROM memory_events WHERE memory_id = $1 AND event_kind = 'resolve'",
+      [m1],
+    )
+    const m2Events = await ownerPool.query(
+      "SELECT count(*) AS n FROM memory_events WHERE memory_id = $1 AND event_kind = 'resolve'",
+      [m2],
+    )
+    expect(Number(m1Events.rows[0].n)).toBe(0)
+    expect(Number(m2Events.rows[0].n)).toBe(1)
   })
 })

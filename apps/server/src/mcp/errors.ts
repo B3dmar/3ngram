@@ -13,6 +13,7 @@ import {
   CommitmentExistsError,
   CommitmentNotFoundError,
   CommitmentStateChangedError,
+  DoneWhenTargetNotFoundError,
   DuplicateMemoryError,
   EdgeConflictError,
   EpisodicSupersessionError,
@@ -118,6 +119,14 @@ export function mapToolError(toolName: string, err: unknown): ToolResult | undef
   if (err instanceof ResolveReasonNotSupportedError) {
     mcpToolErrors.add(1, { tool_name: toolName, reason_code: 'invalid_input' })
     log().warn({ tool_name: toolName, err: err.name }, 'mcp: resolve reason rejected for a blocker')
+    return fail(`invalid input: ${err.message}`)
+  }
+  // A memory-id doneWhen that names no commitment or blocker in this account
+  // (issue #662): missing, another tenant's or another type, one fixed message,
+  // so existence never leaks. The value is never echoed or logged. Mirrors REST.
+  if (err instanceof DoneWhenTargetNotFoundError) {
+    mcpToolErrors.add(1, { tool_name: toolName, reason_code: 'invalid_input' })
+    log().warn({ tool_name: toolName, err: err.name }, 'mcp: doneWhen target rejected')
     return fail(`invalid input: ${err.message}`)
   }
   // A continuation cursor replayed against a DIFFERENT query/filter set than

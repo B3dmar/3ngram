@@ -27,12 +27,12 @@ Pure functions only: schema validation, supersession resolution, commitment FSM 
   - *Savepoint pattern* — `withTestTransaction()` for tests that own their SQL: rolled back, fast, parallel-safe.
   - *Truncate-based cleanup* — `resetDomainTables()` for suites exercising the **real `withTenant()`** path: `withTenant` commits on its own pool, so cross-connection visibility makes savepoints inapplicable there. Honest trade: those suites serialize on cleanup. Because these global TRUNCATEs are not isolated *across packages* on a shared database (`--fileParallelism=false` only serializes within a package), the root `test:integration` script pins turbo `--concurrency=1` for local/single-database runs. CI keeps package-internal serialization and gives each selected shard its own Postgres service container. DB sub-shards therefore cannot collide with one another.
 - **RLS tests run as the runtime role**, not the owner role (owner bypasses RLS — a green isolation test as superuser proves nothing). The test harness provisions roles via the same `scripts/provision-roles.sql` as production.
-- **Real concurrency is constructed, never timed** (`packages/db/test/integration/concurrency.ts`): a test transaction takes the conflicting lock and parks before commit (`holdOpen`), the production call starts on its own pooled runtime-role connection and provably blocks on that lock (`waitForLockWait` polls `pg_locks`, scoped to the test database and to the holder's pid, with a bounded timeout), and only then is the holder released and committed state asserted. No sleep picks a winner. `session-contention.int.test.ts` pins the session-locking claims (one epoch bump per resurrection, attach vs close, the single-open count at commit, attach vs erasure lock order, heartbeat vs erasure) this way.
+- **Real concurrency is constructed, never timed** (`packages/db/test/integration/concurrency.ts`): a test transaction takes the conflicting lock and parks before commit (`holdOpen`), the production call starts on its own pooled runtime-role connection and provably blocks on that lock (`waitForLockWait` polls `pg_locks`, scoped to the test database and to the holder's pid, with a bounded timeout), and only then is the holder released and committed state asserted. No sleep picks a winner. `session-contention.int.test.ts` pins the session-locking claims (one epoch bump per resurrection, attach vs close, non-blocking unattributed writes when `sessionRunId` is omitted or `null`, attach vs erasure lock order, heartbeat vs erasure) this way.
 - Mandatory suites that exist from the start (`packages/db/test/integration/`):
   - **Tenant isolation**: user A writes, user B queries — across every query path including edges, facts, commitments, proposals. Mirrors the eval slice but as fast deterministic tests.
   - **`withTenant` discipline**: concurrent pooled connections cannot leak `app.user_id`.
   - **Append-only enforcement**: UPDATE/DELETE on `memory_events`/`audit_log` fails at the grant level; no DELETE anywhere in the memory domain.
-  - **Migration round-trip**: fresh DB → all migrations → structure parity (tables, policies+NULLIF, FSM trigger, HNSW index, SECURITY DEFINER resolvers).
+  - **Migration round-trip**: fresh DB → all migrations → structure parity (tables, policies+NULLIF, FSM trigger, HNSW index, SECURITY DEFINER resolvers). Schema drift: `packages/db/test/schema-drift.test.ts` (unit, no database) requires `src/schema` to equal the newest drizzle snapshot, and the round-trip suite requires the migrated catalog to equal one built from `src/schema`, apart from exceptions named one by one in `test/integration/schema-catalog.ts`. Every table with row level security must also force it, apart from the auth tables and `audit_log`, listed by name. Functions, triggers and grants are not compared.
   - **HNSW parity**: pgvector vs the eval gate's exact cosine on the real golden-set embeddings — the bridge between the eval gate's upper bound and what production serves. Two-regime (see [Data model & RLS](/concepts/data-model)): natural plan asserted index-driven (selective tenants get btree+exact — correct), plus a forced-HNSW arm (`enable_sort=off`, `hnsw.iterative_scan`) with EXPLAIN-asserted index use; both ≥ 0.95 overlap.
 
 The provenance chain slice (`packages/core/test/integration/provenance-chain.int.test.ts`)
@@ -70,12 +70,27 @@ each package's `test/` directory; integration files end in `.int.test.ts`.
 | Searching an open commitment leaves its status and audit unchanged | server `integration/parity` (REST and MCP) | `integration (server)` |
 | Proposal walks neither skip nor repeat rows; foreign cursors fail closed | server `integration/proposals-pagination` | `integration (server)` |
 | Account identity is stable within an account and isolated across accounts | server `integration/account-identity` | `integration (server)` |
-| Closer cannot select an unbriefed ID; an empty completion verdict is valid | core `session-closer.test.ts` | `quality (unit)` |
 
-Integration shards are path-gated by `.github/workflows/ci.yml`. The closer's
-deterministic tests prove ID containment and write guards. Whether a model falsely
-classifies a briefed commitment as completed remains model-quality work under
-#166/#224; these tests do not claim to prove that judgment correct.
+Integration shards are path-gated by `.github/workflows/ci.yml`. The session closer and
+its deterministic tests were removed in step 3 of its deprecation (#673).
+
+## What a green lane proves (#322)
+
+| CI lane (required context) | Proves | Does not prove |
+|---|---|---|
+| `quality (unit)` (`check`) | schema, logic and transport adapters, with dependencies mocked where needed | real SQL, RLS or concurrency |
+| `integration (db-*)` (`test`) | storage behaviour on real Postgres | REST or MCP behaviour |
+| `integration (core)` (`test`) | domain behaviour on real Postgres, with a fake or no model gateway | REST or MCP behaviour, model quality |
+| `integration (server)` (`test`) | HTTP, REST, MCP and auth behaviour, with a fake gateway where one is needed | model quality, real client behaviour |
+| `eval-gate` (`eval-gate`) | [golden-set floors](https://github.com/B3dmar/3ngram/blob/main/eval/README.md) on committed embeddings | the capture-to-action loop, completion accuracy, anything on a database |
+
+**A green status does not by itself mean a shard ran.** A shard that is irrelevant
+to the changed paths finishes as success with only a log line: open the
+`integration (<shard>)` job and check that its "Integration suite" step ran rather
+than "Skip inactive shard". When no integration-relevant path changed, the shard
+jobs do not run at all and `test` passes, saying so in its log. Integration runs
+on pull requests only, not on pushes to `staging` or `main`. The conditions are in
+[`ci.yml`](https://github.com/B3dmar/3ngram/blob/main/.github/workflows/ci.yml).
 
 ## LLM policy in tests
 

@@ -206,6 +206,12 @@ export interface SearchFilters {
    */
   recordedAfter?: Date
   recordedBefore?: Date
+  /**
+   * Keep only rows whose validity is still open (`valid_to IS NULL`), as the
+   * chronological list does. Internal to core's outside-filter pointer (issue
+   * #768), never a transport input: default ranking demotes, it does not drop.
+   */
+  openValidityOnly?: boolean
 }
 
 export const DEFAULT_FUSION_WEIGHTS: FusionWeights = { fts: 1, recency: 0.3, vector: 0 }
@@ -677,6 +683,7 @@ export function rowEligibility(prefix: '' | 'm.', userId: string, filters: Searc
   }
   if (filters.scope !== undefined) conditions.push(sql`${col('scope')} = ${filters.scope}`)
   if (filters.project !== undefined) conditions.push(sql`${col('project')} = ${filters.project}`)
+  if (filters.openValidityOnly) conditions.push(sql`${col('valid_to')} IS NULL`)
   conditions.push(...recordedRangePredicates(col, filters))
 
   return sql.join(conditions, sql` AND `)
@@ -787,6 +794,14 @@ function buildCursorPredicate(cursor?: { score: number; id: string }): SQL {
               OR (score = ${cursor.score}::float8 AND id > ${cursor.id}::uuid))`
 }
 
+/** The `q(tsq)` CTE of the full-text match, shared with search-archived.ts. */
+export function ftsQueryCte(query: string): SQL {
+  return sql`q AS (SELECT websearch_to_tsquery('english', ${query}) AS tsq)`
+}
+
+/** The full-text match rule over `memories m` joined to {@link ftsQueryCte}. */
+export const FTS_MATCH: SQL = sql`m.search_tsv @@ q.tsq`
+
 export async function searchFused(
   tx: TenantTx,
   userId: string,
@@ -872,11 +887,11 @@ export async function searchFused(
   }
 
   const rows = await tx.execute(sql`
-    WITH q AS (SELECT websearch_to_tsquery('english', ${query}) AS tsq),
+    WITH ${ftsQueryCte(query)},
     fts AS (
       SELECT m.id, ts_rank(m.search_tsv, q.tsq) AS raw
       FROM memories m, q
-      WHERE ${candidateEligibility} AND m.search_tsv @@ q.tsq
+      WHERE ${candidateEligibility} AND ${FTS_MATCH}
         AND ${weights.fts}::float8 > 0
       ORDER BY raw DESC LIMIT ${pool}
     ),

@@ -17,9 +17,9 @@
 //   - as `text` — `payload->>'sessionRunId' = $1` (session-events-read.ts) and
 //     the matching expression index. Here casing is NOT invisible.
 //
-// Stamped payloads are always canonical: both attach paths in
-// session-provenance.ts return the row id READ BACK from Postgres
-// (`readSession`/`attachSingleOpen` select `agent_sessions.id`), never the
+// Stamped payloads are always canonical: `attachKnownRun` in
+// `session-provenance.ts` returns the row id READ BACK from Postgres
+// (`readSession` selects `agent_sessions.id`), never the caller's string, and
 // caller's string, and pg renders a uuid column lowercase. So the corpus is
 // uniform and only the QUERY side could disagree — an uppercase spelling would
 // clear the uuid-typed ownership check and then match nothing in the text

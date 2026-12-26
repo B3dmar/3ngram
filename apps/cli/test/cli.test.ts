@@ -6,7 +6,7 @@
 // and API-error paths exit non-zero with the right message and NO key leak.
 
 import type {
-  FactsToolOutput,
+  FactsToolOutputV2,
   RememberToolArgs,
   RememberToolOutput,
   SearchRestResponseV2,
@@ -15,7 +15,7 @@ import type {
 import {
   type SearchOptions,
   ThreengramApiError,
-  type ThreengramClient,
+  ThreengramClient,
   type ThreengramClientConfig,
   ThreengramNetworkError,
 } from '@3ngram/sdk'
@@ -36,7 +36,7 @@ interface Recorded {
 function stubClient(outputs: {
   remember?: RememberToolOutput
   search?: SearchRestResponseV2
-  facts?: FactsToolOutput
+  facts?: FactsToolOutputV2
   throws?: unknown
 }): { client: ThreengramClient; calls: Recorded[] } {
   const calls: Recorded[] = []
@@ -57,7 +57,7 @@ function stubClient(outputs: {
     getFacts: async (filters?: unknown) => {
       calls.push({ method: 'getFacts', payload: filters })
       if (outputs.throws !== undefined) return reject()
-      return outputs.facts as FactsToolOutput
+      return outputs.facts as FactsToolOutputV2
     },
   } as unknown as ThreengramClient
   return { client, calls }
@@ -124,7 +124,12 @@ describe('remember command', () => {
     expect(calls).toEqual([
       {
         method: 'remember',
-        payload: { memoryType: 'note', topic: 'tsconfig', content: 'use NodeNext' },
+        payload: {
+          memoryType: 'note',
+          topic: 'tsconfig',
+          content: 'use NodeNext',
+          sessionRunId: null,
+        },
       },
     ])
     expect(out.join('\n')).toContain('remembered note 11111111-1111-1111-1111-111111111111')
@@ -163,6 +168,7 @@ describe('remember command', () => {
       scope: 'work',
       project: '3ngram',
       tags: ['a', 'b', 'c'],
+      sessionRunId: null,
     })
   })
 
@@ -193,7 +199,54 @@ describe('remember command', () => {
       content: 'c',
       dueAt: '2026-11-30T17:00:00Z',
       owner: 'release-captain',
+      sessionRunId: null,
     })
+  })
+
+  it('forwards --session-run-id verbatim and surfaces 400 validation errors from the server', async () => {
+    const runId = '01890b6e-0000-7000-8000-0000000000aa'
+    const { client, calls } = stubClient({ remember: REMEMBER_OUT })
+    const { io } = captureIo(client)
+
+    const okCode = await run(
+      ['remember', '--type', 'note', '--topic', 't', '--content', 'c', '--session-run-id', runId],
+      io,
+    )
+    expect(okCode).toBe(0)
+    expect(calls[0]?.payload).toEqual({
+      memoryType: 'note',
+      topic: 't',
+      content: 'c',
+      sessionRunId: runId,
+    })
+
+    const badClient = stubClient({
+      throws: new ThreengramApiError(400, 'invalid_input', 'sessionRunId: Invalid UUID'),
+    })
+    const bad = captureIo(badClient.client)
+    const badCode = await run(
+      [
+        'remember',
+        '--type',
+        'note',
+        '--topic',
+        't',
+        '--content',
+        'c',
+        '--session-run-id',
+        'not-a-uuid',
+      ],
+      bad.io,
+    )
+    expect(badCode).toBe(1)
+    expect(badClient.calls[0]?.payload).toEqual({
+      memoryType: 'note',
+      topic: 't',
+      content: 'c',
+      sessionRunId: 'not-a-uuid',
+    })
+    expect(bad.err.join('\n')).toContain('400 invalid_input')
+    expect(bad.err.join('\n')).toContain('sessionRunId')
   })
 
   it('--json prints the raw SDK response', async () => {
@@ -329,7 +382,7 @@ describe('search command', () => {
   })
 })
 
-const FACTS_OUT: FactsToolOutput = {
+const FACTS_OUT: FactsToolOutputV2 = {
   facts: [
     {
       id: '33333333-3333-3333-3333-333333333333',
@@ -339,6 +392,9 @@ const FACTS_OUT: FactsToolOutput = {
       confidence: 0.9,
       validFrom: '2026-01-01T00:00:00.000Z',
       validTo: null,
+      recordedAt: '2026-01-01T00:00:00.000Z',
+      basis: 'stated',
+      memoryId: '44444444-4444-4444-4444-444444444444',
     },
   ],
   count: 1,
@@ -377,7 +433,82 @@ describe('facts command', () => {
     ])
     expect(out.join('\n')).toContain('1 fact')
     expect(out.join('\n')).toContain('seb prefers rg over grep')
+    expect(out.join('\n')).toContain('basis:stated memory:44444444-4444-4444-4444-444444444444')
   })
+
+  it('prints an unknown basis as unknown, never as a stated one (#437)', async () => {
+    const unknown = FACTS_OUT.facts.map((fact) => ({ ...fact, basis: null }))
+    const { client } = stubClient({ facts: { facts: unknown, count: 1 } })
+    const { io, out } = captureIo(client)
+
+    expect(await run(['facts'], io)).toBe(0)
+    expect(out.join('\n')).toContain('basis:unknown')
+    expect(out.join('\n')).not.toContain('stated')
+  })
+
+  it('maps --from/--to into the range shape (#145)', async () => {
+    const { client, calls } = stubClient({ facts: FACTS_OUT })
+    const { io } = captureIo(client)
+
+    const code = await run(
+      ['facts', '--from', '2026-01-01T00:00:00.000Z', '--to', '2026-07-01T00:00:00.000Z'],
+      io,
+    )
+
+    expect(code).toBe(0)
+    expect(calls).toEqual([
+      {
+        method: 'getFacts',
+        payload: { range: { from: '2026-01-01T00:00:00.000Z', to: '2026-07-01T00:00:00.000Z' } },
+      },
+    ])
+  })
+
+  it('maps a one-sided --to (#145)', async () => {
+    const { client, calls } = stubClient({ facts: FACTS_OUT })
+    const { io } = captureIo(client)
+
+    expect(await run(['facts', '--to', '2026-07-01T00:00:00.000Z'], io)).toBe(0)
+    expect(calls).toEqual([
+      { method: 'getFacts', payload: { range: { to: '2026-07-01T00:00:00.000Z' } } },
+    ])
+  })
+
+  // The SDK validates a range with the shared schema; these run a REAL client
+  // (stubbed fetch) so the CLI's handling of that rejection is exercised.
+  it.each([
+    [
+      '--from with --valid-at',
+      ['--from', '2026-01-01T00:00:00.000Z', '--valid-at', '2026-01-01T00:00:00.000Z'],
+      'mutually exclusive',
+    ],
+    [
+      'an inverted range',
+      ['--from', '2026-07-01T00:00:00.000Z', '--to', '2026-01-01T00:00:00.000Z'],
+      'inverted range',
+    ],
+    ['a malformed date', ['--from', 'garbage'], 'range.from'],
+  ])(
+    '%s: exit 2 with one short stderr line and no request (#145)',
+    async (_label, args, expected) => {
+      const fetched: string[] = []
+      const real = new ThreengramClient({ baseUrl: 'https://api.example.com', apiKey: 'k' }, ((
+        url: string,
+      ) => {
+        fetched.push(url)
+        return Promise.resolve(new Response('{}'))
+      }) as never)
+      const { io, err } = captureIo(real)
+
+      const code = await run(['facts', ...args], io)
+
+      expect(code).toBe(2)
+      expect(fetched).toEqual([])
+      expect(err).toHaveLength(1)
+      expect(err[0]).toContain(expected)
+      expect(err[0]?.length).toBeLessThan(300)
+    },
+  )
 
   it('with no filters calls getFacts with an empty filter object', async () => {
     const { client, calls } = stubClient({ facts: { facts: [], count: 0 } })

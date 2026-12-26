@@ -35,17 +35,18 @@
 // wall-clock read inside the query — so the read is deterministic and testable.
 //
 // INDEX USE: the commitment queries lead with (user_id, status, next_surfacing_at)
-// = commitments_surfacing_idx. The stale-candidate query scans memories by
-// updated_at with no covering index for that ordering; it is bounded tight (LIMIT
-// before any sort pressure matters) — see {@link staleCandidates}. A dedicated
-// (user_id, status, updated_at) partial index is FUTURE WORK if EXPLAIN shows the
+// = commitments_surfacing_idx. The stale-candidate query has no covering index
+// for its ordering: it reads the selected memories (candidates, plus one
+// aggregate per project for its latest write) and top-N sorts them — see
+// {@link staleCandidates}. Indexes for it are FUTURE WORK if EXPLAIN shows the
 // scan is hot in production.
 //
 // Content discipline (hard rule 6): topic/content are content-adjacent and are
 // NEVER logged here; callers log ids/counts/lengths only.
+import type { EvidenceDoneState } from '@3ngram/schema'
 import { and, asc, desc, eq, inArray, isNull, lt, ne, or, type SQL, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
-import { commitments, memories } from './schema/memory.js'
+import { commitments, memories, resolutionProposals } from './schema/memory.js'
 
 /**
  * Which slice of memory the briefing covers. The `kind` discriminates how the
@@ -84,8 +85,23 @@ export interface BriefingCommitmentRow {
   dueAt: Date | null
   nextSurfacingAt: Date | null
   owner: string | null
+  /** The explicit done-condition (issue #662), NULL when none was set. */
+  doneWhen: string | null
   scope: string
   project: string | null
+}
+
+/** The pending evidence proposal an overdue commitment waits on (issue #662). */
+export interface PendingResolutionRow {
+  /** The `doneWhen` reference checked; NULL only once account erasure cleared it. */
+  reference: string | null
+  observedState: EvidenceDoneState
+  observedAt: Date
+}
+
+/** An overdue commitment row: the commitment row plus its pending evidence, if any. */
+export interface OverdueCommitmentRow extends BriefingCommitmentRow {
+  pendingResolution: PendingResolutionRow | null
 }
 
 /** A memory row for the briefing list sections (decision/blocker/preference). */
@@ -132,6 +148,7 @@ const COMMITMENT_COLUMNS = {
   dueAt: commitments.dueAt,
   nextSurfacingAt: commitments.nextSurfacingAt,
   owner: commitments.owner,
+  doneWhen: commitments.doneWhen,
   scope: memories.scope,
   project: memories.project,
   totalCount: TOTAL_COUNT,
@@ -277,19 +294,49 @@ export async function overdueCommitments(
   selector: BriefingSelector,
   now: Date,
   limit: number,
-): Promise<BriefingPage<BriefingCommitmentRow>> {
+): Promise<BriefingPage<OverdueCommitmentRow>> {
   const rows = await tx
-    .select(COMMITMENT_COLUMNS)
+    .select({
+      ...COMMITMENT_COLUMNS,
+      pendingReference: resolutionProposals.evidenceReference,
+      pendingState: resolutionProposals.evidenceState,
+      pendingObservedAt: resolutionProposals.evidenceObservedAt,
+    })
     .from(commitments)
     .innerJoin(
       memories,
       and(eq(commitments.userId, memories.userId), eq(commitments.memoryId, memories.id)),
     )
+    // The commitment's pending EVIDENCE proposal, if any (issue #662). At most
+    // one row joins: resolution_proposals_open_idx allows one pending proposal
+    // per commitment, so the window count and the slice are unchanged.
+    .leftJoin(
+      resolutionProposals,
+      and(
+        eq(resolutionProposals.userId, commitments.userId),
+        eq(resolutionProposals.memoryId, commitments.memoryId),
+        eq(resolutionProposals.source, 'evidence'),
+        eq(resolutionProposals.status, 'proposed'),
+      ),
+    )
     .where(overduePredicate(userId, selector, now))
     // Most overdue first: the earliest past-due instant leads.
     .orderBy(asc(commitments.dueAt), asc(commitments.id))
     .limit(limit)
-  return { items: rows.map(stripCount), totalCount: totalFrom(rows) }
+  return {
+    items: rows.map(({ pendingReference, pendingState, pendingObservedAt, ...row }) => ({
+      ...stripCount(row),
+      pendingResolution:
+        pendingState === null || pendingObservedAt === null
+          ? null
+          : {
+              reference: pendingReference,
+              observedState: pendingState,
+              observedAt: pendingObservedAt,
+            },
+    })),
+    totalCount: totalFrom(rows),
+  }
 }
 
 /** Drop the window-count column from a commitment row to yield the public shape. */
@@ -443,10 +490,32 @@ export function staleCandidatePredicate(
 }
 
 /**
+ * The latest write per (scope, project), the rank of a stale candidate's project.
+ * A write is a memory recorded there: every type, superseded and archived rows
+ * included, and never a review. `recorded_at`, not `created_at`, so importing old
+ * history does not make a dormant project look active. NULL project is its own
+ * group in each scope. The selector only drops whole groups, so it cannot change
+ * a group's value.
+ */
+function projectActivity(tx: TenantTx, userId: string, selector: BriefingSelector) {
+  return tx
+    .select({
+      scope: memories.scope,
+      project: memories.project,
+      lastWrite: sql<Date>`max(${memories.recordedAt})`.as('last_write'),
+    })
+    .from(memories)
+    .where(and(eq(memories.userId, userId), memoryScopePredicate(selector)))
+    .groupBy(memories.scope, memories.project)
+    .as('project_activity')
+}
+
+/**
  * Stale candidates: LIVE, active memories of an ALLOWLISTED `memoryTypes` type
  * neither touched (updated_at) nor reaffirmed (last_reviewed_at) since
- * `staleBefore`, scope/project-narrowed, ordered least-fresh first (the
- * most-stale first) and BOUNDED by `limit`.
+ * `staleBefore`, scope/project-narrowed and BOUNDED by `limit`. Ordered by the
+ * project's latest write, newest first ({@link projectActivity}), so dormant
+ * projects do not fill the slice; least-fresh first inside a project.
  *
  * `staleBefore` is computed by core from the injected `now` minus the stale
  * window, and `memoryTypes` is core's STALE_CANDIDATE_TYPES allowlist (no
@@ -464,11 +533,8 @@ export function staleCandidatePredicate(
  * total from a `count(*) OVER()` window in the SAME statement, so it stays
  * snapshot-consistent with the slice (Codex P2, comment 3372242177).
  *
- * INDEX NOTE: there is no (user_id, status, updated_at) covering index, so this is
- * the one section whose ORDER BY has no supporting index. It is bounded tight by
- * `limit` and the predicate already excludes superseded/archived rows; if EXPLAIN
- * shows it hot in production, add the partial index (future work, documented in
- * the module header).
+ * INDEX NOTE: this is the one section whose ORDER BY has no supporting index
+ * (see the module header); `limit` bounds the output, not the rows read.
  */
 export async function staleCandidates(
   tx: TenantTx,
@@ -478,6 +544,7 @@ export async function staleCandidates(
   limit: number,
   memoryTypes?: readonly string[],
 ): Promise<BriefingPage<BriefingMemoryRow>> {
+  const activity = projectActivity(tx, userId, selector)
   const rows = await tx
     .select({
       id: memories.id,
@@ -491,9 +558,25 @@ export async function staleCandidates(
       totalCount: TOTAL_COUNT,
     })
     .from(memories)
+    // One group per candidate, so the window count is unchanged. Plain
+    // equalities (not IS NOT DISTINCT FROM) keep the join hashable.
+    .innerJoin(
+      activity,
+      and(
+        eq(activity.scope, memories.scope),
+        sql`coalesce(${activity.project}, '') = coalesce(${memories.project}, '')`,
+        sql`(${activity.project} IS NULL) = (${memories.project} IS NULL)`,
+      ),
+    )
     .where(staleCandidatePredicate(userId, selector, staleBefore, memoryTypes))
-    // Least-fresh first: the most-stale memory leads.
-    .orderBy(asc(staleFreshness), asc(memories.id))
+    // Active project first; scope/project keep tied projects contiguous.
+    .orderBy(
+      desc(activity.lastWrite),
+      asc(memories.scope),
+      asc(memories.project),
+      asc(staleFreshness),
+      asc(memories.id),
+    )
     .limit(limit)
   return { items: rows.map(stripMemoryCount), totalCount: totalFrom(rows) }
 }

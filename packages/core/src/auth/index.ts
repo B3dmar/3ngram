@@ -1,18 +1,27 @@
 // SPDX-License-Identifier: Apache-2.0
 // DuplicateEmailError: provisioning error surface; AuditLogEntry+insertAuditLog:
-// re-exported to keep apps/* off @3ngram/db (layering hard rule 5)
+// re-exported to keep apps/* off @3ngram/db (layering hard rule 5).
+// disableLogin/enableLogin (issue #529): the same, for a deployment's extension.
 
 export {
   type AuditLogEntry,
   DuplicateEmailError,
+  disableLogin,
+  enableLogin,
   insertAuditLog,
+  // The building block of a deployment's ActAsResolver (issue #639). Granting
+  // and withdrawing stay on @3ngram/db: operator code, never a request path.
+  listAccountGrants,
   ResourceLimitExceededError,
 } from '@3ngram/db'
 export {
   type ActAsResolver,
   type ActAsTarget,
+  ActAsWithdrawnError,
   type ConsentSubject,
+  pickerChoiceAccount,
   resolveConsentSubject,
+  resolvePickerTargets,
 } from './act-as.js'
 export {
   type ApiKeyMetadata,
@@ -47,6 +56,14 @@ export {
   verifyEmail,
 } from './email-verification.js'
 export {
+  LOGIN_PROOF_TTL_SECONDS,
+  type LoginProofRequest,
+  passwordFingerprint,
+  redeemLoginProof,
+  signLoginProof,
+  type VerifiedLoginProof,
+} from './login-proof.js'
+export {
   assertSigningKeysUsable,
   derivePublicJwks,
   MEMORY_READ_SCOPE,
@@ -75,6 +92,7 @@ export {
   type ResolveOAuthClientOptions,
   registerOAuthClient,
   resolveOAuthClient,
+  revokeActorGrant,
   revokeAuthorizedClient,
   touchClientLastUsed,
 } from './oauth-clients.js'
@@ -111,12 +129,17 @@ export {
 } from './reset-tokens.js'
 export {
   authenticateToken,
+  type ChangePasswordOptions,
+  CredentialChangedError,
   changePasswordAndRevokeOthers,
   EmailNotVerifiedError,
   issueSession,
+  LoginDisabledError,
+  type LoginHandle,
   login,
   type SessionGrant,
   verifyCredentials,
+  verifyLogin,
 } from './sessions.js'
 export {
   changePassword,

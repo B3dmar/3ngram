@@ -182,7 +182,7 @@ describe('/api/v1 per-key rate limiter wiring (Part A, #146)', () => {
       res.status(500).json({ error: 'internal_error' })
     })
 
-    server = app.listen(0)
+    server = app.listen(0, '127.0.0.1')
     await new Promise<void>((resolve) => server.once('listening', resolve))
     const address = server.address()
     if (address === null || typeof address === 'string') throw new Error('expected a TCP address')

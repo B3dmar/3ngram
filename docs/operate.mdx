@@ -18,7 +18,7 @@ A 3ngram deployment is four portable pieces:
 | Layer | Runtime | Purpose |
 |---|---|---|
 | Server | Node.js — one deployable | REST API, OAuth authorization server, OAuth resource server, and MCP endpoint |
-| Worker | Node.js — one deployable (`ghcr.io/b3dmar/3ngram-worker`) | Background jobs: consolidation, surfacing, OAuth-client GC, and the flag-gated session closer |
+| Worker | Node.js — one deployable (`ghcr.io/b3dmar/3ngram-worker`) | Background jobs: consolidation, surfacing, OAuth-client GC, the session sweep, and the flag-gated forgetting pass |
 | Database | Postgres + pgvector | Durable identity, memory, audit, eval, and usage data |
 | Redis | Redis | Cross-instance rate limiting and the worker's job queue. Optional with `RATE_LIMIT_STORE=postgres` and one-shot workers |
 
@@ -43,19 +43,22 @@ Run one worker mode per database; both at once double-runs every pass.
 | `surfacing` | `*/15 * * * *` |
 | `consolidation` | `0 * * * *` |
 | `gc-clients` | `10 3 * * *` |
-| `session-sweep` | `5,25,45 * * * *` (only while `SESSION_CLOSER_ENABLED=true`) |
+| `session-sweep` | `5,25,45 * * * *` |
 | `forgetting-pass` | `30 4 * * *` (only while `FORGETTING_PASS_ENABLED=true`) |
+
+`gc-clients` deletes OAuth clients that registered and never exchanged a token
+within 30 days, and authorization codes that expired more than a day ago (at
+most 20,000 a pass; a larger backlog drains over the following days).
 
 Set the scheduler's retry limit to 3 (it replaces BullMQ's attempts) and each
 execution timeout below the job's cadence as the overlap guard: advisory locks
 are not safe on a transaction-mode pooler such as Neon's. Passes are idempotent.
 
-`session-sweep` drains its closers in the same execution, one at a time after
-the sweep, deduped by (run, epoch). A failed closer is not retried in-process:
-its row backs off and the next sweep tick retries it, and the execution exits
-`1`. With `SESSION_CLOSER_ENABLED=false` it exits `0` without sweeping.
+`session-sweep` closes crashed sessions (at most 100 per tenant per run, so a
+backlog clears over several runs), then exits `0`. It has no closer to drain: `SESSION_CLOSER_ENABLED` only
+makes it log a warning.
 
-`forgetting-pass` walks every tenant once a day. A tenant that has not opted in to judgment is skipped after one read of its opt-in. For the others it stages archive, supersede and conflict proposals for review ([Forgetting pass](/concepts/forgetting-pass)). It never changes a memory itself. One tenant's failure does not stop the others, but the execution exits `1`. Without a judgment gateway (`JEV_API_KEY` and `JEV_MODEL` beside the LLM gateway pair) it is a no-op. With `FORGETTING_PASS_ENABLED=false` it exits `0` without running. On the resident worker it shares the queue, which runs one job at a time, so a long pass delays the next consolidation, sweep or closer job until it finishes.
+`forgetting-pass` walks every tenant once a day. A tenant that has not opted in to judgment is skipped after one read of its opt-in. For the others it stages archive, supersede and conflict proposals for review ([Forgetting pass](/concepts/forgetting-pass)). It never changes a memory itself. One tenant's failure does not stop the others, but the execution exits `1`. Without a judgment gateway (`JEV_API_KEY` and `JEV_MODEL` beside the LLM gateway pair) it is a no-op. With `FORGETTING_PASS_ENABLED=false` it exits `0` without running. On the resident worker it shares the queue, which runs one job at a time, so a long pass delays the next consolidation or sweep job until it finishes.
 
 ## Deploy verification
 
@@ -170,11 +173,13 @@ path before declaring the incident closed.
 
 - Metrics counters are wired, but dashboards and alert policies are not
   complete.
-- The session closer ships on the worker but stays `SESSION_CLOSER_ENABLED=false`
-  until its commitment-recall validation bar is measured (see
-  [Session continuity](/concepts/session-continuity)); with it off the sweep
-  scheduler is removed and closer jobs no-op, while consolidation, surfacing,
-  and OAuth-client GC always run.
+- The session closer was removed in step 3 of its deprecation: its
+  commitment-recall validation bar was measured and not met (see
+  [Session continuity](/concepts/session-continuity#deprecation)).
+  `SESSION_CLOSER_ENABLED` has no effect. Set to true, it makes the resident
+  worker log a warning at boot, and each one-shot `session-sweep` run too. A
+  `session-closer` job that an older worker left in the queue completes as a
+  no-op. The sweep, consolidation, surfacing and OAuth-client GC always run.
 - The forgetting pass ships on the worker but stays `FORGETTING_PASS_ENABLED=false`
   until its eval sets the thresholds and proposals can be reviewed through
   `review_proposals`; with it off the scheduler is removed and its jobs no-op.

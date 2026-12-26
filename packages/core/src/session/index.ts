@@ -10,23 +10,9 @@ export {
   closeAgentSession,
   getAgentSession,
   getAgentSessionRun,
-  getSessionTriageAttempts,
   type HeartbeatSessionResult,
   heartbeatAgentSession,
   type OpenSessionResult,
   openAgentSession,
   type SessionClockOptions,
-  type SessionTriageAttempts,
 } from './lifecycle.js'
-export {
-  AgentSessionTriageConflictError,
-  type BeginTriageFacadeOptions,
-  type BeginTriageOptions,
-  type BeginTriageResult,
-  beginAgentSessionTriage,
-  type CompleteTriageResult,
-  completeAgentSessionTriage,
-  evaluateTriageEntry,
-  type TriageDebounceThresholds,
-  type TriageEntryDecision,
-} from './triage.js'

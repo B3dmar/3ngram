@@ -5,10 +5,10 @@
 // "caller owns the tx" is assertSessionRunOwned, which core's idempotent no-op
 // path calls without a transaction of its own.
 import type { SessionProvenancePayload } from '@3ngram/schema'
-import { and, eq, gt, isNull, sql } from 'drizzle-orm'
+import { and, eq, sql } from 'drizzle-orm'
 import { lockSessionAttach, type TenantTx, withTenant } from './client.js'
 import { agentSessions } from './schema/agent-sessions.js'
-import { isExplicitClose, isLeased, leaseFloor, monotonicLastSeen } from './session-lease.js'
+import { isExplicitClose, isLeased, monotonicLastSeen } from './session-lease.js'
 
 /** A syntactically valid sessionRunId that is not a tenant-owned row. */
 export class UnknownSessionRunError extends Error {
@@ -24,10 +24,6 @@ export function sessionPayload(
   sessionRunId: string | undefined,
 ): SessionProvenancePayload | undefined {
   return sessionRunId === undefined ? undefined : { sessionRunId }
-}
-
-function projectPredicate(project: string | null | undefined) {
-  return project == null ? isNull(agentSessions.project) : eq(agentSessions.project, project)
 }
 
 /**
@@ -82,61 +78,11 @@ async function readSession(
   return row
 }
 
-/**
- * RE-ARM ON WRITE (docs/concepts/session-continuity.mdx, "Debounce"): *a later
- * provenance event of create / supersede / resolve / unresolve / archive whose
- * id is not in `last_triaged_event_ids` … atomically sets `triage_status` back
- * to `idle`*. `completed` is not terminal.
- *
- * NO SET RESCAN, AND NONE IS POSSIBLE TO NEED. The transaction this expression
- * rides in is INSERTing brand-new `memory_events` rows whose uuidv7 ids are
- * minted now, after the watermark was stamped — so those ids are BY DEFINITION
- * not in the stored set. Membership is already decided by construction;
- * re-reading the jsonb array to confirm it would spend a scan per write to learn
- * something the insert guarantees.
- *
- * FOLDED INTO THE UPDATE THE ATTACH ALREADY RUNS, so the flip is atomic with the
- * lease refresh: one statement, no extra lock, and under READ COMMITTED the CASE
- * is evaluated against the row version this UPDATE takes. The fast attach path
- * holds no row lock, which is exactly why this must be an expression rather than
- * a read-then-write.
- *
- * ONLY `completed` FLIPS.
- *   - `pending` is an attempt in flight, and the events this transaction is
- *     writing are precisely what its `triage/complete` will absorb. Flipping it
- *     would strand the attempt and lose the zero-write check.
- *   - `expired` is left alone ON PURPOSE. The nudge's entry rule
- *     (session-triage.ts) already re-admits an `expired` run on this same
- *     untriaged-event signal, so the observable behaviour matches the page —
- *     while leaving the status alone keeps the page's other rule intact, that a
- *     zero-write continuation must not re-inject on every later Stop. `expired`
- *     is unconditionally closer-eligible either way, so nothing is lost.
- *   - `overflowed` is terminal; `idle` is already armed.
- */
-const rearmTriage = sql`CASE WHEN ${agentSessions.triageStatus} = 'completed' THEN 'idle' ELSE ${agentSessions.triageStatus} END`
-
-/**
- * THE SAME SIGNAL, RECORDED FOR THE CLOSER'S SCAN (issue #183). `needs_look` is
- * what keeps a `completed` row in `agent_sessions_closer_idx`; settled ones are
- * not in it at all, so an attach that lands on a `completed` row must raise it in
- * the same statement that re-arms the status.
- *
- * The two expressions read the SAME old row version and therefore agree, which
- * is the point: {@link rearmTriage} covers the row THIS transaction leaves
- * behind, and the flag covers the row a stamper commits UNDER us — a watermark
- * stamp blocked on our row lock resumes, sees `completed` (its own write), and
- * `settleNeedsLook` cannot see our event because we have not committed. Raising
- * the flag here is the half of that handshake this side owns.
- */
-const flagNeedsLook = sql<boolean>`CASE WHEN ${agentSessions.triageStatus} = 'completed' THEN true ELSE ${agentSessions.needsLook} END`
-
 async function heartbeat(tx: TenantTx, userId: string, id: string, now: Date): Promise<void> {
   await tx
     .update(agentSessions)
     .set({
       lastSeenAt: monotonicLastSeen(now),
-      triageStatus: rearmTriage,
-      needsLook: flagNeedsLook,
     })
     .where(and(eq(agentSessions.userId, userId), eq(agentSessions.id, id)))
 }
@@ -144,7 +90,7 @@ async function heartbeat(tx: TenantTx, userId: string, id: string, now: Date): P
 /**
  * Reopen a stale-lease row and advance its activation epoch. Callers MUST hold
  * the attach lock keyed by the row's CURRENT project (see attachKnownRun) —
- * the epoch is a fence, so a double increment invalidates a closer's claim.
+ * the epoch is a fence, so a double increment would skip an epoch.
  * `lastSeenAt` uses the same monotonic floor as heartbeat: a resurrect that
  * loses a race to a newer heartbeat must not shorten the lease it just revived.
  */
@@ -155,18 +101,6 @@ async function resurrect(tx: TenantTx, userId: string, id: string, now: Date): P
       closedAt: null,
       lastSeenAt: monotonicLastSeen(now),
       activationEpoch: sql`${agentSessions.activationEpoch} + 1`,
-      // Same re-arm as heartbeat: this write attaches a new event id, and the
-      // resurrect branch is still an attach. See {@link rearmTriage}.
-      triageStatus: rearmTriage,
-      needsLook: flagNeedsLook,
-      // GENUINELY RE-ARMED BY NEW WORK (issue #184): the row was closed, is
-      // reopening for a reason that has nothing to do with why a past closer
-      // pass may have failed, and the epoch bump below fences off any backoff
-      // stamp still in flight for the old (closed) generation — see
-      // `recordCloserFailure`. Unconditional, not read-modify-write: this is
-      // the one write in the file that always clears it.
-      closerFailureCount: 0,
-      closerNextAttemptAt: null,
     })
     .where(and(eq(agentSessions.userId, userId), eq(agentSessions.id, id)))
 }
@@ -185,8 +119,8 @@ async function attachKnownRun(
     return row.id
   }
 
-  // Stale lease. Resurrecting changes the open-session set, so it must be
-  // serialized with omitted-id attach.
+  // Stale lease. Concurrent writers carrying the same stale run id must
+  // serialize so activation_epoch advances once per resurrection.
   //
   // INVARIANT: the resurrect/heartbeat decision is made under the attach lock
   // keyed by the row's CURRENT project, AND under a row lock on the row itself
@@ -236,50 +170,6 @@ async function attachKnownRun(
   return undefined
 }
 
-async function attachSingleOpen(
-  tx: TenantTx,
-  userId: string,
-  project: string | null | undefined,
-  now: Date,
-): Promise<string | undefined> {
-  // Held until commit: zero/one/many is only valid at commit, and uniqueness is
-  // not on project. Skipping the lock when a pre-count ≠ 1 races a concurrent
-  // open or resurrect.
-  await lockSessionAttach(tx, userId, project)
-  // ROW-LOCKED, for the same reason attachKnownRun's re-read is: close is a bare
-  // UPDATE of `closed_at` that never takes the advisory lock, so between this
-  // SELECT and the heartbeat+attach below it could commit and this write would
-  // attribute itself to — and refresh the lease of — a session the tenant just
-  // ended. FOR UPDATE makes that close queue behind this transaction. Advisory
-  // lock first, then the row lock: the repo-wide order, preserved.
-  const open = await tx
-    .select({
-      id: agentSessions.id,
-      closedAt: agentSessions.closedAt,
-      lastSeenAt: agentSessions.lastSeenAt,
-    })
-    .from(agentSessions)
-    .where(
-      and(
-        eq(agentSessions.userId, userId),
-        isNull(agentSessions.closedAt),
-        gt(agentSessions.lastSeenAt, leaseFloor(now)),
-        projectPredicate(project),
-      ),
-    )
-    .limit(2)
-    .for('update')
-  const candidate = open.length === 1 ? open[0] : undefined
-  if (candidate === undefined) return undefined
-  // Re-check on the LOCKED row. Postgres re-evaluates the qual against the new
-  // version under READ COMMITTED, so a row closed in the gap is normally already
-  // excluded — this is the explicit belt to that braces, and the one place the
-  // decision is stated in code rather than inferred from the planner.
-  if (candidate.closedAt !== null || !isLeased(candidate.lastSeenAt, now)) return undefined
-  await heartbeat(tx, userId, candidate.id, now)
-  return candidate.id
-}
-
 /**
  * Assert that `sessionRunId` names a row this tenant owns, and nothing else.
  *
@@ -322,16 +212,17 @@ export async function assertSessionRunOwnedIn(
 
 /**
  * Resolve the sessionRunId to stamp on this write's audit events, or undefined
- * to leave payload unset. Caller-supplied ids that are not this tenant's fail
- * the write. An explicitly closed row of this tenant succeeds unattributed. A
- * stale-lease row resurrects then attaches — exactly once: concurrent writers
- * carrying the same stale id re-decide under the attach lock, so
- * activation_epoch advances one step per resurrection, never one per writer.
- * Omitted id uses the single-open default (exactly one leased-open row for the
- * memory's project). Explicit null bypasses attachment and all session mutation.
+ * to leave payload unset. Only an explicit non-null sessionRunId attaches: ids
+ * that are not this tenant's fail the write; an explicitly closed row of this
+ * tenant succeeds unattributed; a stale-lease row resurrects then attaches —
+ * exactly once under the `(userId, row.project)` attach lock + `FOR UPDATE`.
+ * Both explicit null and omitted (`undefined`) sessionRunId bypass attachment,
+ * locking, and all session mutation so an unidentified write never borrows an
+ * unrelated open session or extends its lease (#745).
  *
- * LOCK ORDER: this takes the tenant/project attach advisory lock, so callers
- * must call it BEFORE taking any memory row lock (see memory-revise.ts).
+ * LOCK ORDER: this takes the tenant/project attach advisory lock on stale-run
+ * resurrection, so callers must call it BEFORE taking any memory row lock (see
+ * memory-revise.ts).
  */
 export async function resolveSessionProvenance(
   tx: TenantTx,
@@ -342,9 +233,6 @@ export async function resolveSessionProvenance(
     now: Date
   },
 ): Promise<string | undefined> {
-  if (opts.sessionRunId === null) return undefined
-  if (opts.sessionRunId !== undefined) {
-    return attachKnownRun(tx, userId, opts.sessionRunId, opts.now)
-  }
-  return attachSingleOpen(tx, userId, opts.project, opts.now)
+  if (opts.sessionRunId === null || opts.sessionRunId === undefined) return undefined
+  return attachKnownRun(tx, userId, opts.sessionRunId, opts.now)
 }

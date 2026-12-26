@@ -20,12 +20,13 @@
 # Slice 4 (#37): full 500q LongMemEval-S download lane (--download) over the
 # deterministic oracle — runs every night, streaming the upstream haystack into
 # a gitignored cache (never committed).
-# Slice 5 (#294): MemoryAgentBench (MAB) advisory subsets — the advisory-tier
-# Conflict Resolution + Test-Time Learning subsets, accuracy-over-turns metric
-# (NOT recall@k/MRR). Deterministic offline accuracy oracle over a synthetic,
-# license-clean fixture in the default lane; the official MIT-licensed upstream
-# parquet subsets are pinned (url+sha256+bytes) and fetched only by the gated
-# --download integrity lane (parquet decoding deferred — no dependency added).
+# Slice 5 (#294, #614, #616): MemoryAgentBench (MAB) advisory subsets — the
+# advisory-tier Conflict Resolution + Test-Time Learning subsets,
+# accuracy-over-turns metric (NOT recall@k/MRR). Deterministic offline accuracy
+# oracle over a synthetic, license-clean fixture in the default lane, plus the
+# official MIT-licensed upstream parquet --download lane (pinned
+# url+sha256+bytes, decoded with a zero-dep reader into a gitignored cache;
+# never blocks on transient upstream outage).
 # Slice 6: model-in-the-loop tool-selection (src/tool-selection-model.mjs) —
 # the REAL-model counterpart to the deterministic embedding-cosine proxy that
 # runs report-only inside the BLOCKING gate (src/tool-selection.mjs). Forces a
@@ -128,7 +129,7 @@ jobs:
     # disposable service DB so no maintainer DB secrets are required.
     services:
       postgres:
-        image: pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
+        image: mirror.gcr.io/pgvector/pgvector:pg18@sha256:c29f30688a9ad961691bdf0ec1650717cc132a5814619d80f80463d6e4c42e47
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -544,6 +545,84 @@ jobs:
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
 
+      # --- MemoryAgentBench official download slice (#616) --------------------
+      # ADVISORY, NEVER BLOCKING (continue-on-error). Downloads, integrity-checks
+      # (pinned url+sha256+bytes in eval/src/download.mjs, overridable via
+      # MAB_* repo variables), and decodes the official MIT-licensed upstream
+      # parquet subsets into the gitignored eval/.cache/ directory, then scores
+      # them with the deterministic accuracy oracle. Writes CONTENT-FREE JSON
+      # metrics to eval-metrics/mab-official.json (uploaded by the shared step
+      # below) and logs a concise, numeric-only metric line in STEP_SUMMARY
+      # (hard rule 6). Transient HuggingFace outages skip cleanly without
+      # failing the nightly workflow.
+      - name: MemoryAgentBench official download slice (advisory, deterministic)
+        id: mab_official
+        continue-on-error: true
+        timeout-minutes: 15
+        env:
+          MAB_CONFLICT_RESOLUTION_URL: ${{ vars.MAB_CONFLICT_RESOLUTION_URL }}
+          MAB_CONFLICT_RESOLUTION_SHA256: ${{ vars.MAB_CONFLICT_RESOLUTION_SHA256 }}
+          MAB_CONFLICT_RESOLUTION_BYTES: ${{ vars.MAB_CONFLICT_RESOLUTION_BYTES }}
+          MAB_TEST_TIME_LEARNING_URL: ${{ vars.MAB_TEST_TIME_LEARNING_URL }}
+          MAB_TEST_TIME_LEARNING_SHA256: ${{ vars.MAB_TEST_TIME_LEARNING_SHA256 }}
+          MAB_TEST_TIME_LEARNING_BYTES: ${{ vars.MAB_TEST_TIME_LEARNING_BYTES }}
+        run: |
+          mkdir -p eval-metrics
+          if mab_official=$(node eval/src/memoryagentbench.mjs --download --json); then
+            if summary_line=$(printf '%s' "$mab_official" | node --input-type=module -e '
+              import { readFileSync } from "node:fs";
+              let r;
+              try {
+                r = JSON.parse(readFileSync(0, "utf8"));
+              } catch {
+                process.exit(1);
+              }
+              const acc = r?.overall?.accuracy ?? r?.metrics?.accuracy;
+              const n = r?.questions_scored ?? r?.instances;
+              if (!Number.isFinite(acc) || !Number.isFinite(n)) process.exit(1);
+              const parts = [`overall=${acc} (n=${n})`];
+              const bySubset =
+                r?.by_subset && typeof r.by_subset === "object" && !Array.isArray(r.by_subset)
+                  ? r.by_subset
+                  : {};
+              for (const [subset, stats] of Object.entries(bySubset).sort(([a], [b]) =>
+                a.localeCompare(b),
+              )) {
+                if (
+                  /^[a-z0-9-]+$/.test(subset) &&
+                  Number.isFinite(stats?.accuracy) &&
+                  Number.isFinite(stats?.instances)
+                ) {
+                  parts.push(`${subset}=${stats.accuracy} (n=${stats.instances})`);
+                }
+              }
+              process.stdout.write(parts.join(", "));
+            '); then
+              printf '%s\n' "$mab_official" > eval-metrics/mab-official.json
+              printf 'MemoryAgentBench official: %s\n' "$summary_line"
+              {
+                echo
+                echo '### MemoryAgentBench official download slice (#616)'
+                echo
+                printf 'Metrics: `%s` (artifact: `eval-metrics/mab-official.json`).\n' "$summary_line"
+              } >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "SKIP: MemoryAgentBench official download slice (#616) — invalid metrics JSON. Advisory, never blocks."
+              {
+                echo
+                echo '### MemoryAgentBench official download slice: skipped'
+                echo 'Invalid metrics JSON from official MemoryAgentBench lane (#616); skipped. Advisory only.'
+              } >> "$GITHUB_STEP_SUMMARY"
+            fi
+          else
+            echo "SKIP: MemoryAgentBench official download slice (#616) — dataset fetch, integrity check, or decode failed. Advisory, never blocks."
+            {
+              echo
+              echo '### MemoryAgentBench official download slice: skipped'
+              echo 'Upstream MemoryAgentBench parquet fetch, integrity check, or decode failed (#616); skipped. Advisory only.'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+
       # Persist per-run metrics as a build artifact (#172 AC: JSON, not text-only
       # step summary, so week-over-week variance is computable). Contents are
       # ids/counts/scores ONLY — recall@k / mrr / accuracy — never haystack or
@@ -615,7 +694,7 @@ jobs:
     services:
       postgres:
         # pgvector/pgvector:pg19 (PostgreSQL 19.0, pgvector 0.8.7)
-        image: pgvector/pgvector:pg19@sha256:89879f41d564f67b0c1462a491d16fcbc6de39ac10db17e7a4bba2138a5e0ba5
+        image: mirror.gcr.io/pgvector/pgvector:pg19@sha256:89879f41d564f67b0c1462a491d16fcbc6de39ac10db17e7a4bba2138a5e0ba5
         env:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: postgres
@@ -722,7 +801,7 @@ jobs:
           state=eval/.cache/qa-state/run.json
           if [ "$ACTION" != submit ] && [ ! -f "$state" ]; then
             echo "No saved state for QA run $RUN on this branch (the cache may have been evicted)."
-            echo "Its latest state is the lme-qa-state-$RUN-<run id> artifact: download it and run collect or cleanup locally (eval/README.md)."
+            echo "Its latest state is the lme-qa-state-$RUN-<run id>-<attempt> artifact: download it and run collect or cleanup locally (eval/README.md)."
             exit 1
           fi
           case "$ACTION" in
@@ -743,6 +822,14 @@ jobs:
             printf '```json\n%s\n```\n' "$(cat eval-metrics/qa-metrics.json)" >> "$GITHUB_STEP_SUMMARY"
           fi
 
+      # A command killed outright leaves its lock file behind. That process is
+      # gone once its step has ended, and the concurrency group keeps every other
+      # dispatch of this run out, so the lock must not travel in the cache: it
+      # would refuse every later dispatch of the run (#538).
+      - name: Remove a leftover QA state lock
+        if: always()
+        run: rm -f eval/.cache/qa-state/run.json.lock
+
       # Saved even after a failed step: the state records what was paid for.
       - name: Save the QA run state
         if: always() && hashFiles('eval/.cache/qa-state/run.json') != ''
@@ -758,7 +845,7 @@ jobs:
         if: always() && hashFiles('eval/.cache/qa-state/run.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lme-qa-state-${{ inputs.qa_run }}-${{ github.run_id }}
+          name: lme-qa-state-${{ inputs.qa_run }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: eval/.cache/qa-state/run.json
           retention-days: 90
 
@@ -766,6 +853,6 @@ jobs:
         if: hashFiles('eval-metrics/qa-metrics.json') != ''
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: lme-qa-metrics-${{ inputs.qa_run }}-${{ github.run_id }}
+          name: lme-qa-metrics-${{ inputs.qa_run }}-${{ github.run_id }}-${{ github.run_attempt }}
           path: eval-metrics/qa-metrics.json
           retention-days: 90

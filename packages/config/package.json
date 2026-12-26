@@ -1,6 +1,6 @@
 {
   "name": "@3ngram/config",
-  "version": "0.8.2",
+  "version": "0.10.0",
   "description": "Env parsing, structured logger, request context, and observability bootstrap (docs/concepts/observability.mdx).",
   "license": "Apache-2.0",
   "homepage": "https://github.com/B3dmar/3ngram#readme",
@@ -65,12 +65,12 @@
   },
   "dependencies": {
     "@opentelemetry/api": "1.9.1",
-    "@sentry/node": "10.76.0",
+    "@sentry/node": "10.78.0",
     "pino": "10.4.0",
     "zod": "4.6.7"
   },
   "devDependencies": {
-    "@types/node": "25.9.9",
+    "@types/node": "25.9.12",
     "typescript": "6.0.3",
     "vitest": "4.1.12"
   }

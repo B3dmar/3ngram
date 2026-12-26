@@ -19,7 +19,7 @@
 //
 // Observability (hard rule 6): ids/status only — never memory content.
 import type { ActorKind, CommitmentStatus, ProposalProvenancePayload } from '@3ngram/schema'
-import { and, eq, inArray, isNotNull, isNull, lt, sql } from 'drizzle-orm'
+import { and, eq, inArray, isNotNull, isNull, lt, notExists, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
 import { withTenant } from './client.js'
 import {
@@ -27,8 +27,7 @@ import {
   isIllegalCommitmentTransition,
   isUniqueViolation,
 } from './pg-errors.js'
-import { agentSessions } from './schema/agent-sessions.js'
-import { commitments, memories, memoryEvents } from './schema/memory.js'
+import { commitments, memories, memoryEvents, resolutionProposals } from './schema/memory.js'
 import { resolveSessionProvenance, sessionPayload } from './session-provenance.js'
 
 /**
@@ -113,33 +112,6 @@ export class CommitmentStateChangedError extends Error {
     this.name = 'CommitmentStateChangedError'
     this.commitmentId = commitmentId
     this.expectedFrom = expectedFrom
-  }
-}
-
-/**
- * Thrown when a `stampedSessionRunId` write (the session closer's ONLY write
- * path) carries a `stampedSessionEpoch` that no longer matches the run's
- * CURRENT `activation_epoch`, read in the SAME transaction as the write
- * (issue #185, resolve-path TOCTOU). A resurrection or an account erasure
- * moved the epoch between the closer's outer per-resolve check
- * (`session-closer.ts`, a separate transaction) and this statement — the
- * write is aborted before it happens.
- *
- * Distinct from {@link CommitmentStateChangedError} on purpose: that one is
- * about the COMMITMENT's own state (a legitimate skip a batch reports and
- * moves on from); this one is about the SESSION the pass is fenced at, and the
- * correct response is not "skip this one candidate" but "abandon the pass" —
- * the same `fenced` outcome every other epoch-fence hit in `closeSessionRun`
- * produces. Callers must map this to that abandon behavior, never retry it.
- */
-export class SessionEpochFencedError extends Error {
-  readonly sessionRunId: string
-  readonly expectedEpoch: number
-  constructor(sessionRunId: string, expectedEpoch: number) {
-    super('session activation_epoch no longer matches the epoch this pass is fenced at')
-    this.name = 'SessionEpochFencedError'
-    this.sessionRunId = sessionRunId
-    this.expectedEpoch = expectedEpoch
   }
 }
 
@@ -356,41 +328,6 @@ export interface CommitmentTransition {
    * field name is in REDACTED_FIELDS as a backstop).
    */
   resolutionReason?: string | undefined
-  /**
-   * Provenance the caller has ALREADY resolved: stamp exactly this run id and do
-   * NOT run the attach decision. Mutually exclusive with `sessionRunId`.
-   *
-   * This exists for the session closer, and only for it. The closer's rows are
-   * closed or lease-expired BY CONSTRUCTION — that is its eligibility rule — so
-   * routing its writes through `resolveSessionProvenance` would take the one
-   * branch that must never fire here: a stale-lease row RESURRECTS, clearing
-   * `closed_at` and incrementing `activation_epoch`. The closer would then fail
-   * its own epoch-fenced write-back, leave the dead session looking live, and be
-   * swept again on the next pass — an unbounded loop that spends an LLM call
-   * each time. The other branch is no better: an explicitly closed row attaches
-   * NOTHING, so the resolve would land unattributed and drop out of the run's
-   * own event set.
-   *
-   * The closer is not a write "arriving at" a session; it is the session's own
-   * bookkeeping being consumed. It holds the row, so the id needs no resolution.
-   */
-  stampedSessionRunId?: string | undefined
-  /**
-   * Paired with `stampedSessionRunId`: the `activation_epoch` the closer's pass
-   * observed and is fenced at. When both are set, this row is locked
-   * (`FOR UPDATE`) before a SEPARATE, freshly-snapshotted read of the run's
-   * CURRENT epoch, which raises {@link SessionEpochFencedError} instead of
-   * writing when it no longer matches (issue #185, resolve-path TOCTOU) — see
-   * the lock's own comment in `transitionCommitment` for why the lock must
-   * come first and the epoch check must be its own statement (an
-   * EXISTS(...) predicate folded into the write's own WHERE is unsound under
-   * EvalPlanQual and was a real bug in an earlier revision). The closer's
-   * outer per-resolve check (session-closer.ts) runs in a SEPARATE
-   * transaction and only narrows this window; the lock-then-read here closes
-   * it. Ignored (no guard) when `stampedSessionRunId` is absent — meaningless
-   * without the run it is the epoch of.
-   */
-  stampedSessionEpoch?: number | undefined
   now?: Date | undefined
 }
 
@@ -401,6 +338,15 @@ const TRANSITION_EVENT_KIND = {
   resolved: 'resolve',
   expired: 'archive',
 } as const satisfies Record<CommitmentStatus, string>
+
+const MAX_MEMORY_MOVE_ATTEMPTS = 3
+
+class CommitmentMemoryMovedError extends Error {
+  constructor() {
+    super('commitment parent memory moved concurrently')
+    this.name = 'CommitmentMemoryMovedError'
+  }
+}
 
 /**
  * Transition a commitment to `to`, in one tenant-scoped transaction. Sets
@@ -423,136 +369,62 @@ const TRANSITION_EVENT_KIND = {
 export async function transitionCommitment(
   input: CommitmentTransition,
 ): Promise<{ id: string; status: CommitmentStatus }> {
+  for (let attempt = 0; attempt < MAX_MEMORY_MOVE_ATTEMPTS; attempt++) {
+    try {
+      return await transitionCommitmentOnce(input)
+    } catch (error) {
+      if (error instanceof CommitmentMemoryMovedError && attempt + 1 < MAX_MEMORY_MOVE_ATTEMPTS) {
+        continue
+      }
+      throw error
+    }
+  }
+  throw new CommitmentMemoryMovedError()
+}
+
+async function transitionCommitmentOnce(
+  input: CommitmentTransition,
+): Promise<{ id: string; status: CommitmentStatus }> {
   const resolvedAt = input.to === 'resolved' ? sql`now()` : null
   try {
     return await withTenant(input.userId, async (tx) => {
-      // Resolve the memory id first so the audit event references the right
-      // memory and so a missing commitment is a clean NotFound (vs the FSM
-      // trigger never running on a no-op UPDATE).
-      //
-      // LOCKED (`FOR UPDATE`) ONLY ON THE STAMPED (closer) PATH — not
-      // unconditionally. An earlier revision of this function locked here for
-      // EVERY caller (issue #185, resolve-path TOCTOU) and that was itself a
-      // bug (F1b): it inverted the canonical lock order for the non-stamped
-      // path, which calls `resolveSessionProvenance` a few statements below
-      // and may take the tenant/project ATTACH advisory lock. The canonical
-      // order for every write path that stamps provenance — see
-      // memory-revise.ts's own "LOCK ORDER" note — is attach-lock BEFORE any
-      // memory/commitment row lock; inverting it here (row lock, THEN attach)
-      // is an AB-BA deadlock against a concurrent write that takes them in the
-      // canonical order (reviseMemory's commitment-sync helper does exactly
-      // that).
-      //
-      // THE DEEPER TENSION, not just a style choice: `eraseAccountData`
-      // (account-delete.ts) orders its writes commitments -> agent_sessions
-      // (redact commitments, THEN bump the epoch), while the canonical
-      // provenance-stamping order is agent_sessions(-adjacent attach lock) ->
-      // commitments. No single lock order in this one function can satisfy
-      // both erasure's ordering (which the stamped path needs to serialize
-      // against, below) and the canonical provenance ordering (which the
-      // non-stamped path needs) at the same time. Scoping the lock to ONLY the
-      // stamped path is the resolution: that path never calls
-      // `resolveSessionProvenance` (a pre-resolved id bypasses it entirely —
-      // see `stampedSessionRunId`'s own doc), so it holds exactly one lock and
-      // waits on nothing else, safe to serialize against erasure. The
-      // non-stamped path takes NO commitment lock here at all, and keeps the
-      // canonical attach-first order it always had.
-      //
-      // WHY THE STAMPED PATH NEEDS THE LOCK AT ALL: `eraseAccountData` UPDATEs
-      // EVERY commitment row of the account BEFORE it bumps
-      // `activation_epoch`, so the closer's write locking this row FIRST
-      // forces erasure and this transaction to SERIALIZE against each other
-      // rather than merely race — see the epoch fence right below for why the
-      // lock has to come first. An EXISTS(...) epoch check folded into the
-      // UPDATE's own WHERE — a still-earlier revision — is NOT equivalent and
-      // does not work: Postgres evaluates a blocked-then-woken UPDATE's TARGET
-      // row fresh (EvalPlanQual), but a sub-SELECT against another table
-      // inside that same WHERE still runs under the statement's ORIGINAL
-      // snapshot. If erasure held this row's lock first, the woken UPDATE
-      // would re-check its own qual against the post-erasure commitment row
-      // yet evaluate the `agent_sessions` sub-select as of BEFORE erasure
-      // committed — seeing the stale epoch, passing the guard, and landing the
-      // resolve after all. This is the exact pitfall `excerptPatch`
-      // (session-lifecycle.ts) and `settleNeedsLook` (session-closer.ts)
-      // already document: a sub-SELECT needs its own fresh statement, not a
-      // shared one with the write it guards.
-      const locked =
-        input.stampedSessionRunId !== undefined && input.stampedSessionEpoch !== undefined
-      const base = tx
+      // Resolve the memory id unlocked first so the parent memory is locked
+      // (FOR KEY SHARE) BEFORE locking or updating commitments —
+      // matching the repo-wide memories -> commitments order (proposals-apply.ts,
+      // memory-disposition.ts, evidence-proposals.ts). Locking commitments
+      // first deadlocks when memory_events' FK takes FOR KEY SHARE on the memory
+      // while edge apply or archive holds memories FOR UPDATE and waits on
+      // commitments (issue #726 sibling).
+      const [existing] = await tx
         .select({ memoryId: commitments.memoryId })
         .from(commitments)
         .where(and(eq(commitments.userId, input.userId), eq(commitments.id, input.commitmentId)))
         .limit(1)
-      const [existing] = await (locked ? base.for('update') : base)
       if (!existing) throw new CommitmentNotFoundError(input.commitmentId)
-
-      // THE RESOLVE-PATH EPOCH FENCE (issue #185), now that the lock above is
-      // held. A SEPARATE statement, deliberately — it must run on a FRESH
-      // snapshot, which the lock wait alone does not guarantee for anything
-      // outside the row it locked. Two interleavings, both covered:
-      //
-      //   - this transaction acquires the row lock FIRST -> erasure's own
-      //     commitments UPDATE blocks behind it, so this SELECT still sees
-      //     the PRE-erasure epoch -> the resolve legitimately happens-before
-      //     the erasure that follows it (a valid outcome: the account was
-      //     still live from this pass's perspective when it wrote);
-      //   - erasure's transaction holds the row lock FIRST (true for every
-      //     commitment row by the time erasure reaches its own commitments
-      //     UPDATE, since that UPDATE touches them all in one statement) ->
-      //     the SELECT above blocks on the lock, resumes once erasure
-      //     COMMITS, and THIS brand-new statement's fresh snapshot sees the
-      //     bumped epoch -> abort below, nothing written.
-      //
-      // Only applied when `stampedSessionEpoch` is supplied (the closer's own
-      // write; every other caller passes neither field).
-      if (input.stampedSessionRunId !== undefined && input.stampedSessionEpoch !== undefined) {
-        const [session] = await tx
-          .select({ activationEpoch: agentSessions.activationEpoch })
-          .from(agentSessions)
-          .where(
-            and(
-              eq(agentSessions.userId, input.userId),
-              eq(agentSessions.id, input.stampedSessionRunId),
-            ),
-          )
-          .limit(1)
-        if (session === undefined || session.activationEpoch !== input.stampedSessionEpoch) {
-          throw new SessionEpochFencedError(input.stampedSessionRunId, input.stampedSessionEpoch)
-        }
-      }
 
       const [memory] = await tx
         .select({ project: memories.project })
         .from(memories)
         .where(and(eq(memories.userId, input.userId), eq(memories.id, existing.memoryId)))
         .limit(1)
-      // A pre-resolved id bypasses the attach decision entirely (see
-      // `stampedSessionRunId`): no lock, no heartbeat, no resurrect, no epoch
-      // change — just the stamp.
-      const runId =
-        input.stampedSessionRunId ??
-        (await resolveSessionProvenance(tx, input.userId, {
-          sessionRunId: input.sessionRunId,
-          project: memory?.project,
-          now: input.now ?? new Date(),
-        }))
+      // Attach lock FIRST (via resolveSessionProvenance), then parent memory
+      // FOR KEY SHARE, then UPDATE commitments: the order every provenance-
+      // stamping write path takes (memory-revise.ts, "LOCK ORDER").
+      const runId = await resolveSessionProvenance(tx, input.userId, {
+        sessionRunId: input.sessionRunId,
+        project: memory?.project,
+        now: input.now ?? new Date(),
+      })
+      await tx
+        .select({ id: memories.id })
+        .from(memories)
+        .where(and(eq(memories.userId, input.userId), eq(memories.id, existing.memoryId)))
+        .for('key share')
 
       // `expectedFrom` makes the caller's live re-read and this write ATOMIC.
-      // Without it a caller that read the row in an earlier transaction — which
-      // is every caller, since the read has its own withTenant — can lose a race
-      // and still write: the FSM trigger passes `OLD.status = NEW.status`
-      // straight through, so a resolved -> resolved UPDATE succeeds, bumps
-      // `resolved_at`/`updated_at`, and appends a SECOND `resolve` event under a
-      // different session's provenance. Putting the observed status in the WHERE
-      // turns that into a zero-row update the caller can classify. On the
-      // STAMPED path, `locked` means this transaction has held this row's lock
-      // since the SELECT above, so nothing NEW can race this predicate between
-      // then and now either — the WHERE still matters (it is the guard against
-      // the STALE status the caller observed before this transaction even
-      // began), but no concurrent writer can additionally sneak in during this
-      // transaction's own lifetime. The non-stamped path holds no such lock
-      // (see above), so for it the WHERE is doing the whole job, same as
-      // before this file ever added a lock here.
+      // Pinning `memory_id = existing.memoryId` also ensures a concurrent
+      // parent transfer cannot leave us writing a memory_events row against
+      // the superseded parent.
       const [row] = await tx
         .update(commitments)
         .set({
@@ -565,6 +437,7 @@ export async function transitionCommitment(
           and(
             eq(commitments.userId, input.userId),
             eq(commitments.id, input.commitmentId),
+            eq(commitments.memoryId, existing.memoryId),
             ...(input.expectedFrom === undefined
               ? []
               : [eq(commitments.status, input.expectedFrom)]),
@@ -572,13 +445,13 @@ export async function transitionCommitment(
         )
         .returning({ id: commitments.id, status: commitments.status })
       if (!row) {
-        // The row exists (the SELECT above found it), so with `expectedFrom`
-        // set a zero-row update means only one thing: somebody moved it
-        // first — on the stamped path, this transaction has held the row's
-        // lock ever since that SELECT, so "somebody" moved it before this
-        // transaction started, not during it. The epoch fence above already
-        // ran to completion — an epoch mismatch never reaches this branch, it
-        // aborts earlier with SessionEpochFencedError.
+        const [current] = await tx
+          .select({ memoryId: commitments.memoryId })
+          .from(commitments)
+          .where(and(eq(commitments.userId, input.userId), eq(commitments.id, input.commitmentId)))
+          .limit(1)
+        if (!current) throw new CommitmentNotFoundError(input.commitmentId)
+        if (current.memoryId !== existing.memoryId) throw new CommitmentMemoryMovedError()
         if (input.expectedFrom !== undefined) {
           throw new CommitmentStateChangedError(input.commitmentId, input.expectedFrom)
         }
@@ -601,8 +474,7 @@ export async function transitionCommitment(
     if (
       error instanceof CommitmentNotFoundError ||
       error instanceof CommitmentStateChangedError ||
-      error instanceof IllegalCommitmentTransitionError ||
-      error instanceof SessionEpochFencedError
+      error instanceof IllegalCommitmentTransitionError
     ) {
       throw error
     }
@@ -640,7 +512,7 @@ const LIVE_COMMITMENT_STATES = ['open', 'waiting'] as const
  * injected `now` (no datetime.now() in business logic — hard rule, observability)
  * is the single clock both legs share.
  *
- * Two bounded UPDATE legs, both on the `commitments` table ONLY — the memory each
+ * A row-lock SELECT (issue #713, below) and two bounded UPDATE legs, the UPDATEs both on the `commitments` table ONLY — the memory each
  * commitment rides is NEVER touched (append-and-supersede governs memories; a
  * commitment legitimately UPDATEs its own status column, the createCommitment /
  * transitionCommitment precedent):
@@ -655,6 +527,10 @@ const LIVE_COMMITMENT_STATES = ['open', 'waiting'] as const
  *      compatible for existing callers. Each fires an 'archive' audit event against its
  *      memory's event stream so the lifecycle stays auditable, exactly as
  *      {@link transitionCommitment} does for a single row.
+ *      EVIDENCE-AWARE (issue #662): a commitment with a PENDING evidence
+ *      resolution proposal is not expired. Its `doneWhen` evidence says done and
+ *      the owner has not reviewed it yet, so it stays overdue, visible in the
+ *      briefing with its `pendingResolution`, until the proposal is decided.
  *
  *   2. SURFACING: live commitments whose `next_surfacing_at` is in the PAST have
  *      surfaced this tick. Their `next_surfacing_at` is CLEARED (set NULL): the
@@ -672,28 +548,95 @@ export async function sweepCommitments(
   now: Date,
   expireBefore: Date = now,
 ): Promise<SurfacingSweepResult> {
-  const overdue = await tx
-    .update(commitments)
-    // A sweep expiry is a transition with no reason: clear any earlier one so
-    // it is not read as the evidence for this expiry (issue #234).
-    .set({ status: 'expired', lastResolutionReason: null, updatedAt: sql`now()` })
-    .where(
-      and(
-        eq(commitments.userId, userId),
-        inArray(commitments.status, [...LIVE_COMMITMENT_STATES]),
-        isNotNull(commitments.dueAt),
-        lt(commitments.dueAt, expireBefore),
-      ),
-    )
-    .returning({ id: commitments.id, memoryId: commitments.memoryId })
+  // Same predicate for the lock and the update (issue #713).
+  const overdueRows = and(
+    eq(commitments.userId, userId),
+    inArray(commitments.status, [...LIVE_COMMITMENT_STATES]),
+    isNotNull(commitments.dueAt),
+    lt(commitments.dueAt, expireBefore),
+    notExists(
+      tx
+        .select({ one: sql`1` })
+        .from(resolutionProposals)
+        .where(
+          and(
+            eq(resolutionProposals.userId, commitments.userId),
+            eq(resolutionProposals.memoryId, commitments.memoryId),
+            eq(resolutionProposals.source, 'evidence'),
+            eq(resolutionProposals.status, 'proposed'),
+          ),
+        ),
+    ),
+  )
+  // Read overdue candidates unlocked first so their parent memories can be
+  // locked FOR KEY SHARE in id order BEFORE locking commitments FOR UPDATE
+  // (issue #726). Locking commitments first deadlocks when memory_events' FK
+  // takes FOR KEY SHARE on the memory while edge apply / archive holds the
+  // memory FOR UPDATE and waits on commitments.
+  //
+  // Lock the candidates in a statement of their own, then update exactly those
+  // rows in a fresh one (issue #713). The pending-proposal check above is a
+  // sub-SELECT, which a woken UPDATE evaluates under its ORIGINAL snapshot: a
+  // proposal staged under a row lock this sweep waited on would be missed. The
+  // UPDATE after the lock takes a new snapshot that sees it, and is limited to
+  // the locked ids so a row that became overdue between the statements (and was
+  // never locked) is not expired on a stale view.
+  const candidates = await tx
+    .select({ id: commitments.id, memoryId: commitments.memoryId })
+    .from(commitments)
+    .where(overdueRows)
 
-  for (const row of overdue) {
-    await tx.insert(memoryEvents).values({
-      userId,
-      memoryId: row.memoryId,
-      eventKind: 'archive',
-      actorKind: 'worker',
-    })
+  let overdue: { id: string; memoryId: string }[] = []
+  if (candidates.length > 0) {
+    const candidateIds = candidates.map((r) => r.id)
+    const memoryIds = [...new Set(candidates.map((r) => r.memoryId))]
+    await tx
+      .select({ id: memories.id })
+      .from(memories)
+      .where(and(eq(memories.userId, userId), inArray(memories.id, memoryIds)))
+      .orderBy(memories.id)
+      .for('key share')
+
+    const locked = await tx
+      .select({ id: commitments.id })
+      .from(commitments)
+      .where(
+        and(
+          inArray(commitments.id, candidateIds),
+          inArray(commitments.memoryId, memoryIds),
+          overdueRows,
+        ),
+      )
+      .orderBy(commitments.id)
+      .for('update')
+
+    overdue =
+      locked.length === 0
+        ? []
+        : await tx
+            .update(commitments)
+            // A sweep expiry is a transition with no reason: clear any earlier one so
+            // it is not read as the evidence for this expiry (issue #234).
+            .set({ status: 'expired', lastResolutionReason: null, updatedAt: sql`now()` })
+            .where(
+              and(
+                inArray(
+                  commitments.id,
+                  locked.map((r) => r.id),
+                ),
+                overdueRows,
+              ),
+            )
+            .returning({ id: commitments.id, memoryId: commitments.memoryId })
+
+    for (const row of overdue) {
+      await tx.insert(memoryEvents).values({
+        userId,
+        memoryId: row.memoryId,
+        eventKind: 'archive',
+        actorKind: 'worker',
+      })
+    }
   }
 
   const surfaced = await tx

@@ -22,6 +22,7 @@ export function getPool(): pg.Pool {
   if (!pool) {
     const url = process.env.DATABASE_URL
     if (!url) throw new Error('DATABASE_URL is not set')
+    // TRUSTED: package-internal runtime pool; callers bind tenant via withTenant()
     pool = new pg.Pool({ connectionString: url })
   }
   return pool
@@ -84,9 +85,11 @@ export async function lockAccountLifecycle(tx: TenantTx, userId: string): Promis
  *
  * For paths that must not interleave with an erasure but do not exclude each
  * other: many can hold it at once, and erasure's exclusive acquisition waits for
- * all of them, then locks every one of them out. Used by the session heartbeat,
- * whose `last_message_excerpt` write is user CONTENT and must never land after
- * erasure has run (session-lifecycle.ts, account-delete.ts).
+ * all of them, then locks every one of them out. Its one call site is
+ * credential-guard.ts `guardSessionMutation`, for writers of user CONTENT that
+ * must never land after erasure has run: session `open`, memory revise and
+ * disposition, proposal and fact-proposal apply, and retention-proposal accept. Account erasure takes the
+ * same key exclusively ({@link lockAccountLifecycle}).
  *
  * A tombstone re-check AFTER acquiring this is still required — the lock orders
  * the two transactions, it does not tell you which side you are on.
@@ -98,9 +101,8 @@ export async function lockAccountLifecycleShared(tx: TenantTx, userId: string): 
 }
 
 /**
- * Serialize the single-open-session attach decision for a tenant/project.
- * Uniqueness is on (user_id, agent, session_id), not project — FOR SHARE on an
- * existing row cannot block a concurrent INSERT of a different session.
+ * Serialize stale-run resurrection for a tenant/project so concurrent writers
+ * carrying the same stale run ID bump activation_epoch once (#178).
  */
 export async function lockSessionAttach(
   tx: TenantTx,
@@ -131,6 +133,25 @@ export async function lockPasswordReset(tx: TenantTx, userId: string): Promise<v
 }
 
 /**
+ * Take the per-user email-verification lock for the current transaction: the
+ * key the SQL functions that touch `email_verification_tokens` take
+ * (`auth_verify_email`, the signup create/retry and the resend), so a caller
+ * that changes `users` and then that table cannot deadlock against them
+ * (issue #580: `auth_verify_email` locks a token row and then `users`, the
+ * signup retry locks `users` and then the tokens, so no statement order is
+ * safe against both without this).
+ *
+ * Order: after {@link lockAccountLifecycle} and {@link lockPasswordReset}.
+ * Those SQL functions take only this lock, so nothing holds it while waiting
+ * for either of the other two.
+ */
+export async function lockEmailVerification(tx: TenantTx, userId: string): Promise<void> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('auth_verify_email'), hashtext(${userId}::uuid::text))`,
+  )
+}
+
+/**
  * Pool-scoped db handle WITHOUT tenant context, for the pre-tenant system
  * tables only (`users`, `oauth_clients`, and the `rate_limits` counters). These
  * tables carry no `user_id` and no RLS, so withTenant() does not apply — the
@@ -139,6 +160,7 @@ export async function lockPasswordReset(tx: TenantTx, userId: string): Promise<v
  * do NOT touch user-owned tables through this handle (their RLS would fail
  * closed with no app.user_id set, which is the point).
  */
+// TRUSTED: pre-tenant system-table handle; RLS fails closed on user-owned tables
 export function getAdminDb(): NodePgDatabase {
   return getDb()
 }

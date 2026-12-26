@@ -36,7 +36,7 @@ import {
   type AsOfInput,
   type FactsRangeInput,
   factsQueryInputV2Schema,
-  factsToolOutputSchema,
+  factsToolOutputV2Schema,
   MAX_CONTENT_LENGTH,
   rememberToolInputV2Schema,
   rememberToolOutputV2Schema,
@@ -143,6 +143,8 @@ export interface ToolContext {
    * identical to a stored mode of 'off'.
    */
   retrievalPolicy?: (() => Promise<RetrievalPolicy>) | undefined
+  /** Name a stronger match outside a type/project filter (issue #768). Default off. */
+  outsideFilterHint?: boolean | undefined
 }
 
 /**
@@ -307,7 +309,7 @@ const getFactsTool: ToolDefinition = {
     description:
       'Currently-valid facts for a subject, with optional bi-temporal time travel, OR a chronological time-series read across a valid-time window (range: {from?, to?} — half-open [from, to), surfaces superseded generations inside it). range and asOf are mutually exclusive. List/range mode (no subject) returns the most recent (or earliest-in-window) facts, bounded by an optional limit (default 50, max 200).',
     inputSchema: factsQueryInputV2Schema,
-    outputSchema: factsToolOutputSchema,
+    outputSchema: factsToolOutputV2Schema,
     annotations: READ_ONLY_ANNOTATIONS,
   },
   async handler(args, ctx) {
@@ -329,13 +331,15 @@ const getFactsTool: ToolDefinition = {
         limit: input.limit,
       }),
     )
-    const output = parseOutput('get_facts', factsToolOutputSchema, {
+    const output = parseOutput('get_facts', factsToolOutputV2Schema, {
       facts: facts.map((fact) => ({
         id: fact.id,
         subject: fact.subject,
         predicate: fact.predicate,
         value: fact.value,
         confidence: fact.confidence,
+        basis: fact.basis,
+        memoryId: fact.memoryId,
         validFrom: fact.validFrom.toISOString(),
         validTo: fact.validTo?.toISOString() ?? null,
         recordedAt: fact.recordedAt.toISOString(),

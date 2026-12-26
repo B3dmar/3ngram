@@ -263,8 +263,7 @@
                     "type": "string"
                   },
                   "lastMessageExcerpt": {
-                    "maxLength": 4000,
-                    "minLength": 1,
+                    "description": "Deprecated: accepted and ignored. The Stop hook no longer sends it.",
                     "type": "string"
                   },
                   "sessionId": {
@@ -344,7 +343,7 @@
             "description": "This tenant owns no session with that natural key"
           }
         },
-        "summary": "Refresh an agent session lease by natural key (Stop), resurrecting a closed or lease-expired row and optionally snapshotting the turn's bounded last assistant message."
+        "summary": "Refresh an agent session lease by natural key (Stop), resurrecting a closed or lease-expired row. The deprecated `lastMessageExcerpt` that a hook installed before closer deprecation step 2 still sends is accepted and ignored."
       }
     },
     "/api/v1/agent-sessions/open": {
@@ -634,261 +633,6 @@
         "summary": "Open or re-activate an agent session by its natural key (SessionStart). Idempotent: startup inserts, resume reuses the row and advances activation_epoch, and neither restamps the briefing."
       }
     },
-    "/api/v1/agent-sessions/triage/begin": {
-      "post": {
-        "operationId": "beginAgentSessionTriage",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "agent": {
-                    "maxLength": 64,
-                    "minLength": 1,
-                    "pattern": "^[a-z0-9][a-z0-9-]*$",
-                    "type": "string"
-                  },
-                  "sessionId": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string"
-                  },
-                  "stopHookActive": {
-                    "type": "boolean"
-                  },
-                  "turnCount": {
-                    "maximum": 100000,
-                    "minimum": 0,
-                    "type": "integer"
-                  }
-                },
-                "required": [
-                  "agent",
-                  "sessionId"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "armed": {
-                      "type": "boolean"
-                    },
-                    "attemptId": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "reason": {
-                      "enum": [
-                        "not-live",
-                        "terminal",
-                        "pending",
-                        "pending-fresh",
-                        "no-signal",
-                        "cooldown",
-                        "debounce",
-                        "overflowed"
-                      ],
-                      "type": "string"
-                    },
-                    "sessionRunId": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "triageStatus": {
-                      "enum": [
-                        "idle",
-                        "pending",
-                        "completed",
-                        "expired",
-                        "overflowed"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "sessionRunId",
-                    "armed",
-                    "triageStatus"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "not_found"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "This tenant owns no session with that natural key"
-          }
-        },
-        "summary": "Ask whether a Stop should inject the debrief nudge for this run (natural key). The server evaluates the entry rule and the debounce and answers `armed`; a decline is a 200 carrying a content-free reason, and only an unknown natural key is a 404."
-      }
-    },
-    "/api/v1/agent-sessions/triage/complete": {
-      "post": {
-        "operationId": "completeAgentSessionTriage",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "additionalProperties": false,
-                "properties": {
-                  "agent": {
-                    "maxLength": 64,
-                    "minLength": 1,
-                    "pattern": "^[a-z0-9][a-z0-9-]*$",
-                    "type": "string"
-                  },
-                  "attemptId": {
-                    "format": "uuid",
-                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                    "type": "string"
-                  },
-                  "defensive": {
-                    "type": "boolean"
-                  },
-                  "sessionId": {
-                    "maxLength": 256,
-                    "minLength": 1,
-                    "type": "string"
-                  }
-                },
-                "required": [
-                  "agent",
-                  "sessionId",
-                  "attemptId"
-                ],
-                "type": "object"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "eventCount": {
-                      "maximum": 500,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "sessionRunId": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "sinceBeginCount": {
-                      "maximum": 500,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "triageStatus": {
-                      "enum": [
-                        "completed",
-                        "expired",
-                        "overflowed"
-                      ],
-                      "type": "string"
-                    },
-                    "truncated": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "sessionRunId",
-                    "triageStatus",
-                    "eventCount",
-                    "sinceBeginCount",
-                    "truncated"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "404": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "not_found"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "This tenant owns no session with that natural key"
-          },
-          "409": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "error": {
-                      "enum": [
-                        "conflict"
-                      ],
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "The attempt named is no longer the current one — a stale hook delivery, a second Stop, or a closer that re-claimed the row"
-          }
-        },
-        "summary": "Finish a triage attempt: absorb whatever the continuation wrote and stamp the outcome — completed with provenance, expired on a zero-write continuation so the closer still runs, overflowed past the per-run ceiling — plus the cumulative event-id watermark. defensive: true (no debrief was shown) lands expired and keeps the begin watermark."
-      }
-    },
     "/api/v1/agent-sessions/{sessionRunId}": {
       "get": {
         "operationId": "getAgentSessionRun",
@@ -1115,16 +859,6 @@
                         "resume"
                       ],
                       "type": "string"
-                    },
-                    "triageStatus": {
-                      "enum": [
-                        "idle",
-                        "pending",
-                        "completed",
-                        "expired",
-                        "overflowed"
-                      ],
-                      "type": "string"
                     }
                   },
                   "required": [
@@ -1136,7 +870,6 @@
                     "scope",
                     "selector",
                     "activationEpoch",
-                    "triageStatus",
                     "openedAt",
                     "closedAt",
                     "lastSeenAt",
@@ -1174,7 +907,7 @@
             "description": "Malformed run id, or a run id this tenant does not own"
           }
         },
-        "summary": "The bookkeeping row for one run, addressed by sessionRunId: identity, lifecycle timestamps, activation_epoch, triage status and the briefed memories the run was shown. Read-only — the read never refreshes the lease or resurrects a closed row. The last assistant-message excerpt and the watermark ids are not projected."
+        "summary": "The bookkeeping row for one run, addressed by sessionRunId: identity, lifecycle timestamps, activation_epoch and the briefed memories the run was shown. Read-only — the read never refreshes the lease or resurrects a closed row."
       }
     },
     "/api/v1/agent-sessions/{sessionRunId}/events": {
@@ -1328,145 +1061,6 @@
           }
         },
         "summary": "List the audit events one agent-session run produced (bounded, keyset-paginated). Each page is its own read-committed snapshot, so a write that commits after a page was read may be absent from that walk even if its id sorts earlier; treat one walk as a bounded observation, not the complete record of a run."
-      }
-    },
-    "/api/v1/agent-sessions/{sessionRunId}/triage-attempts": {
-      "get": {
-        "operationId": "listSessionTriageAttempts",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "sessionRunId",
-            "required": true,
-            "schema": {
-              "format": "uuid",
-              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "count": {
-                      "maximum": 9007199254740991,
-                      "minimum": 0,
-                      "type": "integer"
-                    },
-                    "items": {
-                      "items": {
-                        "anyOf": [
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "armedAt": {
-                                "format": "date-time",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                                "type": "string"
-                              },
-                              "attemptId": {
-                                "format": "uuid",
-                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                "type": "string"
-                              },
-                              "finalizedAt": {
-                                "format": "date-time",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                                "type": "string"
-                              },
-                              "outcome": {
-                                "enum": [
-                                  "completed",
-                                  "expired",
-                                  "overflowed"
-                                ],
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "attemptId",
-                              "armedAt",
-                              "finalizedAt",
-                              "outcome"
-                            ],
-                            "type": "object"
-                          },
-                          {
-                            "additionalProperties": false,
-                            "properties": {
-                              "armedAt": {
-                                "format": "date-time",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                                "type": "string"
-                              },
-                              "attemptId": {
-                                "format": "uuid",
-                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                "type": "string"
-                              }
-                            },
-                            "required": [
-                              "attemptId",
-                              "armedAt"
-                            ],
-                            "type": "object"
-                          }
-                        ]
-                      },
-                      "maxItems": 50,
-                      "type": "array"
-                    },
-                    "sessionRunId": {
-                      "format": "uuid",
-                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                      "type": "string"
-                    },
-                    "truncated": {
-                      "type": "boolean"
-                    }
-                  },
-                  "required": [
-                    "sessionRunId",
-                    "items",
-                    "count",
-                    "truncated"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Success"
-          },
-          "400": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "additionalProperties": false,
-                  "properties": {
-                    "detail": {
-                      "maxLength": 512,
-                      "type": "string"
-                    },
-                    "error": {
-                      "const": "invalid_input",
-                      "type": "string"
-                    }
-                  },
-                  "required": [
-                    "error"
-                  ],
-                  "type": "object"
-                }
-              }
-            },
-            "description": "Malformed run id, or a run id this tenant does not own"
-          }
-        },
-        "summary": "The run's interactive nudge attempts, oldest first: when each was armed and how it finished (completed with provenance, expired on a zero-write continuation, overflowed past the ceiling). An entry with no outcome was never finalized — in flight while the row is pending, abandoned otherwise. The log keeps the newest entries up to a bound; count is the true total and truncated says when they disagree."
       }
     },
     "/api/v1/briefing": {
@@ -1667,6 +1261,18 @@
                           "items": {
                             "additionalProperties": true,
                             "properties": {
+                              "doneWhen": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 300,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "dueAt": {
                                 "anyOf": [
                                   {
@@ -1738,7 +1344,8 @@
                               "overdue",
                               "owner",
                               "scope",
-                              "project"
+                              "project",
+                              "doneWhen"
                             ],
                             "type": "object"
                           },
@@ -1780,6 +1387,18 @@
                           "items": {
                             "additionalProperties": true,
                             "properties": {
+                              "doneWhen": {
+                                "anyOf": [
+                                  {
+                                    "maxLength": 300,
+                                    "minLength": 1,
+                                    "type": "string"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "dueAt": {
                                 "anyOf": [
                                   {
@@ -1810,6 +1429,42 @@
                                   "string",
                                   "null"
                                 ]
+                              },
+                              "pendingResolution": {
+                                "additionalProperties": true,
+                                "properties": {
+                                  "observedAt": {
+                                    "format": "date-time",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                    "type": "string"
+                                  },
+                                  "observedState": {
+                                    "enum": [
+                                      "merged",
+                                      "completed",
+                                      "resolved"
+                                    ],
+                                    "type": "string"
+                                  },
+                                  "reference": {
+                                    "anyOf": [
+                                      {
+                                        "maxLength": 300,
+                                        "minLength": 1,
+                                        "type": "string"
+                                      },
+                                      {
+                                        "type": "null"
+                                      }
+                                    ]
+                                  }
+                                },
+                                "required": [
+                                  "reference",
+                                  "observedState",
+                                  "observedAt"
+                                ],
+                                "type": "object"
                               },
                               "project": {
                                 "anyOf": [
@@ -1851,7 +1506,8 @@
                               "overdue",
                               "owner",
                               "scope",
-                              "project"
+                              "project",
+                              "doneWhen"
                             ],
                             "type": "object"
                           },
@@ -1863,6 +1519,38 @@
                         "count",
                         "items",
                         "hasMore"
+                      ],
+                      "type": "object"
+                    },
+                    "pendingProposals": {
+                      "additionalProperties": true,
+                      "properties": {
+                        "edge": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "fact": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "resolution": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "integer"
+                        },
+                        "retention": {
+                          "maximum": 1000,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "edge",
+                        "fact",
+                        "resolution",
+                        "retention"
                       ],
                       "type": "object"
                     },
@@ -2219,7 +1907,8 @@
                   "required": [
                     "selector",
                     "mode",
-                    "generatedAt"
+                    "generatedAt",
+                    "pendingProposals"
                   ],
                   "type": "object"
                 }
@@ -2305,6 +1994,136 @@
           }
         },
         "summary": "The caller's current budget status (effective cap + spend this cycle)"
+      }
+    },
+    "/api/v1/commitments/done-when": {
+      "get": {
+        "operationId": "listCommitmentsToCheck",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "maxLength": 64,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 25,
+              "maximum": 25,
+              "minimum": 1,
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "commitments": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "doneWhen": {
+                            "maxLength": 300,
+                            "minLength": 1,
+                            "type": "string"
+                          },
+                          "id": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "memoryId": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "status": {
+                            "enum": [
+                              "open",
+                              "waiting"
+                            ],
+                            "type": "string"
+                          },
+                          "updatedAt": {
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "id",
+                          "memoryId",
+                          "status",
+                          "doneWhen",
+                          "updatedAt"
+                        ],
+                        "type": "object"
+                      },
+                      "maxItems": 25,
+                      "type": "array"
+                    },
+                    "hasMore": {
+                      "type": "boolean"
+                    },
+                    "nextCursor": {
+                      "anyOf": [
+                        {
+                          "maxLength": 64,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "commitments",
+                    "hasMore",
+                    "nextCursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "detail": {
+                      "maxLength": 512,
+                      "type": "string"
+                    },
+                    "error": {
+                      "const": "invalid_input",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Malformed cursor or limit, or an unknown query key"
+          }
+        },
+        "summary": "List the caller's open and waiting commitments that have a doneWhen, oldest updatedAt first, at most 25 per page (issue #662). The local evidence check reads one page per run and passes nextCursor, a position (updatedAt to the microsecond, then the id), on the next run. Ids, statuses, the stored reference and a time only."
       }
     },
     "/api/v1/dashboard/search": {
@@ -2560,6 +2379,27 @@
                       ],
                       "type": "object"
                     },
+                    "accountGrants": {
+                      "items": {
+                        "additionalProperties": false,
+                        "properties": {
+                          "accountUserId": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "label": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "accountUserId",
+                          "label"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    },
                     "agentSessions": {
                       "items": {
                         "additionalProperties": false,
@@ -2621,23 +2461,6 @@
                               }
                             ]
                           },
-                          "closerFailureCount": {
-                            "maximum": 9007199254740991,
-                            "minimum": -9007199254740991,
-                            "type": "integer"
-                          },
-                          "closerNextAttemptAt": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
                           "id": {
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -2653,17 +2476,6 @@
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
                             "type": "string"
-                          },
-                          "lastTriagedEventIds": {
-                            "items": {
-                              "format": "uuid",
-                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                              "type": "string"
-                            },
-                            "type": "array"
-                          },
-                          "needsLook": {
-                            "type": "boolean"
                           },
                           "openedAt": {
                             "format": "date-time",
@@ -2688,100 +2500,6 @@
                           },
                           "source": {
                             "type": "string"
-                          },
-                          "triageArmedAt": {
-                            "anyOf": [
-                              {
-                                "format": "date-time",
-                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "triageAttemptCount": {
-                            "maximum": 9007199254740991,
-                            "minimum": -9007199254740991,
-                            "type": "integer"
-                          },
-                          "triageAttemptId": {
-                            "anyOf": [
-                              {
-                                "format": "uuid",
-                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                "type": "string"
-                              },
-                              {
-                                "type": "null"
-                              }
-                            ]
-                          },
-                          "triageAttemptLog": {
-                            "items": {
-                              "anyOf": [
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "armedAt": {
-                                      "format": "date-time",
-                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                                      "type": "string"
-                                    },
-                                    "attemptId": {
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                      "type": "string"
-                                    },
-                                    "finalizedAt": {
-                                      "format": "date-time",
-                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                                      "type": "string"
-                                    },
-                                    "outcome": {
-                                      "enum": [
-                                        "completed",
-                                        "expired",
-                                        "overflowed"
-                                      ],
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "attemptId",
-                                    "armedAt",
-                                    "finalizedAt",
-                                    "outcome"
-                                  ],
-                                  "type": "object"
-                                },
-                                {
-                                  "additionalProperties": false,
-                                  "properties": {
-                                    "armedAt": {
-                                      "format": "date-time",
-                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
-                                      "type": "string"
-                                    },
-                                    "attemptId": {
-                                      "format": "uuid",
-                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
-                                      "type": "string"
-                                    }
-                                  },
-                                  "required": [
-                                    "attemptId",
-                                    "armedAt"
-                                  ],
-                                  "type": "object"
-                                }
-                              ]
-                            },
-                            "type": "array"
-                          },
-                          "triageStatus": {
-                            "type": "string"
                           }
                         },
                         "required": [
@@ -2796,18 +2514,9 @@
                           "closedAt",
                           "lastSeenAt",
                           "activationEpoch",
-                          "triageStatus",
-                          "triageAttemptId",
-                          "triageArmedAt",
-                          "triageAttemptLog",
-                          "triageAttemptCount",
-                          "lastTriagedEventIds",
                           "briefingDeliveredAt",
                           "briefedMemories",
-                          "lastMessageExcerpt",
-                          "needsLook",
-                          "closerFailureCount",
-                          "closerNextAttemptAt"
+                          "lastMessageExcerpt"
                         ],
                         "type": "object"
                       },
@@ -2821,6 +2530,12 @@
                             "format": "date-time",
                             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
                             "type": "string"
+                          },
+                          "doneWhen": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
                           },
                           "dueAt": {
                             "anyOf": [
@@ -2900,6 +2615,7 @@
                           "nextSurfacingAt",
                           "resolvedAt",
                           "lastResolutionReason",
+                          "doneWhen",
                           "createdAt",
                           "updatedAt"
                         ],
@@ -3067,6 +2783,13 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
                       "type": "string"
                     },
+                    "extensions": {
+                      "additionalProperties": {},
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "type": "object"
+                    },
                     "factProposals": {
                       "items": {
                         "additionalProperties": false,
@@ -3173,6 +2896,21 @@
                       "items": {
                         "additionalProperties": false,
                         "properties": {
+                          "basis": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "stated",
+                                  "observed",
+                                  "inferred"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "confidence": {
                             "type": [
                               "number",
@@ -3246,6 +2984,7 @@
                           "predicate",
                           "value",
                           "confidence",
+                          "basis",
                           "validFrom",
                           "validTo",
                           "recordedAt",
@@ -3632,6 +3371,39 @@
                               }
                             ]
                           },
+                          "evidenceObservedAt": {
+                            "anyOf": [
+                              {
+                                "format": "date-time",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "evidenceReference": {
+                            "type": [
+                              "string",
+                              "null"
+                            ]
+                          },
+                          "evidenceState": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "merged",
+                                  "completed",
+                                  "resolved"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
                           "id": {
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -3643,11 +3415,28 @@
                             "type": "string"
                           },
                           "probability": {
-                            "type": "number"
+                            "type": [
+                              "number",
+                              "null"
+                            ]
                           },
                           "sessionRunId": {
-                            "format": "uuid",
-                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "source": {
+                            "enum": [
+                              "closer",
+                              "evidence"
+                            ],
                             "type": "string"
                           },
                           "status": {
@@ -3657,8 +3446,12 @@
                         "required": [
                           "id",
                           "memoryId",
+                          "source",
                           "sessionRunId",
                           "probability",
+                          "evidenceReference",
+                          "evidenceState",
+                          "evidenceObservedAt",
                           "status",
                           "decidedAt",
                           "createdAt"
@@ -3960,6 +3753,7 @@
                     "retrievalPolicy",
                     "writeScopePolicy",
                     "judgmentPolicy",
+                    "accountGrants",
                     "counts"
                   ],
                   "type": "object"
@@ -4064,6 +3858,22 @@
                       "items": {
                         "additionalProperties": true,
                         "properties": {
+                          "basis": {
+                            "anyOf": [
+                              {
+                                "enum": [
+                                  "stated",
+                                  "observed",
+                                  "inferred"
+                                ],
+                                "type": "string"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ],
+                            "description": "How the writer knows the value, as the writer declared it. null: unknown."
+                          },
                           "confidence": {
                             "type": [
                               "number",
@@ -4071,6 +3881,12 @@
                             ]
                           },
                           "id": {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          "memoryId": {
+                            "description": "The memory that asserted the fact. Read it with get_memories.",
                             "format": "uuid",
                             "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
                             "type": "string"
@@ -4115,7 +3931,9 @@
                           "confidence",
                           "validFrom",
                           "validTo",
-                          "recordedAt"
+                          "recordedAt",
+                          "basis",
+                          "memoryId"
                         ],
                         "type": "object"
                       },
@@ -4454,6 +4272,28 @@
                     "minLength": 1,
                     "type": "string"
                   },
+                  "doneWhen": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "format": "uuid",
+                            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                            "type": "string"
+                          },
+                          {
+                            "maxLength": 300,
+                            "pattern": "^https:\\/\\/github\\.com\\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\\/(?!\\.+\\/)([A-Za-z0-9._-]{1,100})\\/(issues|pull)\\/([1-9][0-9]{0,9})$",
+                            "type": "string"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ],
+                    "description": "Commitments only: the explicit done-condition, a GitHub issue or pull request URL, or the memory id of a commitment or blocker. Omit (or null) for none; never inferred from content."
+                  },
                   "dueAt": {
                     "anyOf": [
                       {
@@ -4471,6 +4311,15 @@
                     "items": {
                       "additionalProperties": false,
                       "properties": {
+                        "basis": {
+                          "description": "How the writer knows the value. \"stated\": the owner said it or confirmed it. \"observed\": read from a source the writer can name, such as a file or a tool result. \"inferred\": concluded from other evidence. Omit when unknown.",
+                          "enum": [
+                            "stated",
+                            "observed",
+                            "inferred"
+                          ],
+                          "type": "string"
+                        },
                         "cardinality": {
                           "description": "How this value relates to other values of the same subject and predicate. \"one\" (default): it replaces the current value, which ends at this value's validFrom. \"many\": the fact holds several values at once, and nothing is closed.",
                           "enum": [
@@ -4480,6 +4329,7 @@
                           "type": "string"
                         },
                         "confidence": {
+                          "description": "The writer's probability that the value is correct, from 0 to 1. Self-reported and uncalibrated.",
                           "maximum": 1,
                           "minimum": 0,
                           "type": "number"
@@ -4578,7 +4428,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                   },
                   "tags": {
                     "default": [],
@@ -4807,6 +4657,18 @@
                       "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
                       "type": "string"
                     },
+                    "doneWhen": {
+                      "anyOf": [
+                        {
+                          "maxLength": 300,
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
                     "id": {
                       "format": "uuid",
                       "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
@@ -4938,7 +4800,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                   }
                 },
                 "type": "object"
@@ -6663,7 +6525,7 @@
                         "type": "null"
                       }
                     ],
-                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                    "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                   },
                   "status": {
                     "enum": [
@@ -6772,7 +6634,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                       }
                     },
                     "required": [
@@ -6812,7 +6674,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                       },
                       "tags": {
                         "description": "New tag list, replacing the old one (order is significant). Omitted: unchanged.",
@@ -6837,6 +6699,41 @@
                         "maxLength": 2000,
                         "minLength": 1,
                         "type": "string"
+                      },
+                      "doneWhen": {
+                        "anyOf": [
+                          {
+                            "anyOf": [
+                              {
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                "type": "string"
+                              },
+                              {
+                                "maxLength": 300,
+                                "pattern": "^https:\\/\\/github\\.com\\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\\/(?!\\.+\\/)([A-Za-z0-9._-]{1,100})\\/(issues|pull)\\/([1-9][0-9]{0,9})$",
+                                "type": "string"
+                              }
+                            ]
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Commitments only: the successor's explicit done-condition, a GitHub issue or pull request URL, or the memory id of a commitment or blocker. Omitted: the predecessor commitment's is kept. null: none."
+                      },
+                      "dueAt": {
+                        "anyOf": [
+                          {
+                            "format": "date-time",
+                            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                            "type": "string"
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ],
+                        "description": "Commitments only: the successor's deadline, as a UTC ISO-8601 instant ending in Z with at most 3 fractional-second digits. Omitted: the predecessor commitment's deadline is kept. null: no deadline."
                       },
                       "edgeIntent": {
                         "default": "supersedes",
@@ -6883,7 +6780,7 @@
                             "type": "null"
                           }
                         ],
-                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Pass null to save without session attribution or session lifecycle changes. Omit to attach the single leased-open session for this project, if any. A run id not owned by this tenant fails the write."
+                        "description": "Opaque id of the current agent session run. Pass through from SessionStart. Omit or pass null to save without session attribution or session lifecycle changes. A run id not owned by this tenant fails the write."
                       },
                       "tags": {
                         "description": "Tags of the successor. Omitted: inherited from the predecessor.",
@@ -7451,6 +7348,520 @@
         "summary": "Reject a consolidation proposal"
       }
     },
+    "/api/v1/resolution-proposals/evidence": {
+      "post": {
+        "operationId": "stageEvidenceProposal",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "additionalProperties": false,
+                "properties": {
+                  "memoryId": {
+                    "format": "uuid",
+                    "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                    "type": "string"
+                  },
+                  "observedAt": {
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                    "type": "string"
+                  },
+                  "observedState": {
+                    "enum": [
+                      "merged",
+                      "completed",
+                      "resolved"
+                    ],
+                    "type": "string"
+                  },
+                  "reference": {
+                    "anyOf": [
+                      {
+                        "format": "uuid",
+                        "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                        "type": "string"
+                      },
+                      {
+                        "maxLength": 300,
+                        "pattern": "^https:\\/\\/github\\.com\\/([A-Za-z0-9][A-Za-z0-9-]{0,38})\\/(?!\\.+\\/)([A-Za-z0-9._-]{1,100})\\/(issues|pull)\\/([1-9][0-9]{0,9})$",
+                        "type": "string"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "memoryId",
+                  "reference",
+                  "observedState",
+                  "observedAt"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "outcome": {
+                          "const": "staged",
+                          "type": "string"
+                        },
+                        "proposal": {
+                          "additionalProperties": true,
+                          "properties": {
+                            "createdAt": {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                              "type": "string"
+                            },
+                            "decidedAt": {
+                              "anyOf": [
+                                {
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "evidenceObservedAt": {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                              "type": "string"
+                            },
+                            "evidenceReference": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 300,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "evidenceState": {
+                              "enum": [
+                                "merged",
+                                "completed",
+                                "resolved"
+                              ],
+                              "type": "string"
+                            },
+                            "id": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "memoryId": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "source": {
+                              "const": "evidence",
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "proposed",
+                                "applied",
+                                "rejected"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "memoryId",
+                            "source",
+                            "evidenceReference",
+                            "evidenceState",
+                            "evidenceObservedAt",
+                            "status",
+                            "decidedAt",
+                            "createdAt"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "proposal"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "outcome": {
+                          "const": "pending",
+                          "type": "string"
+                        },
+                        "proposal": {
+                          "oneOf": [
+                            {
+                              "additionalProperties": true,
+                              "properties": {
+                                "createdAt": {
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                  "type": "string"
+                                },
+                                "decidedAt": {
+                                  "anyOf": [
+                                    {
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "id": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "memoryId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "probability": {
+                                  "maximum": 1,
+                                  "minimum": 0,
+                                  "type": "number"
+                                },
+                                "sessionRunId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "source": {
+                                  "const": "closer",
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "enum": [
+                                    "proposed",
+                                    "applied",
+                                    "rejected"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "memoryId",
+                                "sessionRunId",
+                                "probability",
+                                "status",
+                                "decidedAt",
+                                "createdAt",
+                                "source"
+                              ],
+                              "type": "object"
+                            },
+                            {
+                              "additionalProperties": true,
+                              "properties": {
+                                "createdAt": {
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                  "type": "string"
+                                },
+                                "decidedAt": {
+                                  "anyOf": [
+                                    {
+                                      "format": "date-time",
+                                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "evidenceObservedAt": {
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                  "type": "string"
+                                },
+                                "evidenceReference": {
+                                  "anyOf": [
+                                    {
+                                      "maxLength": 300,
+                                      "minLength": 1,
+                                      "type": "string"
+                                    },
+                                    {
+                                      "type": "null"
+                                    }
+                                  ]
+                                },
+                                "evidenceState": {
+                                  "enum": [
+                                    "merged",
+                                    "completed",
+                                    "resolved"
+                                  ],
+                                  "type": "string"
+                                },
+                                "id": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "memoryId": {
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                                  "type": "string"
+                                },
+                                "source": {
+                                  "const": "evidence",
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "enum": [
+                                    "proposed",
+                                    "applied",
+                                    "rejected"
+                                  ],
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "id",
+                                "memoryId",
+                                "source",
+                                "evidenceReference",
+                                "evidenceState",
+                                "evidenceObservedAt",
+                                "status",
+                                "decidedAt",
+                                "createdAt"
+                              ],
+                              "type": "object"
+                            }
+                          ]
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "proposal"
+                      ],
+                      "type": "object"
+                    },
+                    {
+                      "additionalProperties": false,
+                      "properties": {
+                        "outcome": {
+                          "const": "decided",
+                          "type": "string"
+                        },
+                        "proposal": {
+                          "additionalProperties": true,
+                          "properties": {
+                            "createdAt": {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                              "type": "string"
+                            },
+                            "decidedAt": {
+                              "anyOf": [
+                                {
+                                  "format": "date-time",
+                                  "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "evidenceObservedAt": {
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                              "type": "string"
+                            },
+                            "evidenceReference": {
+                              "anyOf": [
+                                {
+                                  "maxLength": 300,
+                                  "minLength": 1,
+                                  "type": "string"
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "evidenceState": {
+                              "enum": [
+                                "merged",
+                                "completed",
+                                "resolved"
+                              ],
+                              "type": "string"
+                            },
+                            "id": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "memoryId": {
+                              "format": "uuid",
+                              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+                              "type": "string"
+                            },
+                            "source": {
+                              "const": "evidence",
+                              "type": "string"
+                            },
+                            "status": {
+                              "enum": [
+                                "proposed",
+                                "applied",
+                                "rejected"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "id",
+                            "memoryId",
+                            "source",
+                            "evidenceReference",
+                            "evidenceState",
+                            "evidenceObservedAt",
+                            "status",
+                            "decidedAt",
+                            "createdAt"
+                          ],
+                          "type": "object"
+                        }
+                      },
+                      "required": [
+                        "outcome",
+                        "proposal"
+                      ],
+                      "type": "object"
+                    }
+                  ]
+                }
+              }
+            },
+            "description": "Success"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "detail": {
+                      "maxLength": 512,
+                      "type": "string"
+                    },
+                    "error": {
+                      "const": "invalid_input",
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A malformed body, a state that is not the reference kind's done state, or an observation more than five minutes after the server clock"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "not_found"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The memory id carries no commitment in this account"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "evidence_refused"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The commitment is not open or waiting, its doneWhen is not the reference, or the memory reference is not done or was superseded"
+          },
+          "410": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "error": {
+                      "enum": [
+                        "account_deleted"
+                      ],
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "error"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "The account was erased while the request was in flight"
+          }
+        },
+        "summary": "Stage a resolution proposal from a commitment's doneWhen evidence: a local checker observed the PR merged, the issue completed or the memory resolved. The owner accepts or rejects it in review_proposals; nothing resolves automatically. A memory reference is read by the server, which ignores the claimed state. outcome is staged, pending (a proposal of either source was already waiting, so nothing was staged) or decided (this commitment, reference and state were proposed and decided before, so it is never staged again)."
+      }
+    },
     "/api/v1/scopes": {
       "get": {
         "operationId": "listScopes",
@@ -7547,6 +7958,7 @@
                     "type": "integer"
                   },
                   "memoryType": {
+                    "description": "Single memory type to match. Mutually exclusive with memoryTypes — pass one or the other, never both.",
                     "enum": [
                       "decision",
                       "commitment",
@@ -7559,6 +7971,25 @@
                     ],
                     "type": "string"
                   },
+                  "memoryTypes": {
+                    "description": "OR-set of memory types to match. Mutually exclusive with memoryType — pass one or the other, never both.",
+                    "items": {
+                      "enum": [
+                        "decision",
+                        "commitment",
+                        "blocker",
+                        "fact",
+                        "preference",
+                        "pattern",
+                        "note",
+                        "event"
+                      ],
+                      "type": "string"
+                    },
+                    "maxItems": 8,
+                    "minItems": 1,
+                    "type": "array"
+                  },
                   "project": {
                     "maxLength": 256,
                     "minLength": 1,
@@ -7566,6 +7997,18 @@
                   },
                   "query": {
                     "minLength": 1,
+                    "type": "string"
+                  },
+                  "recordedAfter": {
+                    "description": "Inclusive lower bound on recorded_at. Use at most 3 fractional-second digits (millisecond precision). Must not be later than recordedBefore when both are given.",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+                    "type": "string"
+                  },
+                  "recordedBefore": {
+                    "description": "Inclusive upper bound on recorded_at. Use at most 3 fractional-second digits (millisecond precision). Must not be earlier than recordedAfter when both are given.",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
                     "type": "string"
                   },
                   "scope": {
@@ -7604,6 +8047,26 @@
                       "minLength": 1,
                       "pattern": "^[a-z0-9][a-z0-9-]*$",
                       "type": "string"
+                    },
+                    "archivedMatches": {
+                      "additionalProperties": true,
+                      "description": "Archived memories whose text matches this query under the same filters; none are in hits. To read them, search again with status \"archived\". Absent when not counted: status or asOf set, a cursor, or chronological order. 0 does not rule out a match by meaning alone.",
+                      "properties": {
+                        "capped": {
+                          "description": "True when more than count rows match.",
+                          "type": "boolean"
+                        },
+                        "count": {
+                          "maximum": 20,
+                          "minimum": 0,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "count",
+                        "capped"
+                      ],
+                      "type": "object"
                     },
                     "count": {
                       "maximum": 9007199254740991,

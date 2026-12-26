@@ -6,6 +6,7 @@ import {
   clientIdMetadataDocumentSchema,
   clientIdMetadataUrlSchema,
   clientRegistrationInputSchema,
+  consentSubmissionSchema,
   oauthClientIdParamSchema,
   redirectUriSchema,
 } from '../src/auth.js'
@@ -318,5 +319,63 @@ describe('redirectUriSchema (RFC 8252 loopback hosts)', () => {
     expect(
       clientIdMetadataDocumentSchema.safeParse(document({ redirect_uris: [uri] })).success,
     ).toBe(false)
+  })
+})
+
+describe('consentSubmissionSchema (issue #506: credentials or a login proof)', () => {
+  const common = {
+    client_id: 'client-x',
+    redirect_uri: 'https://client.example/callback',
+    response_type: 'code',
+    code_challenge: 'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',
+    code_challenge_method: 'S256',
+    csrf_token: 'csrf',
+  }
+  const account = '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b'
+  const credentials = { email: 'A@Example.com', password: 'pw' }
+
+  it('accepts credentials, with or without an account', () => {
+    const plain = consentSubmissionSchema.parse({ ...common, ...credentials })
+    expect(plain).toMatchObject({ email: 'a@example.com', password: 'pw' })
+    expect('login_proof' in plain).toBe(false)
+    expect(consentSubmissionSchema.parse({ ...common, ...credentials, account }).account).toBe(
+      account,
+    )
+  })
+
+  it('accepts a login proof with an account, and no credentials', () => {
+    const parsed = consentSubmissionSchema.parse({ ...common, login_proof: 'a.b.c', account })
+    expect(parsed).toMatchObject({ login_proof: 'a.b.c', account })
+    expect('email' in parsed).toBe(false)
+  })
+
+  it('reads a body with both as credentials and drops the proof', () => {
+    const parsed = consentSubmissionSchema.parse({
+      ...common,
+      ...credentials,
+      login_proof: 'a.b.c',
+    })
+    expect('login_proof' in parsed).toBe(false)
+    expect(parsed).toMatchObject({ email: 'a@example.com' })
+  })
+
+  it.each([
+    ['neither credentials nor a proof', { ...common }],
+    ['neither, with an account', { ...common, account }],
+    ['a proof without an account', { ...common, login_proof: 'a.b.c' }],
+    ['a proof with a malformed account', { ...common, login_proof: 'a.b.c', account: 'me' }],
+    ['an empty proof', { ...common, login_proof: '', account }],
+    ['an oversized proof', { ...common, login_proof: 'x'.repeat(4097), account }],
+    ['an email without a password', { ...common, email: 'a@example.com' }],
+    [
+      'a password and a proof but no email or account',
+      { ...common, password: 'pw', login_proof: 'a.b.c' },
+    ],
+    [
+      'a proof without the CSRF token',
+      { ...common, csrf_token: undefined, login_proof: 'a.b.c', account },
+    ],
+  ])('rejects %s', (_name, body) => {
+    expect(consentSubmissionSchema.safeParse(body).success).toBe(false)
   })
 })

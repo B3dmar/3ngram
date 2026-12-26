@@ -1,5 +1,100 @@
 # @3ngram/eval
 
+## 0.1.29
+
+### Patch Changes
+
+- Updated dependencies [9100a04]
+- Updated dependencies [08a0921]
+  - @3ngram/schema@0.21.0
+  - @3ngram/db@0.24.0
+  - @3ngram/core@0.27.0
+
+## 0.1.28
+
+### Patch Changes
+
+- Updated dependencies [fbb52a9]
+- Updated dependencies [f017aeb]
+- Updated dependencies [2bbf6e8]
+  - @3ngram/core@0.26.0
+  - @3ngram/llm@0.6.0
+  - @3ngram/db@0.23.0
+  - @3ngram/schema@0.20.0
+
+## 0.1.27
+
+### Patch Changes
+
+- Updated dependencies [8db62af]
+- Updated dependencies [3bbe17f]
+- Updated dependencies [477b3be]
+- Updated dependencies [c876eb1]
+- Updated dependencies [0df1b35]
+- Updated dependencies [fa8158b]
+- Updated dependencies [a406dc8]
+- Updated dependencies [5d09455]
+- Updated dependencies [6385b65]
+- Updated dependencies [4821682]
+- Updated dependencies [0240c51]
+  - @3ngram/schema@0.19.0
+  - @3ngram/core@0.25.0
+  - @3ngram/db@0.22.0
+
+## 0.1.26
+
+### Patch Changes
+
+- Updated dependencies [3f794bd]
+  - @3ngram/core@0.24.0
+
+## 0.1.25
+
+### Patch Changes
+
+- Updated dependencies [3f0d9d6]
+- Updated dependencies [6a35868]
+- Updated dependencies [5e331fc]
+  - @3ngram/db@0.21.0
+  - @3ngram/core@0.23.0
+  - @3ngram/schema@0.18.0
+
+## 0.1.24
+
+### Patch Changes
+
+- Updated dependencies [3c23e82]
+- Updated dependencies [9e8a8ff]
+- Updated dependencies [e51570a]
+- Updated dependencies [f6b14f4]
+- Updated dependencies [00325ec]
+- Updated dependencies [441d238]
+  - @3ngram/db@0.20.1
+  - @3ngram/core@0.22.0
+
+## 0.1.23
+
+### Patch Changes
+
+- Updated dependencies [41922ed]
+- Updated dependencies [301ba16]
+- Updated dependencies [d106fee]
+- Updated dependencies [cfcffbc]
+- Updated dependencies [3a834ef]
+- Updated dependencies [ffff674]
+- Updated dependencies [631ea24]
+- Updated dependencies [1a351dc]
+- Updated dependencies [7dc93b0]
+- Updated dependencies [eea0a6c]
+- Updated dependencies [7488468]
+- Updated dependencies [51be478]
+- Updated dependencies [bdb43bf]
+- Updated dependencies [a3ade93]
+- Updated dependencies [8fccf65]
+  - @3ngram/db@0.20.0
+  - @3ngram/core@0.21.0
+  - @3ngram/schema@0.17.0
+
 ## 0.1.22
 
 ### Patch Changes

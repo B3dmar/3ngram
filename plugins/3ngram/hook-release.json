@@ -1,0 +1,9 @@
+{
+  "tag": "3ngram-hook-v1.3.1",
+  "archives": {
+    "darwin-amd64": "b535873542774cf8aef1c58a1fb22ea19f35b690c4671e74abeefdfacfe282ea",
+    "darwin-arm64": "d177ce56713f106f4640e99a3796a48de4c955a2e39992bcf5f36e48f3815de9",
+    "linux-amd64": "a7b8f57f86c5a125b0ad64087aaa4c9a35af8880cd2eb2d80b894de10491e918",
+    "linux-arm64": "7debf70b14c056a6063024e48a7a39c6503f503e0983bfd698dee01fea168073"
+  }
+}

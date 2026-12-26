@@ -31,10 +31,9 @@ import { proposalEdgeTotalsSchema, proposalsCursorSchema } from './proposals-pag
 import { recordedBoundDescription, recordedRangeIssues } from './recorded-range.js'
 import { scopeSchema } from './scope.js'
 import { sessionRunIdSchema } from './session-run-id.js'
-import { projectSchema, sessionRunIdField } from './write.js'
+import { MAX_REST_ERROR_DETAIL_LENGTH, projectSchema, sessionRunIdField } from './write.js'
 
-/** Maximum recovery detail exposed in a non-2xx REST response. */
-export const MAX_REST_ERROR_DETAIL_LENGTH = 512
+export { MAX_REST_ERROR_DETAIL_LENGTH }
 
 /** Stable non-2xx REST response read by SDKs and generated clients. */
 export const restErrorResponseSchema = z

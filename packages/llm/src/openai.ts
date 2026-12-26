@@ -7,15 +7,13 @@
 // fetch-based (node builtin): ZERO new dependencies, honouring the supply-chain
 // posture (AGENTS.md hard rule 7).
 //
-// SCOPE. embed() is what core search() needs to function. complete() was a
-// NotImplementedError stub until a tool needed generation; the session closer
-// (docs/concepts/session-continuity.mdx layer 5) is that tool, so it is
+// SCOPE. embed() is what core search() needs to function. complete() is
 // implemented here rather than duplicated into apps/worker — a provider call
 // outside packages/llm is a build failure (scripts/check-no-direct-provider.sh).
+// It has no production caller since the session closer was removed (issue #673).
 // Constructed by the app ONLY when the gateway env is configured (env-gated,
 // like OAuth); when absent the MCP search tool surfaces a typed "embedding
-// gateway not configured" error, remember() runs with embedding off, and the
-// closer stays inert.
+// gateway not configured" error and remember() runs with embedding off.
 //
 // Observability (hard rule 6): NO key material and NO text content enters any
 // log or error message. This module logs nothing; the only error it raises names
@@ -35,9 +33,8 @@ export const EMBEDDING_MODEL = 'text-embedding-3-large'
 
 /**
  * Default generation model for {@link Gateway.complete}. Small and cheap on
- * purpose: the only production generation caller is the session closer, whose
- * job is a bounded classification ("which of these briefed ids did the work
- * complete?"), not open-ended prose. Overridable per deployment via
+ * purpose: generation here is meant for bounded classification, not open-ended
+ * prose. Overridable per deployment via
  * `completionModel`.
  */
 export const COMPLETION_MODEL = 'gpt-4o-mini'

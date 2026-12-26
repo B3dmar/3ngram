@@ -5,6 +5,7 @@ import {
   loadJevGatewayConfig,
   loadLlmGatewayConfig,
   loadRateLimitStoreConfig,
+  loadSearchConfig,
   log,
 } from '@3ngram/config'
 import { crashSafeError } from '@3ngram/config/otel'
@@ -429,7 +430,8 @@ export function createApp(options: AppOptions = {}): Express {
   // dashboard polls it to flip the connect step to "Connected ✓".
   app.use(onboardingRouter(limits))
   app.use(profileRouter)
-  app.use(mcpRouter({ gateway, limiter: mcpLimiter, budget, access, limits }))
+  const { outsideFilterHint } = loadSearchConfig()
+  app.use(mcpRouter({ gateway, limiter: mcpLimiter, budget, access, limits, outsideFilterHint }))
   // REST /api/v1 mirror (docs/concepts/architecture.mdx) — behind the
   // apiKeyAuth chain the router applies itself, so it mounts independent of the
   // MCP Bearer mount. APPEND-ONLY after the existing routers, before the error

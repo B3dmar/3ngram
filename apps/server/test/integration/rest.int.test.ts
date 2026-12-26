@@ -18,6 +18,7 @@ import { createFakeGateway } from '@3ngram/llm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { closePools, ownerPool } from '../../../../packages/db/test/integration/helpers.js'
 import { createApp } from '../../src/app.js'
+import { noOpExtension } from '../../src/composition/extension.js'
 
 const PASSWORD = 'rest-a2-contract-password'
 const gateway = createFakeGateway()
@@ -72,7 +73,7 @@ beforeAll(async () => {
   // Keep A's session token to exercise the C2 session-Bearer auth path.
   tokenA = grantA.token
 
-  server = createApp({ gateway }).listen(0)
+  server = createApp({ gateway }).listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -128,6 +129,26 @@ describe('REST /api/v1 remember + search (runtime role, real DB)', () => {
     ).rows[0]?.id as string
     const hits = await coreSearch(userA, content, { gateway })
     expect(hits.some((h) => h.id === memoryId)).toBe(true)
+  })
+
+  it('search reports archived matches, but not under a status filter (#607)', async () => {
+    const content = `rest-archived-${crypto.randomUUID()}`
+    const written = await api('/api/v1/memories', {
+      method: 'POST',
+      key: keyA,
+      body: { memoryType: 'note', topic: 'archived', content },
+    })
+    const id = ((await written.json()) as { memory: { id: string } }).memory.id
+    await ownerPool.query(`UPDATE memories SET status = 'archived' WHERE id = $1`, [id])
+    const ask = async (body: object) => {
+      const res = await api('/api/v1/search', { method: 'POST', key: keyA, body })
+      return (await res.json()) as { hits: { id: string }[]; archivedMatches?: unknown }
+    }
+    const plain = await ask({ query: content })
+    expect(plain.archivedMatches).toEqual({ count: 1, capped: false })
+    expect(plain.hits.map((hit) => hit.id)).not.toContain(id)
+    const filtered = await ask({ query: content, status: 'archived' })
+    expect(filtered).not.toHaveProperty('archivedMatches')
   })
 
   it('TENANT ISOLATION: key A cannot read user B memory (RLS)', async () => {
@@ -460,6 +481,65 @@ describe('REST /api/v1 revise + resolve (runtime role, real DB)', () => {
   })
 })
 
+describe('REST /api/v1/resolution-proposals/evidence (runtime role, real DB, issue #662)', () => {
+  const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+
+  it('stages once, returns the pending proposal after, and refuses another tenant', async () => {
+    const written = await api('/api/v1/memories', {
+      method: 'POST',
+      key: keyA,
+      body: {
+        memoryType: 'commitment',
+        topic: 'evidence-route',
+        content: `evidence-route-${crypto.randomUUID()}`,
+        doneWhen: PR,
+      },
+    })
+    expect(written.status).toBe(201)
+    const memoryId = ((await written.json()) as { memory: { id: string } }).memory.id
+    const body = {
+      memoryId,
+      reference: PR,
+      observedState: 'merged',
+      observedAt: new Date(Date.now() - 60_000).toISOString(),
+    }
+
+    const first = await api('/api/v1/resolution-proposals/evidence', {
+      method: 'POST',
+      key: keyA,
+      body,
+    })
+    expect(first.status).toBe(200)
+    const staged = (await first.json()) as { outcome: string; proposal: { id: string } }
+    expect(staged).toMatchObject({
+      outcome: 'staged',
+      proposal: { memoryId, source: 'evidence', evidenceReference: PR, status: 'proposed' },
+    })
+
+    const second = await api('/api/v1/resolution-proposals/evidence', {
+      method: 'POST',
+      key: keyA,
+      body,
+    })
+    expect(await second.json()).toMatchObject({
+      outcome: 'pending',
+      proposal: { id: staged.proposal.id },
+    })
+
+    const foreign = await api('/api/v1/resolution-proposals/evidence', {
+      method: 'POST',
+      key: keyB,
+      body,
+    })
+    expect(foreign.status).toBe(404)
+    const rows = await ownerPool.query(
+      'SELECT count(*)::int AS n FROM resolution_proposals WHERE memory_id = $1',
+      [memoryId],
+    )
+    expect((rows.rows[0] as { n: number }).n).toBe(1)
+  })
+})
+
 describe('REST /api/v1 archive (runtime role, real DB)', () => {
   it('archive round-trips: status flips (valid_to stays NULL), audits, lists, counts — then 404s a re-archive', async () => {
     const written = await api('/api/v1/memories', {
@@ -701,16 +781,11 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     )
   }
 
-  async function seedAgentSession(
-    userId: string,
-    sessionId: string,
-    excerpt: string,
-  ): Promise<void> {
+  async function seedAgentSession(userId: string, sessionId: string): Promise<void> {
     await ownerPool.query(
-      `INSERT INTO agent_sessions
-         (user_id, agent, session_id, source, selector, last_message_excerpt)
-       VALUES ($1, 'codex', $2, 'startup', '{"kind":"all"}'::jsonb, $3)`,
-      [userId, sessionId, excerpt],
+      `INSERT INTO agent_sessions (user_id, agent, session_id, source, selector)
+       VALUES ($1, 'codex', $2, 'startup', '{"kind":"all"}'::jsonb)`,
+      [userId, sessionId],
     )
   }
 
@@ -770,8 +845,7 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     const proposedValue = `fp-val-${crypto.randomUUID()}`
     const proposedRationale = `fp-rat-${crypto.randomUUID()}`
     await seedFactProposal(await userIdFor(emailA), memoryId, proposedValue, proposedRationale)
-    const sessionExcerpt = `sess-${crypto.randomUUID()}`
-    await seedAgentSession(await userIdFor(emailA), 'sess-export-a', sessionExcerpt)
+    await seedAgentSession(await userIdFor(emailA), 'sess-export-a')
 
     const res = await api('/api/v1/export', { key: keyA })
     expect(res.status).toBe(200)
@@ -822,7 +896,7 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     expect(body.counts.factProposals).toBe(body.factProposals.length)
     expect(
       body.agentSessions.some(
-        (s) => s.sessionId === 'sess-export-a' && s.lastMessageExcerpt === sessionExcerpt,
+        (s) => s.sessionId === 'sess-export-a' && s.lastMessageExcerpt === null,
       ),
     ).toBe(true)
     expect(body.counts.agentSessions).toBe(body.agentSessions.length)
@@ -849,8 +923,7 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     const bProposedValue = `b-fp-val-${crypto.randomUUID()}`
     const bProposedRationale = `b-fp-rat-${crypto.randomUUID()}`
     await seedFactProposal(await userIdFor(emailB), bMemoryId, bProposedValue, bProposedRationale)
-    const bExcerpt = `b-sess-${crypto.randomUUID()}`
-    await seedAgentSession(await userIdFor(emailB), 'sess-export-b', bExcerpt)
+    await seedAgentSession(await userIdFor(emailB), 'sess-export-b')
 
     const res = await api('/api/v1/export', { key: keyA })
     expect(res.status).toBe(200)
@@ -877,7 +950,6 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
     expect(body.factProposals.some((p) => p.value === bProposedValue)).toBe(false)
     expect(body.factProposals.some((p) => p.rationale === bProposedRationale)).toBe(false)
     expect(body.agentSessions.some((s) => s.sessionId === 'sess-export-b')).toBe(false)
-    expect(body.agentSessions.some((s) => s.lastMessageExcerpt === bExcerpt)).toBe(false)
   })
 
   it('works under a session Bearer (same identity as the key)', async () => {
@@ -1003,6 +1075,52 @@ describe('GET /api/v1/export (GDPR portability, real DB, spec 015)', () => {
       judgmentPolicy: unknown
     }
     expect(b.judgmentPolicy).toBeNull()
+  })
+
+  it('returns the rows an export enricher adds, under extensions (#659)', async () => {
+    const enriched = createApp({
+      gateway,
+      extension: {
+        ...noOpExtension,
+        exportEnricher: async (_tx, userId) => ({ subscriptions: [{ userId, plan: 'pro' }] }),
+      },
+    }).listen(0, '127.0.0.1')
+    await new Promise<void>((resolve) => enriched.once('listening', resolve))
+    try {
+      const address = enriched.address()
+      if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
+      const res = await fetch(`http://127.0.0.1:${address.port}/api/v1/export`, {
+        headers: { 'x-api-key': keyA },
+      })
+      expect(res.status).toBe(200)
+      const body = (await res.json()) as {
+        extensions: { subscriptions: { userId: string; plan: string }[] }
+        account: { id: string }
+      }
+      expect(body.extensions.subscriptions).toEqual([{ userId: body.account.id, plan: 'pro' }])
+    } finally {
+      await new Promise<void>((resolve, reject) => {
+        enriched.close((err) => (err === undefined ? resolve() : reject(err)))
+      })
+    }
+  })
+
+  it('exports the accounts a login may authorize, to that login only (#639)', async () => {
+    const [idA, idB] = [await userIdFor(emailA), await userIdFor(emailB)]
+    await ownerPool.query('SELECT auth_grant_account($1, $2, $3)', [idA, idB, 'Team B'])
+    try {
+      const a = (await (await api('/api/v1/export', { key: keyA })).json()) as {
+        accountGrants: unknown
+      }
+      expect(a.accountGrants).toEqual([{ accountUserId: idB, label: 'Team B' }])
+      // B is the subject of the grant, not its holder: nothing about A leaves in B's archive.
+      const b = (await (await api('/api/v1/export', { key: keyB })).json()) as {
+        accountGrants: unknown
+      }
+      expect(b.accountGrants).toEqual([])
+    } finally {
+      await ownerPool.query('SELECT auth_withdraw_account($1, $2)', [idA, idB])
+    }
   })
 
   it("exports the commitment's latest resolution reason to its owner (#234)", async () => {

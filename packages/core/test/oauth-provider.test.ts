@@ -35,10 +35,15 @@ const { authenticateClientCredentials, hashClientSecret } = await import(
   '../src/auth/oauth-clients.js'
 )
 const { verifyAccessToken } = await import('../src/auth/oauth.js')
+const { sealLogin } = await import('../src/auth/login-handle.js')
 
 const ISSUER = 'https://api.3ngram.test/'
 const RESOURCE = 'https://api.3ngram.test/mcp'
 const USER_ID = '11111111-1111-1111-1111-111111111111'
+/** The login a consent verified; the mint re-checks its hash (issue #567). */
+const LOGIN = { userId: USER_ID, passwordHash: 'verified-hash' }
+/** The same login as a transport holds it: an opaque handle (issue #574). */
+const HANDLE = sealLogin(LOGIN)
 
 const sha256 = (value: string): string => createHash('sha256').update(value).digest('hex')
 const s256Challenge = (verifier: string): string =>
@@ -94,17 +99,75 @@ describe('authorize', () => {
     const ACTOR = '22222222-2222-2222-2222-222222222222'
     const grant = {
       userId: USER_ID,
+      login: HANDLE,
       codeChallenge: s256Challenge(VERIFIER),
       redirectUri: 'https://client.example/cb',
       redirectUriSupplied: true,
     }
-    await provider().authorize(CLIENT, { ...grant, actorUserId: ACTOR }, makeRedirectSpy())
+    // The login that approves a grant for another account is the actor.
+    const ACTOR_LOGIN = { userId: ACTOR, passwordHash: 'actor-hash' }
+    await provider().authorize(
+      CLIENT,
+      { ...grant, actorUserId: ACTOR, login: sealLogin(ACTOR_LOGIN) },
+      makeRedirectSpy(),
+    )
     await provider().authorize(CLIENT, grant, makeRedirectSpy())
 
     const rows = insertOauthCode.mock.calls as [string, Record<string, unknown>][]
     expect(rows[0]?.[0]).toBe(USER_ID)
     expect(rows[0]?.[1].actorUserId).toBe(ACTOR)
     expect(rows[1]?.[1].actorUserId).toBeUndefined()
+    // The verified login always reaches the insert, which re-checks its hash.
+    expect(insertOauthCode.mock.calls.map((call) => call[2])).toEqual([ACTOR_LOGIN, LOGIN])
+  })
+
+  it('mints nothing when the verified login is not the one approving the grant', async () => {
+    const ACTOR = '22222222-2222-2222-2222-222222222222'
+    const grant = {
+      codeChallenge: s256Challenge(VERIFIER),
+      redirectUri: 'https://client.example/cb',
+      redirectUriSupplied: true,
+    }
+    const other = sealLogin({ userId: ACTOR, passwordHash: 'actor-hash' })
+    const mispaired = [
+      // Another login's handle on a login's own grant.
+      { ...grant, userId: USER_ID, login: other },
+      // The subject's handle on a grant that names a different actor.
+      { ...grant, userId: USER_ID, actorUserId: ACTOR, login: HANDLE },
+      // The actor's handle, but for a grant it does not name itself on.
+      { ...grant, userId: ACTOR, actorUserId: USER_ID, login: other },
+    ]
+    for (const params of mispaired) {
+      await expect(provider().authorize(CLIENT, params, makeRedirectSpy())).rejects.toThrow(
+        'the verified login is not the one approving this grant',
+      )
+    }
+    expect(insertOauthCode).not.toHaveBeenCalled()
+    // Ids compare without regard to case, as everywhere else.
+    insertOauthCode.mockResolvedValue(undefined)
+    await provider().authorize(
+      CLIENT,
+      { ...grant, userId: USER_ID, actorUserId: ACTOR.toUpperCase(), login: other },
+      makeRedirectSpy(),
+    )
+    expect(insertOauthCode).toHaveBeenCalledTimes(1)
+  })
+
+  it('mints nothing when the verified login is missing at runtime (#574)', async () => {
+    const grant = {
+      userId: USER_ID,
+      codeChallenge: s256Challenge(VERIFIER),
+      redirectUri: 'https://client.example/cb',
+      redirectUriSupplied: true,
+    }
+    const untyped = provider().authorize as (...args: unknown[]) => Promise<void>
+    // Missing, or a look-alike a caller assembled: only a handle core made opens.
+    for (const login of [undefined, null, {}, { userId: USER_ID }, { ...LOGIN }, { ...HANDLE }]) {
+      await expect(untyped(CLIENT, { ...grant, login }, makeRedirectSpy())).rejects.toThrow(
+        TypeError,
+      )
+    }
+    expect(insertOauthCode).not.toHaveBeenCalled()
   })
 
   it('stores a HASHED single-use code with a 60s TTL and redirects with code+state', async () => {
@@ -115,6 +178,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
+        login: HANDLE,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: 'https://client.example/cb',
         redirectUriSupplied: true,
@@ -153,6 +217,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
+        login: HANDLE,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: CLIENT.redirect_uris[0] as string,
         redirectUriSupplied: false,
@@ -176,6 +241,7 @@ describe('authorize', () => {
       CLIENT,
       {
         userId: USER_ID,
+        login: HANDLE,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: CLIENT.redirect_uris[0] as string,
         redirectUriSupplied: false,
@@ -322,6 +388,47 @@ describe('exchangeAuthorizationCode (consume-then-verify)', () => {
     const rotated = await provider(undefined, onIssued).exchangeRefreshToken(CLIENT, 'refresh-1')
     expect(rotated.access_token).toEqual(expect.any(String))
     expect(onIssued).toHaveBeenCalledTimes(2)
+  })
+
+  it('leaves no unhandled rejection when an async observer rejects (issue #569)', async () => {
+    const unhandled: unknown[] = []
+    const record = (reason: unknown) => unhandled.push(reason)
+    process.on('unhandledRejection', record)
+    try {
+      // A plain function, not vi.fn: a vi.fn spy awaits the promise it returns
+      // (for settledResults), which handles the rejection before the code does.
+      let calls = 0
+      const onIssued = async () => {
+        calls += 1
+        throw new Error('observer failed')
+      }
+      consumeOauthCode.mockResolvedValue(consumed)
+      const issued = await provider(undefined, onIssued).exchangeAuthorizationCode(
+        CLIENT,
+        'the-code',
+        VERIFIER,
+      )
+      expect(issued.access_token).toEqual(expect.any(String))
+
+      resolveOauthToken.mockResolvedValue({
+        userId: USER_ID,
+        clientId: CLIENT.client_id,
+        kind: 'refresh',
+        scope: 'memory:read',
+        expiresAt: new Date(Date.now() + 86_400_000),
+      })
+      rotateOauthRefreshToken.mockResolvedValue({ actorUserId: null })
+      const rotated = await provider(undefined, onIssued).exchangeRefreshToken(CLIENT, 'refresh-1')
+      expect(rotated.access_token).toEqual(expect.any(String))
+      expect(calls).toBe(2)
+
+      // Node reports an unhandled rejection once the microtask queue drains;
+      // a macrotask later, any it would report has been reported.
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off('unhandledRejection', record)
+    }
   })
 
   it('validates and forwards the active-client cap on authorization-code issuance', async () => {
@@ -783,6 +890,7 @@ describe('resolveRegisteredRedirectUri (RFC 8252 loopback ports)', () => {
       client,
       {
         userId: USER_ID,
+        login: HANDLE,
         codeChallenge: s256Challenge(VERIFIER),
         redirectUri: ported,
         redirectUriSupplied: true,

@@ -33,6 +33,31 @@ export class AccountDeletedError extends Error {
 }
 
 /**
+ * Thrown when a session is asked for on an account whose direct sign-in is
+ * disabled (issue #529): the flag was set after the caller's own check, or the
+ * caller (email verification) has none. Transports answer it like the failed
+ * credential it stands for, never as a distinct outcome.
+ */
+export class LoginDisabledError extends Error {
+  constructor() {
+    super('login_disabled')
+    this.name = 'LoginDisabledError'
+  }
+}
+
+/**
+ * Thrown when the password a login was authenticated with is no longer its
+ * current one by the time a credential is minted for it: a reset or change
+ * committed in between (issue #567). Transports answer it like a wrong password.
+ */
+export class CredentialChangedError extends Error {
+  constructor() {
+    super('credential_changed')
+    this.name = 'CredentialChangedError'
+  }
+}
+
+/**
  * The account id of a LIVE user, or undefined when the row is absent or a
  * deletion tombstone ({@link isAccountTombstoned}). The ONE liveness read:
  * {@link userIsLiveForIssuance} is this answer as a boolean, and
@@ -96,10 +121,10 @@ export async function guardCredentialIssuance(tx: TenantTx, userId: string): Pro
  * (client.ts). Acquiring the lock first and reading `users` in a fresh statement
  * after it is what makes the answer current.
  *
- * THROWS rather than silently dropping the write, unlike the heartbeat's excerpt
- * guard (session-lifecycle.ts): a session open is a user-visible request whose
- * whole purpose is the row it would create, not a background stamp riding along
- * with structural bookkeeping that stays valid without it.
+ * THROWS rather than silently dropping the write: a session open is a
+ * user-visible request whose whole purpose is the row it would create, not a
+ * background stamp riding along with structural bookkeeping that stays valid
+ * without it.
  */
 export async function guardSessionMutation(tx: TenantTx, userId: string): Promise<void> {
   await lockAccountLifecycleShared(tx, userId)

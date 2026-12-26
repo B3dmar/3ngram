@@ -146,11 +146,6 @@ func newLifecycleServer(t *testing.T, briefingBody string) *lifecycleServer {
 	t.Setenv("THREENGRAM_HOOK_ROLE", "")
 	t.Setenv("THREENGRAM_BRIEFING_KIND", "all")
 	t.Setenv("THREENGRAM_AGENT", "claude-code")
-	// This server answers the step-5b lifecycle routes only, so the Stop tests
-	// below are about the heartbeat half. Pin the nudge OFF rather than
-	// inheriting it: a developer with THREENGRAM_STOP_NUDGE exported would
-	// otherwise silently change what these tests exercise.
-	t.Setenv("THREENGRAM_STOP_NUDGE", "")
 	return ls
 }
 
@@ -660,82 +655,117 @@ func runSessionStartForTest(sessionID, source, project string) int {
 	return 0
 }
 
-// TestBoundExcerpt pins the local truncation of last_assistant_message. The
-// server 400s a longer excerpt rather than choosing which half of an agent's
-// message matters, and a 400 on Stop would cost the turn its lease refresh —
-// so the hook truncates and never relies on the rejection.
-func TestBoundExcerpt(t *testing.T) {
-	if got := boundExcerpt("  hello  "); got != "hello" {
-		t.Fatalf("boundExcerpt trimmed to %q, want %q", got, "hello")
-	}
-	if got := boundExcerpt(""); got != "" {
-		t.Fatalf("boundExcerpt(empty) = %q, want empty", got)
-	}
+// TestRunHeartbeatSendsOnlyTheNaturalKey drives the Stop hook end to end: one
+// natural-key heartbeat, no stdout, exit 0. Closer deprecation step 2 stopped
+// the hook sending last_assistant_message, so a Stop payload that carries one
+// (long, multi-byte, or blank) must leave the body at exactly the two key
+// fields, and no message text may appear anywhere in it.
+func TestRunHeartbeatSendsOnlyTheNaturalKey(t *testing.T) {
+	for name, message := range map[string]string{
+		"long":      strings.Repeat("y", 5000),
+		"multibyte": strings.Repeat("é", 3000),
+		"blank":     "   ",
+		"short":     "shipped the router",
+	} {
+		t.Run(name, func(t *testing.T) {
+			ls := newLifecycleServer(t, briefingWith(nil))
 
-	long := strings.Repeat("x", maxSessionExcerptLength+500)
-	if got := boundExcerpt(long); len(got) != maxSessionExcerptLength {
-		t.Fatalf("boundExcerpt kept %d bytes, want %d", len(got), maxSessionExcerptLength)
-	}
+			payload, err := json.Marshal(map[string]any{
+				"session_id":             "sess-5",
+				"stop_hook_active":       false,
+				"last_assistant_message": message,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
 
-	// A multi-byte rune must never be split: the cut backs off to a boundary, so
-	// the result stays valid UTF-8 (and a byte cut is the SAFE direction against
-	// the server's UTF-16 bound).
-	multibyte := strings.Repeat("é", maxSessionExcerptLength)
-	got := boundExcerpt(multibyte)
-	if len(got) > maxSessionExcerptLength {
-		t.Fatalf("boundExcerpt kept %d bytes, want <= %d", len(got), maxSessionExcerptLength)
-	}
-	if !strings.HasSuffix(got, "é") {
-		t.Fatalf("boundExcerpt split a rune: %q", got[len(got)-4:])
+			out := captureHook(t, string(payload), func() int { return runStop(nil) })
+			// A Stop hook that prints is a Stop hook that can be mistaken for a
+			// decision envelope. This one is heartbeat-only.
+			if out != "" {
+				t.Fatalf("heartbeat wrote to stdout: %q", out)
+			}
+
+			body := ls.bodyFor(t, "/api/v1/agent-sessions/heartbeat")
+			if _, present := body["lastMessageExcerpt"]; present {
+				t.Fatalf("the heartbeat still sends the excerpt: %v", body)
+			}
+			if body["agent"] != "claude-code" || body["sessionId"] != "sess-5" {
+				t.Fatalf("natural key = %v/%v", body["agent"], body["sessionId"])
+			}
+			if len(body) != 2 {
+				t.Fatalf("heartbeat body carries more than the natural key: %v", body)
+			}
+		})
 	}
 }
 
-// TestRunHeartbeatSendsBoundedExcerpt drives the Stop hook end to end: a
-// natural-key heartbeat carrying a truncated excerpt, no stdout, exit 0.
-func TestRunHeartbeatSendsBoundedExcerpt(t *testing.T) {
-	ls := newLifecycleServer(t, briefingWith(nil))
+// TestStopMakesExactlyOneHeartbeatRequest pins the request count and stdout of
+// a healthy Stop: one request, to the heartbeat route, nothing on stdout or
+// stderr. With the removed
+// nudge flag set, the answer is the same, because the flag is ignored.
+func TestStopMakesExactlyOneHeartbeatRequest(t *testing.T) {
+	for name, flag := range map[string]string{"unset": "", "nudge flag set": "1"} {
+		t.Run(name, func(t *testing.T) {
+			ls := newLifecycleServer(t, briefingWith(nil))
+			t.Setenv("THREENGRAM_STOP_NUDGE", flag)
+			var stderr strings.Builder
+			orig := stderrWriter
+			stderrWriter = &stderr
+			t.Cleanup(func() { stderrWriter = orig })
 
-	payload, err := json.Marshal(map[string]any{
-		"session_id":             "sess-5",
-		"stop_hook_active":       false,
-		"last_assistant_message": strings.Repeat("y", maxSessionExcerptLength+100),
-	})
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	out := captureHook(t, string(payload), func() int { return runStop(nil) })
-	// A Stop hook that prints is a Stop hook that can be mistaken for a decision
-	// envelope. This one is heartbeat-only.
-	if out != "" {
-		t.Fatalf("heartbeat wrote to stdout: %q", out)
-	}
-
-	body := ls.bodyFor(t, "/api/v1/agent-sessions/heartbeat")
-	excerpt, ok := body["lastMessageExcerpt"].(string)
-	if !ok {
-		t.Fatalf("lastMessageExcerpt missing: %v", body)
-	}
-	if len(excerpt) != maxSessionExcerptLength {
-		t.Fatalf("excerpt length %d, want the %d cap", len(excerpt), maxSessionExcerptLength)
-	}
-	if body["agent"] != "claude-code" || body["sessionId"] != "sess-5" {
-		t.Fatalf("natural key = %v/%v", body["agent"], body["sessionId"])
+			out := captureHook(t, `{"session_id":"sess-one"}`, func() int { return runStop(nil) })
+			if out != "" {
+				t.Fatalf("Stop wrote to stdout: %q", out)
+			}
+			if stderr.Len() != 0 {
+				t.Fatalf("Stop wrote to stderr: %q", stderr.String())
+			}
+			got := ls.paths()
+			if len(got) != 1 || got[0] != "/api/v1/agent-sessions/heartbeat" {
+				t.Fatalf("Stop requests = %v, want exactly the heartbeat", got)
+			}
+		})
 	}
 }
 
-// TestRunHeartbeatOmitsEmptyExcerpt pins the min(1) bound: an empty
-// last_assistant_message is omitted rather than sent as "".
-func TestRunHeartbeatOmitsEmptyExcerpt(t *testing.T) {
+// TestStopToleratesOddlyTypedFields: the hook decodes only session_id, so a
+// payload whose other fields have unexpected types still heartbeats and exits 0.
+func TestStopToleratesOddlyTypedFields(t *testing.T) {
 	ls := newLifecycleServer(t, briefingWith(nil))
+	payload := `{"session_id":"sess-odd","stop_hook_active":"yes","background_tasks":"none","session_crons":{"recurring":false}}`
 
-	captureHook(t, `{"session_id":"sess-6","last_assistant_message":"   "}`, func() int {
-		return runStop(nil)
-	})
+	var code int
+	out := captureHook(t, payload, func() int { code = runStop(nil); return code })
+	if code != 0 || out != "" {
+		t.Fatalf("exit=%d stdout=%q, want 0 and empty", code, out)
+	}
+	if got := ls.paths(); len(got) != 1 || got[0] != "/api/v1/agent-sessions/heartbeat" {
+		t.Fatalf("Stop requests = %v, want exactly the heartbeat", got)
+	}
+	if body := ls.bodyFor(t, "/api/v1/agent-sessions/heartbeat"); body["sessionId"] != "sess-odd" {
+		t.Fatalf("heartbeat body = %v", body)
+	}
+}
 
-	body := ls.bodyFor(t, "/api/v1/agent-sessions/heartbeat")
-	if _, present := body["lastMessageExcerpt"]; present {
-		t.Fatalf("empty excerpt was sent: %v", body)
+// TestRuneSafeCut pins the multi-byte back-off that briefing truncation relies on:
+// a cut that would land inside a rune moves back to its first byte.
+func TestRuneSafeCut(t *testing.T) {
+	for _, tc := range []struct {
+		in   string
+		n    int
+		want int
+	}{
+		{"aé", 2, 1},
+		{"aé", 3, 3},
+		{"héllo", 2, 1},
+		{"abc", 2, 2},
+		{"abc", 9, 3},
+		{"é", 0, 0},
+	} {
+		if got := runeSafeCut(tc.in, tc.n); got != tc.want {
+			t.Errorf("runeSafeCut(%q, %d) = %d, want %d", tc.in, tc.n, got, tc.want)
+		}
 	}
 }
 
@@ -900,7 +930,7 @@ func TestSessionHeartbeatReportsResurrection(t *testing.T) {
 	stderrWriter = &stderr
 	t.Cleanup(func() { stderrWriter = orig })
 
-	got := sessionHeartbeat(agentSessionKey{Agent: "claude-code", SessionID: "sess-dead"}, "", time.Second)
+	got := sessionHeartbeat(agentSessionKey{Agent: "claude-code", SessionID: "sess-dead"}, time.Second)
 	if got.outcome != heartbeatOK || !got.resurrected || got.sessionRunID != testRunID {
 		t.Fatalf("heartbeat result = %+v, want a resurrected OK carrying the run id", got)
 	}
@@ -936,7 +966,7 @@ func TestSessionHeartbeatOutcomes(t *testing.T) {
 		var stderr strings.Builder
 		orig := stderrWriter
 		stderrWriter = &stderr
-		got := sessionHeartbeat(key, "", time.Second)
+		got := sessionHeartbeat(key, time.Second)
 		stderrWriter = orig
 
 		if got.outcome != tc.want {

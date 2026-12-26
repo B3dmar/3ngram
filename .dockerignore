@@ -12,8 +12,8 @@
 .worktrees
 
 # Local env + secrets (never bake into the image)
-.env
-.env.*
+**/.env
+**/.env.*
 !.env.example
 
 # Tests + fixtures (not needed to build or run the server)
@@ -36,6 +36,11 @@ eval/src
 eval/test
 eval/pipeline
 eval/scripts
+# Real memories, caches and results that exist only on one machine.
+eval/private
+eval/.cache
+eval-metrics
+.agents
 .changeset
 .claude
 .github

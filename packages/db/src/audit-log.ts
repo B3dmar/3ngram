@@ -39,6 +39,7 @@ export interface AuditLogEntry {
  * Never pass raw tokens, secrets, codes, or query content in `metadata`.
  */
 export async function insertAuditLog(entry: AuditLogEntry): Promise<void> {
+  // TRUSTED: audit_log is a system table permitting pre-auth tenant-less inserts
   await getAdminDb().insert(auditLog).values({
     userId: entry.userId,
     actorKind: entry.actorKind,
@@ -58,6 +59,7 @@ export async function insertAuditLog(entry: AuditLogEntry): Promise<void> {
  * policy permits), mirroring insertAuditLog.
  */
 export async function auditLogEntryExists(userId: string, action: string): Promise<boolean> {
+  // TRUSTED: audit_log is a system table; tenant-less read checks idempotency
   const rows = await getAdminDb()
     .select({ id: auditLog.id })
     .from(auditLog)

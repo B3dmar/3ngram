@@ -76,16 +76,6 @@ vi.mock('@3ngram/db', () => ({
       this.expectedFrom = expectedFrom
     }
   },
-  SessionEpochFencedError: class SessionEpochFencedError extends Error {
-    readonly sessionRunId: string
-    readonly expectedEpoch: number
-    constructor(sessionRunId: string, expectedEpoch: number) {
-      super('session activation_epoch no longer matches the epoch this pass is fenced at')
-      this.name = 'SessionEpochFencedError'
-      this.sessionRunId = sessionRunId
-      this.expectedEpoch = expectedEpoch
-    }
-  },
 }))
 
 // Pulled from the mocked module so the thrown shape matches what core catches.
@@ -98,11 +88,9 @@ const {
   CommitmentNotFoundError,
   CommitmentStateChangedError,
   createCommitment,
-  IllegalCommitmentTransitionError,
   InvalidCommitmentTransitionError,
   ResolveReasonNotSupportedError,
   resolveByMemoryId,
-  resolveForClosedRun,
   transition,
 } = await import('../src/write/commitments.js')
 
@@ -110,8 +98,6 @@ const USER = '00000000-0000-7000-8000-000000000001'
 const MEMORY = '00000000-0000-7000-8000-0000000000aa'
 const COMMITMENT = '00000000-0000-7000-8000-0000000000bb'
 const ACTOR = 'user_api' as const
-/** The epoch the closer's pass is fenced at, for `resolveForClosedRun`'s required `expectedEpoch`. */
-const EPOCH = 3
 
 const ALL_STATUSES = Object.keys(COMMITMENT_TRANSITIONS) as CommitmentStatus[]
 
@@ -405,196 +391,6 @@ describe('resolveByMemoryId (memory-keyed transition for the resolve tool)', () 
       sessionRunId: RUN,
     })
     expect(dbTransitionCommitment).not.toHaveBeenCalled()
-  })
-})
-
-// The session closer's ONLY write surface (docs/concepts/session-continuity.mdx
-// layer 5). Two properties carry the whole design:
-//
-//   1. it is RESOLVE-ONLY and it SKIPS rather than throws, so one stale
-//      candidate cannot abort a batch;
-//   2. it stamps provenance as PRE-RESOLVED. The closer's rows are closed or
-//      lease-expired by construction, so routing them through the normal attach
-//      path would resurrect the very session the pass is closing — clearing
-//      closed_at, bumping activation_epoch, and failing the closer's own fenced
-//      write-back. That is not a style preference; it is an unbounded re-sweep
-//      loop that spends an LLM call each time round.
-describe('resolveForClosedRun (session closer)', () => {
-  const RUN_ID = '00000000-0000-7000-8000-0000000000cc'
-
-  it('resolves a live open commitment with STAMPED provenance, never the attach path', async () => {
-    getCommitmentByMemoryId.mockResolvedValue({ id: COMMITMENT, memoryId: MEMORY, status: 'open' })
-    dbTransitionCommitment.mockResolvedValue({ id: COMMITMENT, status: 'resolved' })
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).resolves.toBe(
-      'resolved',
-    )
-
-    const call = dbTransitionCommitment.mock.calls[0]?.[0] as Record<string, unknown>
-    expect(call.stampedSessionRunId).toBe(RUN_ID)
-    // The write-time epoch fence (issue #185): the epoch the closer's pass is
-    // fenced at must reach the SAME transaction as the write, not just an
-    // earlier, separate pre-check.
-    expect(call.stampedSessionEpoch).toBe(EPOCH)
-    // The attach-path field must be ABSENT, not merely different: passing both
-    // would re-enter resolveSessionProvenance and resurrect the row.
-    expect(call.sessionRunId).toBeUndefined()
-    expect(call).toMatchObject({ to: 'resolved', actorKind: 'worker' })
-    // The closer never supplies a resolve reason (issue #234), so the write
-    // clears any earlier one: a reason explains one transition.
-    expect(call.resolutionReason).toBeUndefined()
-  })
-
-  it('abandons the pass (epoch-fenced) when the write-time epoch guard rejects it — issue #185', async () => {
-    // The gap Codex found: the outer per-resolve check (session-closer.ts) reads
-    // the epoch in its OWN transaction; a resurrection or an account erasure can
-    // still commit between that read and this write. `transitionCommitment`
-    // re-reads the epoch INSIDE the write transaction and raises
-    // SessionEpochFencedError instead of writing — this must surface as its own
-    // outcome, distinct from every commitment-state outcome, so the closer
-    // abandons the pass rather than counting it as one skipped candidate.
-    getCommitmentByMemoryId.mockResolvedValue({ id: COMMITMENT, memoryId: MEMORY, status: 'open' })
-    const { SessionEpochFencedError } = (await import('@3ngram/db')) as unknown as {
-      SessionEpochFencedError: new (sessionRunId: string, expectedEpoch: number) => Error
-    }
-    dbTransitionCommitment.mockRejectedValue(new SessionEpochFencedError(RUN_ID, EPOCH))
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).resolves.toBe(
-      'epoch-fenced',
-    )
-    // Exactly one write ATTEMPT (the guard lives inside it, not before it) —
-    // no re-read, no retry: an epoch fence is abandoned, never retried.
-    expect(dbTransitionCommitment).toHaveBeenCalledOnce()
-    expect(getCommitmentByMemoryId).toHaveBeenCalledOnce()
-  })
-
-  it('re-reads LIVE and skips a commitment another session already resolved', async () => {
-    getCommitmentByMemoryId.mockResolvedValue({
-      id: COMMITMENT,
-      memoryId: MEMORY,
-      status: 'resolved',
-    })
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).resolves.toBe(
-      'already-resolved',
-    )
-    expect(dbTransitionCommitment).not.toHaveBeenCalled()
-  })
-
-  it('skips an illegal transition without writing (expired -> resolved is not an edge)', async () => {
-    getCommitmentByMemoryId.mockResolvedValue({
-      id: COMMITMENT,
-      memoryId: MEMORY,
-      status: 'expired',
-    })
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).resolves.toBe(
-      'illegal-transition',
-    )
-    expect(dbTransitionCommitment).not.toHaveBeenCalled()
-  })
-
-  it('skips a memory no commitment rides — a blocker or a note is not a closer target', async () => {
-    getCommitmentByMemoryId.mockResolvedValue(undefined)
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).resolves.toBe(
-      'not-a-commitment',
-    )
-    expect(dbTransitionCommitment).not.toHaveBeenCalled()
-    // Deliberately does NOT fall through to archiveBlockerMemory the way
-    // resolveByMemoryId does: v1 resolves briefed COMMITMENTS and nothing else.
-    expect(archiveBlockerMemory).not.toHaveBeenCalled()
-  })
-
-  it('maps the DB FSM backstop to a skip — the re-read narrows the race, it does not close it', async () => {
-    // A concurrent session expires the commitment between the SELECT and the
-    // UPDATE. The trigger rejects it; the batch must survive.
-    getCommitmentByMemoryId.mockResolvedValue({ id: COMMITMENT, memoryId: MEMORY, status: 'open' })
-    dbTransitionCommitment.mockRejectedValue(
-      new IllegalCommitmentTransitionError('expired', 'resolved'),
-    )
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).resolves.toBe(
-      'illegal-transition',
-    )
-  })
-
-  it('propagates an unexpected failure so BullMQ retries rather than reporting green', async () => {
-    getCommitmentByMemoryId.mockResolvedValue({ id: COMMITMENT, memoryId: MEMORY, status: 'open' })
-    dbTransitionCommitment.mockRejectedValue(new Error('connection terminated'))
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).rejects.toThrow(
-      'connection terminated',
-    )
-  })
-})
-
-// The compare-and-set that makes the live re-read binding. Codex found the hole:
-// the read runs in its own transaction, and the FSM trigger waves
-// `resolved -> resolved` straight through, so a loser of the race used to write
-// anyway — re-stamping resolved_at and appending a SECOND resolve event under a
-// different session's provenance, with both callers reporting 'resolved'.
-describe('resolveForClosedRun compare-and-set', () => {
-  const RUN_ID = '00000000-0000-7000-8000-0000000000cc'
-
-  it('pins the observed status into the write as expectedFrom', async () => {
-    getCommitmentByMemoryId.mockResolvedValue({ id: COMMITMENT, memoryId: MEMORY, status: 'open' })
-    dbTransitionCommitment.mockResolvedValue({ id: COMMITMENT, status: 'resolved' })
-
-    await resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)
-
-    const call = dbTransitionCommitment.mock.calls[0]?.[0] as Record<string, unknown>
-    expect(call.expectedFrom).toBe('open')
-    // The closer never supplies a reason (issue #234): its resolve clears one.
-    expect(call.resolutionReason).toBeUndefined()
-  })
-
-  it('reports already-resolved WITHOUT writing when it loses the race', async () => {
-    // First read sees 'open'; the CAS finds the row already moved; the re-read
-    // says who won. Exactly one resolve event exists in the corpus — this
-    // caller appended none.
-    getCommitmentByMemoryId
-      .mockResolvedValueOnce({ id: COMMITMENT, memoryId: MEMORY, status: 'open' })
-      .mockResolvedValueOnce({ id: COMMITMENT, memoryId: MEMORY, status: 'resolved' })
-    dbTransitionCommitment.mockRejectedValue(new CommitmentStateChangedError(COMMITMENT, 'open'))
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).resolves.toBe(
-      'already-resolved',
-    )
-    expect(dbTransitionCommitment).toHaveBeenCalledOnce()
-  })
-
-  it('reports illegal-transition when the winner moved it somewhere unreachable', async () => {
-    getCommitmentByMemoryId
-      .mockResolvedValueOnce({ id: COMMITMENT, memoryId: MEMORY, status: 'open' })
-      .mockResolvedValueOnce({ id: COMMITMENT, memoryId: MEMORY, status: 'expired' })
-    dbTransitionCommitment.mockRejectedValue(new CommitmentStateChangedError(COMMITMENT, 'open'))
-
-    await expect(resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)).resolves.toBe(
-      'illegal-transition',
-    )
-  })
-
-  it('two sequential passes over one commitment write exactly ONE transition', async () => {
-    // The end-to-end shape of the bug: closer attempt A resolves, attempt B
-    // (a retry, or a second in-flight pass) must write nothing.
-    let status = 'open'
-    getCommitmentByMemoryId.mockImplementation(async () => ({
-      id: COMMITMENT,
-      memoryId: MEMORY,
-      status,
-    }))
-    dbTransitionCommitment.mockImplementation(async () => {
-      status = 'resolved'
-      return { id: COMMITMENT, status: 'resolved' }
-    })
-
-    const first = await resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)
-    const second = await resolveForClosedRun(USER, MEMORY, 'worker', RUN_ID, EPOCH)
-
-    expect(first).toBe('resolved')
-    expect(second).toBe('already-resolved')
-    expect(dbTransitionCommitment).toHaveBeenCalledOnce()
   })
 })
 

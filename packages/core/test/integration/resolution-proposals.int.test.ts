@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Integration — resolution proposals (issue #229) through core against the real
-// runtime role: the closer's repo stages one, the review list pages it beside
+// runtime role: a stored closer-sourced row is paged, the review list pages it beside
 // the other kinds, accept resolves the commitment AS THE REVIEWER through the
 // shipped resolve path, and reject leaves the commitment open.
 import { closeDb } from '@3ngram/db'
@@ -14,7 +14,6 @@ import {
 } from '../../../db/test/integration/helpers.js'
 import { acceptProposalAnyKind, rejectProposalAnyKind } from '../../src/admin/proposals.js'
 import { listProposalsPage } from '../../src/admin/proposals-page.js'
-import { dbSessionCloserRepo } from '../../src/admin/session-closer.js'
 import { remember } from '../../src/write/remember.js'
 
 const ACTOR: ActorKind = 'user_mcp'
@@ -53,9 +52,12 @@ async function staged(topic: string): Promise<{ memoryId: string; proposalId: st
     ACTOR,
   )
   const run = await seedRun(userA)
-  expect(await dbSessionCloserRepo.propose(userA, run, [{ memoryId, probability: 0.7 }])).toBe(1)
-  // A second pass over the same commitment stages nothing new.
-  expect(await dbSessionCloserRepo.propose(userA, run, [{ memoryId, probability: 0.8 }])).toBe(0)
+  // A closer-sourced row stored before the closer was removed.
+  await ownerPool.query(
+    `INSERT INTO resolution_proposals (user_id, memory_id, source, session_run_id, probability)
+     VALUES ($1, $2, 'closer', $3, 0.7)`,
+    [userA, memoryId, run],
+  )
   const page = await listProposalsPage(userA, { status: 'proposed', limit: 10 })
   const proposal = page.resolutionProposals.find((p) => p.memoryId === memoryId)
   if (proposal === undefined) throw new Error('expected a staged resolution proposal')
@@ -115,5 +117,84 @@ describe('resolution proposals through core (issue #229)', () => {
     const decided = await rejectProposalAnyKind(userA, proposalId)
     expect(decided).toMatchObject({ kind: 'resolution', proposal: { status: 'rejected' } })
     expect(await commitmentStatus(memoryId)).toBe('open')
+  })
+})
+
+describe('evidence resolution proposals through core (issue #662)', () => {
+  const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+  const OBSERVED = '2026-12-16T09:30:00.000Z'
+
+  // The row is written directly, as the staging route writes it, so these
+  // tests pin the review path alone (the route: evidence-stage.int.test.ts).
+  async function evidenceStaged(topic: string): Promise<{ memoryId: string; proposalId: string }> {
+    const { id: memoryId } = await remember(
+      userA,
+      { memoryType: 'commitment', topic, content: `${topic} — fixture`, doneWhen: PR },
+      ACTOR,
+    )
+    const r = await ownerPool.query(
+      `INSERT INTO resolution_proposals
+         (user_id, memory_id, source, evidence_reference, evidence_state, evidence_observed_at)
+       VALUES ($1, $2, 'evidence', $3, 'merged', $4) RETURNING id`,
+      [userA, memoryId, PR, OBSERVED],
+    )
+    return { memoryId, proposalId: (r.rows[0] as { id: string }).id }
+  }
+
+  async function lastReason(memoryId: string): Promise<string | null | undefined> {
+    const r = await ownerPool.query(
+      'SELECT last_resolution_reason FROM commitments WHERE memory_id = $1',
+      [memoryId],
+    )
+    return (r.rows[0] as { last_resolution_reason: string | null } | undefined)
+      ?.last_resolution_reason
+  }
+
+  it('lists an evidence proposal as kind resolution with its source and evidence', async () => {
+    const { memoryId, proposalId } = await evidenceStaged('land the evidence check')
+    const page = await listProposalsPage(userA, { status: 'proposed', limit: 10 })
+    expect(page.totals.resolution).toBe(1)
+    expect(page.resolutionProposals).toEqual([
+      expect.objectContaining({
+        id: proposalId,
+        memoryId,
+        source: 'evidence',
+        sessionRunId: null,
+        probability: null,
+        evidenceReference: PR,
+        evidenceState: 'merged',
+        evidenceObservedAt: new Date(OBSERVED),
+      }),
+    ])
+  })
+
+  it('accept resolves the commitment with the evidence as its resolution reason', async () => {
+    const { memoryId, proposalId } = await evidenceStaged('merge the read path')
+    const decided = await acceptProposalAnyKind(userA, proposalId, ACTOR)
+    expect(decided).toMatchObject({
+      kind: 'resolution_applied',
+      proposal: { source: 'evidence', status: 'applied' },
+      commitmentStatus: 'resolved',
+    })
+    expect(await commitmentStatus(memoryId)).toBe('resolved')
+    expect(await lastReason(memoryId)).toBe('PR B3dmar/3ngram#660 merged 2026-12-16')
+  })
+
+  it('a closer accept still records no reason', async () => {
+    const { memoryId, proposalId } = await staged('close the session')
+    await acceptProposalAnyKind(userA, proposalId, ACTOR)
+    expect(await commitmentStatus(memoryId)).toBe('resolved')
+    expect(await lastReason(memoryId)).toBeNull()
+  })
+
+  it('reject marks it rejected and leaves the commitment open, with no reason', async () => {
+    const { memoryId, proposalId } = await evidenceStaged('decline the evidence')
+    const decided = await rejectProposalAnyKind(userA, proposalId)
+    expect(decided).toMatchObject({
+      kind: 'resolution',
+      proposal: { source: 'evidence', status: 'rejected' },
+    })
+    expect(await commitmentStatus(memoryId)).toBe('open')
+    expect(await lastReason(memoryId)).toBeNull()
   })
 })

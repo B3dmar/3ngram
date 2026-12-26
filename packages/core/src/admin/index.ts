@@ -18,6 +18,26 @@ export {
   type InlineFacets,
 } from './environment.js'
 export {
+  EvidenceStageRefusedError,
+  type MemoryReferenceVerdict,
+  memoryReferenceVerdict,
+  type StageEvidenceOutcome,
+  stageEvidenceProposal,
+} from './evidence-proposals.js'
+export {
+  criteriaSha256,
+  type ForgettingCriteriaDigestOptions,
+  type ForgettingCriteriaShapeName,
+  type ForgettingCriteriaShapeOverride,
+} from './forgetting-judgment.js'
+export {
+  decidePairFromReading,
+  extractGroundedQuote,
+  type PairDecisionResult,
+  type PairReadingInput,
+  type PairRuleAction,
+} from './forgetting-pair-rule.js'
+export {
   dbForgettingRepo,
   type ForgettingCandidates,
   type ForgettingPassOptions,
@@ -35,6 +55,8 @@ export {
 export {
   dbGcClientsRepo,
   GC_CLIENT_IDLE_DAYS,
+  GC_CODE_PURGE_BATCH,
+  GC_CODE_PURGE_MAX_BATCHES,
   type GcClientsOptions,
   type GcClientsRepo,
   type GcClientsResult,
@@ -72,31 +94,6 @@ export {
   type ProposalsPageQuery,
 } from './proposals-page.js'
 export {
-  CLOSER_ACTOR_KIND,
-  CLOSER_EVENTS_PAGE_SIZE,
-  CLOSER_MAX_OUTPUT_TOKENS,
-  CLOSER_OPERATION,
-  type CloserClaim,
-  type CloserEventPage,
-  type CloserEventSummary,
-  type CloserFinish,
-  type CloserOptions,
-  type CloserResult,
-  type CloserSessionInput,
-  type CloserSkipReason,
-  type CloserUsage,
-  CloserVerdictError,
-  COMPLETION_PRICE_USD_PER_TOKEN,
-  closeSessionRun,
-  completionCostUsd,
-  dbSessionCloserRepo,
-  isCloserEligible,
-  renderCloserPrompt,
-  type SessionCloserRepo,
-  selectResolvable,
-} from './session-closer.js'
-export {
-  type CloserEnqueueRequest,
   dbSessionSweepRepo,
   type SessionSweepOptions,
   type SessionSweepRepo,

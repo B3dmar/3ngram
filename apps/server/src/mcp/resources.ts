@@ -51,9 +51,10 @@ export const MEMORY_RESOURCE_TEMPLATE = 'threengram://memory/{id}'
  * essentially never does, and sharing one number means whoever retunes
  * deployment freshness silently retunes memory caching too.
  *
- * 24 hours is long precisely because the projection below carries nothing that
- * can change (see MEMORY_RESOURCE_FIELDS). The bound on how long it can be is
- * the PII-erasure path, which rewrites content — that is closed by erasure
+ * 24 hours is long because the projection below carries no lifecycle state (see
+ * MEMORY_RESOURCE_FIELDS). One accepted limit: a `revise` move changes `scope`
+ * and `project`, so a client honouring the hint can show the previous filing
+ * until the TTL ends. The bound on how long it can be is the PII-erasure path, which rewrites content — that is closed by erasure
  * revoking every OAuth token in the same transaction, so a `private` entry
  * cannot be reused by a caller whose token no longer authenticates.
  */
@@ -81,11 +82,10 @@ export const FACETS_RESOURCE_CACHE_TTL_MS = 60_000
 const memoryIdSchema = z.uuid()
 
 /**
- * The IMMUTABLE PROJECTION — the entire reason the TTL can be long.
+ * The LIFECYCLE-FREE PROJECTION — the reason the TTL can be long.
  *
- * These are the columns no ordinary write path can change. Enumerating every
- * UPDATE against `memories` (revise, import, proposals-apply, embedding
- * backfill, account-delete) shows the rest is lifecycle state.
+ * No write path changes these columns, with two exceptions: account erasure
+ * (`content`, `topic`) and a `revise` move (`scope`, `project`).
  *
  * `status`, `validTo`, `commitmentStatus`, and `tags` are OMITTED ON PURPOSE.
  * They are exactly what supersession, archiving, and `resolve` move. Adding any
@@ -128,7 +128,7 @@ export function registerResources(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Memory',
       description:
-        'The stored body of one memory by id, addressed as threengram://memory/{id}. Carries only the fields that never change after write (content, topic, type, scope, project, recordedAt) so it can be cached; lifecycle state (status, validity, commitment status, tags) is deliberately absent — read search or get_memories for that.',
+        'The stored body of one memory by id, addressed as threengram://memory/{id}. Carries content, topic, type, scope, project and recordedAt, and is cacheable; a refile changes scope and project, so a cached body can show the previous filing for up to 24 hours. Lifecycle state (status, validity, commitment status, tags) is deliberately absent — read search or get_memories for that and for current filing.',
       mimeType: 'application/json',
       // cacheScope MUST be private: this is tenant data, and the spec is
       // explicit that a `public` result from an authenticated endpoint may be

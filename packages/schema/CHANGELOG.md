@@ -1,5 +1,76 @@
 # @3ngram/schema
 
+## 0.21.0
+
+### Minor Changes
+
+- 08a0921: MCP `search` can name one clearly stronger match that a type or project filter excluded, in a new optional `outsideFilter` field (id, type, topic, score, scope and project; no content). Off by default behind `SEARCH_OUTSIDE_FILTER_HINT_ENABLED`; `hits`, ranking and paging are unchanged, and the pointer never crosses the scope filter.
+
+### Patch Changes
+
+- 9100a04: Require an explicit tenant-owned `sessionRunId` to attach, heartbeat, or resurrect a session run on native memory writes (`attachSingleOpen` removed). Omitting `sessionRunId` now behaves like `null`: writes save unattributed without borrowing or refreshing any unrelated open run (including across sole-open foreground runs, `2 -> 1` close/expiry transitions, and `project: null`), resolution/retention proposal acceptance passes `sessionRunId: null`, and `3ngram remember` defaults `sessionRunId` to `null` with a new optional `--session-run-id <uuid>` flag.
+
+## 0.20.0
+
+### Minor Changes
+
+- f017aeb: Remove the session closer's database layer (session-closer deprecation step 3, issue #673). `@3ngram/db` drops `session-closer.ts` and `session-triage.ts` (`listCloserCandidates`, `CloserCandidate`, `claimSessionTriage`, `finishSessionTriage`, `recordCloserFailure`, `readCloserSession`, `expireStaleExcerpts`, `closerBackoffDelayMs`, `CLOSER_ELIGIBLE_STATUSES`, `beginSessionTriage`, `completeSessionTriage`, `evaluateTriageEntry` and their types); `sweepExpiredLeases` and `sweepFloor` stay, now in `session-sweep.ts`, and return `SweptSession`. Attaching provenance or reopening a run no longer re-arms triage or resets the closer backoff. `last_message_excerpt` leaves the Drizzle schema and every read and write; the export keeps a `lastMessageExcerpt` key that is always `null`. `@3ngram/schema` drops the triage begin/complete and attempts schemas, `closerVerdictSchema`, `sessionCloserJobDataSchema`, `sessionCloserJobId`, `CLOSER_BACKOFF_*`, `SESSION_EXCERPT_TTL_MS` and `MAX_TRIAGE_TURN_COUNT`. `sweepSessions` only closes lease-expired runs: its result loses `excerptsExpired`, and the worker's sweep log line loses that field. **Run migration `0060` before deploying this release:** it sets every stored excerpt to `NULL` and keeps FORCE row level security on `agent_sessions`. It takes a brief exclusive lock on `agent_sessions` and sets `lock_timeout = '5s'` for the migration transaction; if the lock is not granted in time the whole batch fails and rolls back, so retry it off-peak. It does not drop the column, because the previous release's code still names it while the new schema is live ahead of the deploy; the next release drops it. The UPDATE clears the live rows only: old row versions, WAL and point-in-time restore history keep earlier excerpts until vacuum or your retention removes them.
+
+## 0.19.0
+
+### Minor Changes
+
+- 8db62af: Closer deprecation, step 2, shipped as two pull requests in one release. The Stop hook (`3ngram-hook stop`, #679) no longer sends the turn's `last_assistant_message`: the heartbeat body is the session's natural key and nothing else. The heartbeat route (#678) (`POST /api/v1/agent-sessions/heartbeat`) now ignores `lastMessageExcerpt` and never writes `agent_sessions.last_message_excerpt`, so a new session carries no excerpt. The key is still accepted, with no length bound and no minimum, because a hook installed before this release keeps sending it and a rejection would cost that turn its lease refresh. Rows written earlier keep their excerpt until the sweep or the closer clears it. The heartbeat also stops taking the shared account-lifecycle lock, since it writes no user content. Operators: deploy this only once `SESSION_CLOSER_ENABLED` is off, because with the closer on, sessions opened afterwards reach it with no excerpt. Step 3 removes the closer, the Stop nudge, the triage routes and the column. The plan is in `docs/concepts/session-continuity.mdx`, under Deprecation.
+- 3bbe17f: `briefing` output V6 (MCP and REST, issue #662) adds `pendingProposals`: the proposals `review_proposals` lists as pending, counted by kind (`edge`, `fact`, `resolution`, `retention`) for the whole account in one bounded statement, each count saturating at 1,000. An overdue commitment whose `doneWhen` evidence has a pending resolution proposal carries `pendingResolution` (`reference`, `observedState`, `observedAt`), and the expiry sweep no longer expires such a commitment, so it waits in the overdue section for review. The shipped V5 output schema is unchanged.
+- 477b3be: `GET /api/v1/commitments/done-when` (issue #662) lists the caller's open and waiting commitments that have a `doneWhen`, oldest `updatedAt` first, at most 25 per page, with a `nextCursor` to continue on the next read. It returns ids, statuses and the stored reference, never content, and is what the local evidence check reads.
+- c876eb1: A commitment's `doneWhen` is now readable (issue #662).
+  - `briefing` commitment and overdue items carry it, as stored or `null`, through the new briefing output V5.
+  - `get_memories` items with a commitment row carry it beside `commitmentStatus`, through output V2.
+  - The shipped V4 and V1 schemas are unchanged.
+  - REST `GET /api/v1/briefing` and `GET /api/v1/memories/{id}` return it on the same terms, and the OpenAPI document moves to the composed schemas.
+  - `3ngram-hook commitments show` includes `doneWhen` in the commitment detail. When the server does not send it, the field is `null` and is also listed under `missing`.
+- 0df1b35: `review_proposals` lists evidence resolution proposals (issue #662) through the new output V5.
+  - A resolution record is now a union on `source`. A `closer` record is the shipped record plus `source`. An `evidence` record carries the `doneWhen` reference checked, the done state observed and when it was observed, and has no run or probability.
+  - Accepting an evidence proposal resolves the commitment with the evidence as its resolution reason, for example `PR B3dmar/3ngram#660 merged 2026-12-16` (`evidenceResolutionReason` in `@3ngram/schema`).
+  - Rejecting one marks it rejected and leaves the commitment open.
+  - The input, the tool description and the shipped V4 schema are unchanged.
+  - `resolveCommitmentByMemoryId` takes an optional resolution reason.
+  - The `resolution_proposals` row types its `source` and `evidenceState`.
+- fa8158b: Add `POST /api/v1/resolution-proposals/evidence`, which stages a resolution proposal from a commitment's `doneWhen` evidence (issue #662). The server refuses unless the commitment is open or waiting, its `doneWhen` equals the reference, the state is the reference kind's done state (a PR merged, an issue completed, a memory resolved) and the observation is at most five minutes ahead of the server clock. A memory reference is read by the server, which ignores the claimed state: a resolved commitment or a blocker that `resolve` archived is done, and a superseded memory is refused with its successor's id. A pending proposal of either source is returned instead of staging another, and a decided (commitment, reference, state) is never staged again. The owner accepts or rejects the proposal in `review_proposals`; nothing resolves automatically.
+- a406dc8: Storage for commitment done-conditions (issue #662). Migration 0059 adds `commitments.done_when`, an optional explicit done-condition: a GitHub issue or pull request URL, or the memory id of a commitment or blocker. The value rule is `doneWhenSchema` in `@3ngram/schema`. `resolution_proposals` gains a `source` (`closer` for every existing row, or `evidence`) and the evidence columns `evidence_reference`, `evidence_state` and `evidence_observed_at`. `session_run_id` and `probability` are now required only for closer rows, which a generated CHECK enforces. A new unique index means a rejected evidence proposal is never staged again for the same commitment, reference and state. Account erasure clears `done_when` and the evidence reference. The account data export now includes `doneWhen` on commitments, and `source` plus the evidence fields on resolution proposals. No tool or route writes these columns yet, and only the export reads them.
+- 5d09455: `remember` and `revise` accept a commitment's `doneWhen` (issue #662): a GitHub issue or pull request URL of one exact shape, or the memory id of a commitment or blocker in the same account. A memory id that names nothing of the caller's is rejected as invalid input with one fixed message, the same for another account's id as for a missing one, and the whole write rolls back. `revise` now also accepts `dueAt`. On a commitment successor, an omitted `dueAt` or `doneWhen` keeps the carried value, `null` clears it, and a value replaces it. Promoting a memory into a commitment sets both. A value on a non-commitment is rejected on both tools, and `null` is accepted on any type. REST takes the same fields on `POST /api/v1/memories` and `POST /api/v1/memories/{id}/revise`.
+
+### Patch Changes
+
+- 4821682: Import timestamps now reject more than three fractional-second digits. A string such as `2026-01-01T00:00:00.123456Z` was silently truncated to milliseconds when it became a `Date`; it now fails validation with the same limit the fact-write path advertises. A `Date` value and strings with up to three digits are unchanged. An importer that passes microsecond timestamps must send at most three fractional digits (for example Python `isoformat(timespec='milliseconds')`).
+- 0240c51: An over-cap `remember`/`revise` (`content`, or a `facts[].value`) is now refused with a message that names the field, its length after trim, the cap and the overshoot, over MCP and REST (REST carries it in `detail`). The cap and the published input schemas are unchanged (#454).
+
+## 0.18.0
+
+### Minor Changes
+
+- 5e331fc: Add the `account_grants` table (migration `0058`): which other accounts a login may authorize a connector for, with the display label the account picker shows. The engine stores these rows for a deployment's `resolveActAs` hook and never reads them to make a decision; self-host has no hook and writes no row.
+  
+  The runtime role gets no privilege on the table. Four `SECURITY DEFINER` functions are the only way in: `auth_list_account_grants` (live accounts with a verified email, for the login or an unbound caller), `auth_grant_account` and `auth_withdraw_account` (unbound callers only), and `auth_drop_account_grants` (an erased user's rows). `@3ngram/schema` exports `MAX_ACCOUNT_GRANT_LABEL_LENGTH` (120) and `accountGrantLabelSchema`; the label CHECK is generated from that bound.
+  
+  After migrating, run `provision-roles.sql` again: it grants the runtime role EXECUTE on the four functions.
+
+## 0.17.0
+
+### Minor Changes
+
+- 301ba16: A password change can now also disconnect every connected app (#571). `POST /auth/change-password` accepts an optional boolean `revokeOauthGrants`. When true, the same transaction that changes the password also revokes the login's live OAuth tokens and deletes its authorization codes, its own and those it authorized for other accounts, as a password reset always does. Absent or false, a password change behaves as before and connected apps stay connected. API keys are not touched either way; a reset is still the path that revokes everything.
+  
+  Operators: migration `0054` adds the `auth_revoke_login_grants` function, and `provision-roles.sql` grants the runtime role EXECUTE on it. Apply the role provisioning after migrating, as for earlier resolver functions; until then a change-password request that sets the flag fails and changes nothing, and requests without it are unaffected.
+  
+  `changePasswordAndRevokeOthers` (core) takes an optional `{ revokeOauthGrants }` and `rotatePasswordAndRevokeOthers` (db) an optional fifth argument.
+- d106fee: The consent page now has an account picker (#506). A login that the act-as hook grants other accounts, and that submits correct credentials without an `account`, gets no code yet: `POST /oauth/authorize` answers `200` with a page listing its own account first and then the granted ones, nothing preselected. Choosing one posts the form again with the chosen `account` and a `login_proof` in place of the credentials, and the code is minted through the existing path, with the choice re-resolved through the hook. The proof is the five-minute signed token from `signLoginProof`; a proof that does not hold (forged, expired, signed for another request, or older than a password reset or change) gets the wrong-password answer and no code. It is not single use within its five minutes.
+  
+  Behaviour change for a deployment with a `resolveActAs` hook: such a login used to get a code for itself straight away, and the hook is now also asked once on every credentials POST that names no account (a throw there fails that consent). A consent POST that already names an `account`, a login the hook grants nothing, and a deployment with no hook are unchanged.
+  
+  `consentSubmissionSchema` in `@3ngram/schema` is now a union: credentials (as before), or `login_proof` with a required `account`. `@3ngram/core/auth` adds `redeemLoginProof`, which verifies a proof and returns the login for the mint only while the stored password hash is still the verified one and sign-in is not disabled, plus `resolvePickerTargets` and `pickerChoiceAccount`, the picker's two account rules. `@3ngram/db` adds `getSignInPasswordHashById`. No migration.
+- 7488468: Add the optional `resolveActAs` hook to the server `Extension` (#506). When a deployment supplies it, the consent POST accepts an optional `account` id: after the credential check the server re-resolves the accounts the login may authorize and mints the code for that account, with the login recorded as the grant's actor. An account the hook does not return, an unknown id and a deployment with no hook all get `403 access_denied` and no code. Without `account` the flow is unchanged, and self-host behaviour does not change. `@3ngram/core/auth` exports `resolveConsentSubject`, `ActAsResolver`, `ActAsTarget` and `ConsentSubject`. A granted account that has since been deleted gets the same refusal. The issuance observer passed to `createOAuthServerProvider` can no longer fail an exchange that has already committed (#548).
+
 ## 0.16.1
 
 ### Patch Changes

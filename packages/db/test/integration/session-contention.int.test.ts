@@ -18,7 +18,7 @@
 import { SESSION_LEASE_MS } from '@3ngram/schema'
 import { sql } from 'drizzle-orm'
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { ERASED_PII, eraseAccountData } from '../../src/account-delete.js'
+import { eraseAccountData } from '../../src/account-delete.js'
 import { lockSessionAttach, type TenantTx, withTenant } from '../../src/client.js'
 import { writeMemory } from '../../src/memory-write.js'
 import { closeSession, heartbeatSession, openSession } from '../../src/session-lifecycle.js'
@@ -77,13 +77,12 @@ interface SessionState {
   last_seen_at: Date
   activation_epoch: number
   project: string | null
-  last_message_excerpt: string | null
 }
 
 /** COMMITTED state, read on the owner pool outside every test transaction. */
 async function committed(id = RUN): Promise<SessionState> {
   const r = await ownerPool.query(
-    `SELECT closed_at, last_seen_at, activation_epoch, project, last_message_excerpt
+    `SELECT closed_at, last_seen_at, activation_epoch, project
        FROM agent_sessions WHERE id = $1`,
     [id],
   )
@@ -92,9 +91,6 @@ async function committed(id = RUN): Promise<SessionState> {
 
 const attachKnown = (now = NOW) =>
   track(withTenant(uid, (tx) => resolveSessionProvenance(tx, uid, { sessionRunId: RUN, now })))
-
-const attachOmitted = (now = NOW) =>
-  track(withTenant(uid, (tx) => resolveSessionProvenance(tx, uid, { project: PROJECT, now })))
 
 const startErase = () => track(withTenant(uid, (tx) => eraseAccountData(tx, uid, NOW)))
 
@@ -216,7 +212,7 @@ describe('attach vs explicit close (claim 2)', () => {
   })
 })
 
-describe('omitted-id attach: zero/one/many holds at commit (claim 3)', () => {
+describe('omitted and null sessionRunId do not lock or attach (claim 3)', () => {
   const openSecond = (tx: TenantTx) =>
     openSession(
       tx,
@@ -231,55 +227,36 @@ describe('omitted-id attach: zero/one/many holds at commit (claim 3)', () => {
       NOW,
     )
 
-  it('an in-flight open of a second session makes the attach wait, then count many', async () => {
-    await seedSession({ lastSeenAt: NOW })
+  it('omitted and null complete immediately while openSession holds the attach lock', async () => {
+    const seen = new Date(NOW.getTime() - 60_000)
+    await seedSession({ lastSeenAt: seen })
     const opener = holdOpen(uid, openSecond)
     await opener.ready
 
-    const attach = attachOmitted()
-    await waitForLockWait({ locktype: 'advisory', blockedBy: opener.pid })
-    await assertPending(attach, 'attach')
+    await expect(
+      withTenant(uid, (tx) => resolveSessionProvenance(tx, uid, { project: PROJECT, now: NOW })),
+    ).resolves.toBeUndefined()
+    await expect(
+      withTenant(uid, (tx) =>
+        resolveSessionProvenance(tx, uid, { sessionRunId: null, project: PROJECT, now: NOW }),
+      ),
+    ).resolves.toBeUndefined()
 
     await opener.commit()
-    // Two leased-open sessions in the project at commit: ambiguous, so the
-    // write lands unattributed and refreshes neither lease.
-    expect(await attach).toBeUndefined()
-    expect((await committed()).last_seen_at.toISOString()).toBe(NOW.toISOString())
+    expect((await committed()).last_seen_at.toISOString()).toBe(seen.toISOString())
   })
 
-  it('an attach that counted one holds that count until commit: a concurrent open queues', async () => {
-    await seedSession({ lastSeenAt: NOW })
-    const attach = holdOpen(uid, (tx) =>
-      resolveSessionProvenance(tx, uid, { project: PROJECT, now: NOW }),
-    )
-    expect(await attach.ready).toBe(RUN)
-
-    const opener = withTenant(uid, openSecond)
-    await waitForLockWait({ locktype: 'advisory', blockedBy: attach.pid })
-    await assertPending(opener, 'open')
-    const open = await ownerPool.query(
-      `SELECT count(*)::int AS n FROM agent_sessions WHERE user_id = $1 AND closed_at IS NULL`,
-      [uid],
-    )
-    expect((open.rows[0] as { n: number }).n).toBe(1)
-
-    await attach.commit()
-    expect((await opener).created).toBe(true)
-  })
-
-  it('a close holding the only open row makes the attach wait, then attribute nothing', async () => {
+  it('omitted sessionRunId completes immediately while close holds the sole open row', async () => {
     const seen = new Date(NOW.getTime() - 60_000)
     await seedSession({ lastSeenAt: seen })
     const close = holdOpen(uid, (tx) => closeSession(tx, uid, KEY, NOW))
     await close.ready
 
-    const attach = attachOmitted()
-    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: close.pid })
-    await assertPending(attach, 'attach')
+    await expect(
+      withTenant(uid, (tx) => resolveSessionProvenance(tx, uid, { project: PROJECT, now: NOW })),
+    ).resolves.toBeUndefined()
 
     await close.commit()
-    expect(await attach).toBeUndefined()
-    // No heartbeat onto the session the tenant just ended.
     expect((await committed()).last_seen_at.toISOString()).toBe(seen.toISOString())
   })
 })
@@ -313,7 +290,10 @@ describe('attach vs account erasure lock order (claim 4)', () => {
   })
 })
 
-describe('heartbeat excerpt vs account erasure (claim 5)', () => {
+describe('heartbeat vs account erasure (claim 5)', () => {
+  // Closer deprecation step 2: the heartbeat ignores `lastMessageExcerpt` and so
+  // writes no user content. It takes no account-lifecycle lock, which is what
+  // these two tests pin from both orders; erasure's redaction stays final.
   const EXCERPT = 'the agent said something'
   const beat = (now: Date) =>
     track(
@@ -322,37 +302,39 @@ describe('heartbeat excerpt vs account erasure (claim 5)', () => {
       ),
     )
 
-  it('a heartbeat holding the shared lifecycle lock makes erasure wait', async () => {
+  it('a heartbeat holding no lifecycle lock does not make erasure wait on it', async () => {
     await seedSession({ lastSeenAt: NOW })
-    // Park the heartbeat AFTER it took the shared lock: it reaches its row
-    // UPDATE and queues behind this row lock.
+    // Park the heartbeat at its row UPDATE. It never took the shared lifecycle
+    // lock, so erasure's exclusive request is blocked by the row only.
     const pause = holdRow()
     await pause.ready
     const heartbeat = beat(new Date(NOW.getTime() + 1_000))
-    const [beatPid] = await waitForLockWait({ locktype: ROW_LOCK, blockedBy: pause.pid })
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: pause.pid })
 
+    // Erasure takes the lifecycle lock EXCLUSIVELY before its row UPDATE. Reaching
+    // the row wait (two row waiters) proves the heartbeat held no lifecycle lock:
+    // had it, erasure would be parked on the advisory lock instead.
     const erase = startErase()
-    await waitForLockWait({ locktype: 'advisory', blockedBy: beatPid })
-    await assertPending(erase, 'erase')
+    await waitForLockWait({ locktype: ROW_LOCK, count: 2 })
 
     await pause.commit()
-    await heartbeat
-    await erase
-    // Erasure ran strictly after the content write, so it is the final one.
-    expect((await committed()).last_message_excerpt).toBe(ERASED_PII)
+    await Promise.all([heartbeat, erase])
+    // Erasure's redaction is the last write either way. The assertion that tells
+    // the old behaviour from the new is the two-waiter ROW_LOCK wait above.
+    expect((await committed()).project).toBeNull()
   })
 
-  it('a heartbeat waiting behind an uncommitted erasure drops its excerpt', async () => {
+  it('a heartbeat waiting behind an uncommitted erasure writes no content', async () => {
     await seedSession({ lastSeenAt: NOW })
     const erase = holdOpen(uid, (tx) => eraseAccountData(tx, uid, NOW))
     await erase.ready
 
     const heartbeat = beat(new Date(NOW.getTime() + 1_000))
-    await waitForLockWait({ locktype: 'advisory', blockedBy: erase.pid })
+    await waitForLockWait({ locktype: ROW_LOCK, blockedBy: erase.pid })
     await assertPending(heartbeat, 'heartbeat')
 
     await erase.commit()
     await heartbeat
-    expect((await committed()).last_message_excerpt).toBe(ERASED_PII)
+    expect((await committed()).project).toBeNull()
   })
 })

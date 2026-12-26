@@ -13,25 +13,14 @@ export type {
   AgentSessionRow,
   AgentSessionRunResponse,
   AgentSessionSource,
-  AgentSessionTriageBeginInput,
-  AgentSessionTriageBeginResponse,
-  AgentSessionTriageCompleteInput,
-  AgentSessionTriageCompleteResponse,
-  AgentSessionTriageStatus,
   BriefedMemory,
-  CloserVerdict,
   DebriefPromptQueryInput,
   DebriefPromptResponse,
   HarnessSessionId,
-  SessionCloserJobData,
   SessionEvent,
   SessionEventsQueryInput,
   SessionEventsResponse,
   SessionProvenancePayload,
-  SessionTriageAttemptsResponse,
-  TriageAttemptLogEntry,
-  TriageDeclineReason,
-  TriageOutcomeStatus,
 } from './agent-sessions.js'
 export {
   agentNameSchema,
@@ -45,15 +34,7 @@ export {
   agentSessionRowSchema,
   agentSessionRunResponseSchema,
   agentSessionSourceSchema,
-  agentSessionTriageBeginBodySchema,
-  agentSessionTriageBeginResponseSchema,
-  agentSessionTriageCompleteBodySchema,
-  agentSessionTriageCompleteResponseSchema,
-  agentSessionTriageStatusSchema,
   briefedMemorySchema,
-  CLOSER_BACKOFF_BASE_MS,
-  CLOSER_BACKOFF_MAX_MS,
-  closerVerdictSchema,
   DEFAULT_SESSION_EVENTS_LIMIT,
   debriefPromptQuerySchema,
   debriefPromptResponseSchema,
@@ -63,21 +44,12 @@ export {
   MAX_SESSION_EVENTS_LIMIT,
   MAX_SESSION_EXCERPT_LENGTH,
   MAX_SESSION_SWEEP_BATCH,
-  MAX_TRIAGE_ATTEMPT_LOG,
-  MAX_TRIAGE_TURN_COUNT,
-  SESSION_EXCERPT_TTL_MS,
   SESSION_LEASE_MS,
   SESSION_SWEEP_GRACE_MS,
-  sessionCloserJobDataSchema,
-  sessionCloserJobId,
   sessionEventSchema,
   sessionEventsQuerySchema,
   sessionEventsResponseSchema,
   sessionProvenancePayloadSchema,
-  sessionTriageAttemptsResponseSchema,
-  triageAttemptLogEntrySchema,
-  triageDeclineReasonSchema,
-  triageOutcomeStatusSchema,
 } from './agent-sessions.js'
 export type {
   ApiKeyId,
@@ -101,6 +73,7 @@ export type {
   VerifyEmailInput,
 } from './auth.js'
 export {
+  accountGrantLabelSchema,
   apiKeyIdSchema,
   authorizeRequestSchema,
   changePasswordInputSchema,
@@ -112,6 +85,7 @@ export {
   hasForbiddenUriCharacter,
   issueApiKeyInputSchema,
   loginInputSchema,
+  MAX_ACCOUNT_GRANT_LABEL_LENGTH,
   oauthClientIdParamSchema,
   oauthClientRegistrationMethodSchema,
   redirectUriSchema,
@@ -162,6 +136,20 @@ export {
   MAX_HANDOFF_SECTION_CEILING,
   scopeProjectSelectorSchema,
 } from './briefing-bounds.js'
+// --- pending proposals and evidence-aware aging in briefing (issue #662) ---
+export type {
+  BriefingOverdueCommitmentOutput,
+  BriefingToolOutputV6,
+  PendingProposalCounts,
+  PendingResolution,
+} from './briefing-pending.js'
+export {
+  briefingOverdueCommitmentSchema,
+  briefingToolOutputV6Schema,
+  MAX_PENDING_PROPOSAL_COUNT,
+  pendingProposalCountsSchema,
+  pendingResolutionSchema,
+} from './briefing-pending.js'
 export type { BudgetStatusResponse, PlanTier } from './budget.js'
 export { budgetStatusResponseSchema, PLAN_TIERS, planTierSchema } from './budget.js'
 export type {
@@ -213,9 +201,76 @@ export {
   environmentFacetsSchema,
   MAX_INLINE_FACET_LABELS,
 } from './describe-environment.js'
+export type {
+  DoneWhen,
+  DoneWhenReference,
+  EvidenceDoneState,
+  ResolutionProposalSource,
+} from './done-when.js'
+export {
+  DONE_STATE_BY_REFERENCE_KIND,
+  doneWhenSchema,
+  evidenceDoneStateSchema,
+  evidenceResolutionReason,
+  GITHUB_DONE_WHEN_PATTERN,
+  MAX_DONE_WHEN_LENGTH,
+  parseDoneWhen,
+  RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE,
+  resolutionProposalSourceSchema,
+} from './done-when.js'
+// --- the local evidence check's read (issue #662, criterion 8) ---
+export {
+  type DoneWhenCheckItem,
+  type DoneWhenCheckQuery,
+  type DoneWhenCheckResponse,
+  doneWhenCheckCursorSchema,
+  doneWhenCheckItemSchema,
+  doneWhenCheckQuerySchema,
+  doneWhenCheckResponseSchema,
+  MAX_DONE_WHEN_CHECK_BATCH,
+} from './done-when-check.js'
+// --- doneWhen read path (issue #662) — appended block ---
+export type {
+  BriefingCommitmentV2Output,
+  BriefingToolOutputV5,
+  GetMemoriesItemV2Output,
+  GetMemoriesOutputV2,
+  MemoryDetailV2,
+} from './done-when-read.js'
+export {
+  briefingCommitmentV2Schema,
+  briefingToolOutputV5Schema,
+  getMemoriesItemV2Schema,
+  getMemoriesOutputV2Schema,
+  memoryDetailV2Schema,
+} from './done-when-read.js'
+// --- the evidence staging route (issue #662) ---
+export type {
+  EvidenceRefusal,
+  StageEvidenceProposalBody,
+  StageEvidenceProposalResponse,
+} from './evidence-stage.js'
+export {
+  EVIDENCE_OBSERVED_AT_MAX_SKEW_MS,
+  evidenceRefusalSchema,
+  evidenceRefusalText,
+  stageEvidenceProposalBodySchema,
+  stageEvidenceProposalResponseSchema,
+} from './evidence-stage.js'
 // --- get_facts range read: time-series reads over bi-temporal facts ---
-export type { FactsQueryArgsV2, FactsQueryInputV2, FactsRangeInput } from './facts-range.js'
-export { factsQueryInputV2Schema, factsRangeSchema } from './facts-range.js'
+export type {
+  FactOutputV2,
+  FactsQueryArgsV2,
+  FactsQueryInputV2,
+  FactsRangeInput,
+  FactsToolOutputV2,
+} from './facts-range.js'
+export {
+  factsQueryInputV2Schema,
+  factsRangeSchema,
+  factsToolOutputV2Schema,
+  factV2Schema,
+} from './facts-range.js'
 // --- get_memories batched bounded-content read (MCP tool IO) ---
 export type {
   GetMemoriesArgs,
@@ -378,12 +433,20 @@ export {
   searchToolOutputSchema,
   writtenMemorySchema,
 } from './mcp.js'
-export type { ActorKind, EdgeType, EventKind, MemoryStatus, MemoryType } from './memory.js'
+export type {
+  ActorKind,
+  EdgeType,
+  EventKind,
+  FactBasis,
+  MemoryStatus,
+  MemoryType,
+} from './memory.js'
 export {
   actorKindSchema,
   EDGE_TYPES,
   edgeTypeSchema,
   eventKindSchema,
+  factBasisSchema,
   MEMORY_TYPES,
   memoryStatusSchema,
   memoryTypeSchema,
@@ -511,6 +574,7 @@ export {
 } from './retention.js'
 // --- retrieval-scope policy (issue #47) — appended block ---
 export type {
+  ArchivedMatches,
   BriefingToolOutputV4,
   ConfigureScopeInputV2,
   ConfigureScopeOutputV2,
@@ -520,10 +584,14 @@ export type {
   RetrievalScopeMode,
   RetrievalScopePolicy,
   SearchRestResponseV2,
+  SearchRestResponseV3,
   SearchToolOutputV3,
+  SearchToolOutputV4,
   SetRetrievalDefaultInput,
 } from './retrieval-scope.js'
 export {
+  ARCHIVED_MATCH_CAP,
+  archivedMatchesSchema,
   briefingToolOutputV4Schema,
   configureScopeInputV2Schema,
   configureScopeOutputV2Schema,
@@ -534,9 +602,22 @@ export {
   retrievalScopePolicySchema,
   retrievalScopePolicyScopeRequirements,
   searchRestResponseV2Schema,
+  searchRestResponseV3Schema,
   searchToolOutputV3Schema,
+  searchToolOutputV4Schema,
   setRetrievalDefaultInputSchema,
 } from './retrieval-scope.js'
+// --- review_proposals V5: evidence resolution proposals (issue #662) — appended block ---
+export type {
+  ResolutionProposalRecordV2Output,
+  ReviewProposalsOutputV5,
+} from './review-evidence-proposals.js'
+export {
+  closerResolutionProposalRecordSchema,
+  evidenceResolutionProposalRecordSchema,
+  resolutionProposalRecordV2Schema,
+  reviewProposalsOutputV5Schema,
+} from './review-evidence-proposals.js'
 // --- review_proposals V2: extracted-fact proposals in the review flow ---
 export type {
   FactProposalRecordOutput,
@@ -651,12 +732,14 @@ export {
   nativeReviseMoveBodySchema,
   nativeReviseMoveInputSchema,
   nativeReviseRequestSchema,
+  overCapDetail,
   projectSchema,
   type ReviseMoveEventPayload,
   type ReviseMoveInput,
   type ReviseRequest,
   rememberInputSchema,
   rememberWithFactsInputSchema,
+  reviseCommitmentFieldsCheck,
   reviseEdgeIntentSchema,
   reviseInputSchema,
   reviseMoveEventPayloadSchema,

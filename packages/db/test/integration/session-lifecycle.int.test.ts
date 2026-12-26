@@ -152,27 +152,6 @@ describe('openSession', () => {
     expect(resumed.row.activationEpoch).toBe(2)
   })
 
-  it('resets a stale closer backoff on resume — the PRIMARY resurrect path (issue #184 audit F1)', async () => {
-    // The failure scenario the audit named: an outage drives a row to
-    // count=5/next=T+4h; the user resumes (this path, not the closer's own
-    // write-time attach) and works for a while; the session closes again
-    // minutes later. Without this reset the fresh candidate would still carry
-    // the 4-hour gate from the PREVIOUS activation.
-    const opened = await open(uid, { ...KEY, source: 'startup', project: '3ngram' })
-    await close(uid)
-    await ownerPool.query(
-      'UPDATE agent_sessions SET closer_failure_count = 5, closer_next_attempt_at = $2 WHERE id = $1',
-      [opened.row.id, new Date(LATER.getTime() + 4 * 60 * 60 * 1000)],
-    )
-
-    const resumed = await open(uid, { ...KEY, source: 'resume' }, LATER)
-
-    expect(resumed.reopened).toBe(true)
-    const row = await rawRow(opened.row.id)
-    expect(row.closer_failure_count).toBe(0)
-    expect(row.closer_next_attempt_at).toBeNull()
-  })
-
   it('reopens a lease-expired row even though closed_at is still null', async () => {
     await open(uid, { ...KEY, source: 'startup', project: '3ngram' }, STALE)
 
@@ -363,15 +342,6 @@ describe('closeSession', () => {
     expect(second.closedAt.toISOString()).toBe(LATER.toISOString())
   })
 
-  it('does not clear the excerpt the closer has not consumed yet', async () => {
-    await open(uid, { ...KEY, source: 'startup' })
-    await beat(uid, { ...KEY, lastMessageExcerpt: 'shipped the router' })
-
-    const closed = await close(uid)
-
-    expect((await rawRow(closed.row.id)).last_message_excerpt).toBe('shipped the router')
-  })
-
   it('throws for a natural key this tenant owns no row for', async () => {
     await expect(close(uid)).rejects.toBeInstanceOf(AgentSessionNotFoundError)
   })
@@ -403,35 +373,45 @@ describe('heartbeatSession', () => {
     expect(behind.row.lastSeenAt.toISOString()).toBe(LATER.toISOString())
   })
 
-  it('stores the bounded excerpt and leaves it alone when none is sent', async () => {
-    await open(uid, { ...KEY, source: 'startup' })
+  it('ignores a deprecated excerpt and leaves a stored one alone', async () => {
+    // Step 2 of the closer deprecation: an older hook may still send the key. It
+    // is accepted and dropped, whatever its length, and what an earlier heartbeat
+    // stored is left alone (migration 0060 cleared such values; the column drops later).
+    const opened = await open(uid, { ...KEY, source: 'startup' })
     await beat(uid, { ...KEY, lastMessageExcerpt: 'turn one' })
+    expect((await rawRow(opened.row.id)).last_message_excerpt).toBeNull()
 
+    await ownerPool.query('UPDATE agent_sessions SET last_message_excerpt = $2 WHERE id = $1', [
+      opened.row.id,
+      'stored before step 2',
+    ])
+    await beat(uid, { ...KEY, lastMessageExcerpt: 'x'.repeat(5000) }, LATER)
     await beat(uid, KEY, LATER)
 
-    const row = await read(uid)
-    expect((await rawRow(row?.id as string)).last_message_excerpt).toBe('turn one')
+    expect((await rawRow(opened.row.id)).last_message_excerpt).toBe('stored before step 2')
+  })
+
+  it('ignores the excerpt on the resurrect path too, and still reopens the row', async () => {
+    const opened = await open(uid, { ...KEY, source: 'startup' })
+    await close(uid)
+
+    const result = await beat(uid, { ...KEY, lastMessageExcerpt: 'sent by an old hook' }, LATER)
+
+    expect(result.resurrected).toBe(true)
+    expect(result.row.activationEpoch).toBe(2)
+    expect((await rawRow(opened.row.id)).last_message_excerpt).toBeNull()
+    expect((await rawRow(opened.row.id)).closed_at).toBeNull()
   })
 
   it('resurrects an explicitly closed row — a stale close is transient', async () => {
     const opened = await open(uid, { ...KEY, source: 'startup' })
     await close(uid)
-    // A stale closer backoff from the activation that just ended (issue #184
-    // audit F1) — Stop's own resurrect branch (`refreshLease`) must clear it
-    // too, not just the write-time attach path.
-    await ownerPool.query(
-      'UPDATE agent_sessions SET closer_failure_count = 3, closer_next_attempt_at = $2 WHERE id = $1',
-      [opened.row.id, new Date(LATER.getTime() + 60 * 60 * 1000)],
-    )
-
     const result = await beat(uid, KEY, LATER)
 
     expect(result.resurrected).toBe(true)
     expect(result.row.closedAt).toBeNull()
     expect(result.row.activationEpoch).toBe(2)
-    const row = await rawRow(opened.row.id)
-    expect(row.closer_failure_count).toBe(0)
-    expect(row.closer_next_attempt_at).toBeNull()
+    expect((await rawRow(opened.row.id)).closed_at).toBeNull()
   })
 
   it('resurrects a lease-expired row and advances the epoch once', async () => {
@@ -451,12 +431,13 @@ describe('heartbeatSession', () => {
     await expect(beat(uid)).rejects.toBeInstanceOf(AgentSessionNotFoundError)
   })
 
-  it('refuses to write an excerpt back onto an ERASED account', async () => {
+  it('cannot write an excerpt back onto an ERASED account', async () => {
     // Erasure must be the FINAL content write (account-delete.ts). A heartbeat
     // that arrives after it — the in-flight request whose credentials were
     // revoked mid-flight — must not restore user content onto the tombstone.
+    // It holds because the heartbeat writes no content at all, not because it
+    // checks for a tombstone.
     const opened = await open(uid, { ...KEY, source: 'startup' })
-    await beat(uid, { ...KEY, lastMessageExcerpt: 'before erasure' })
     await withTenant(uid, (tx) => eraseAccountData(tx, uid, NOW))
     const erased = (await rawRow(opened.row.id)).last_message_excerpt
 
@@ -466,14 +447,6 @@ describe('heartbeatSession', () => {
     expect((await rawRow(opened.row.id)).last_message_excerpt).not.toBe('after erasure')
     // The lease is structural skeleton erasure preserves, so the rest still lands.
     expect(after.row.lastSeenAt.toISOString()).toBe(LATER.toISOString())
-  })
-
-  it('still stores the excerpt for a live account (the guard is not a blanket refusal)', async () => {
-    const opened = await open(uid, { ...KEY, source: 'startup' })
-
-    await beat(uid, { ...KEY, lastMessageExcerpt: 'live account' })
-
-    expect((await rawRow(opened.row.id)).last_message_excerpt).toBe('live account')
   })
 
   it('cannot heartbeat another tenant row carrying the same natural key', async () => {
@@ -530,9 +503,6 @@ describe('readAgentSessionRun (issue #203)', () => {
       project: '3ngram',
       scope: 'work',
       activationEpoch: 1,
-      triageStatus: 'idle',
-      triageAttemptLog: [],
-      triageAttemptCount: 0,
       briefedMemories,
     })
     // An audit read must never refresh the lease it is measuring.

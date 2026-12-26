@@ -18,6 +18,11 @@
 //     nightly lane SKIPS live calls instead of failing — never a silent
 //     network dependency in the default path.
 
+import {
+  ContentFreeError,
+  normalizeGatewayBaseUrl,
+  parseGatewayJson,
+} from './content-free-error.mjs'
 import { normalizeQuestions, rankSessions, sessionText } from './lib.mjs'
 
 export const SYNTH_OPERATION = 'longmemeval-answer-synthesis'
@@ -25,6 +30,22 @@ export const JUDGE_OPERATION = 'longmemeval-answer-judge'
 
 /** Env var carrying the live-model secret. Skip-when-absent gates on this. */
 export const GATEWAY_API_KEY_ENV = 'LLM_GATEWAY_API_KEY'
+
+/** Env var configuring per-question / per-request judge timeout in milliseconds. */
+export const JUDGE_TIMEOUT_ENV = 'LLM_JUDGE_TIMEOUT_MS'
+export const DEFAULT_JUDGE_TIMEOUT_MS = 30_000
+
+/** Parse a positive integer timeout in milliseconds, falling back to DEFAULT_JUDGE_TIMEOUT_MS. */
+export function parseJudgeTimeoutMs(raw) {
+  if (typeof raw === 'number') {
+    return Number.isSafeInteger(raw) && raw > 0 ? raw : DEFAULT_JUDGE_TIMEOUT_MS
+  }
+  if (typeof raw !== 'string') return DEFAULT_JUDGE_TIMEOUT_MS
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return DEFAULT_JUDGE_TIMEOUT_MS
+  const parsed = Number(trimmed)
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : DEFAULT_JUDGE_TIMEOUT_MS
+}
 
 /** Build the answer-synthesis prompt from the top-k retrieved sessions. */
 export function buildSynthesisPrompt(question, sessions) {
@@ -108,69 +129,182 @@ export function createFakeJudgeGateway(golds = new Map()) {
 export function createGatewayFromEnv(env = process.env) {
   const apiKey = env[GATEWAY_API_KEY_ENV]
   if (!apiKey) return null
-  // `||` (not `??`) for BOTH: CI exports LLM_GATEWAY_URL from an optional secret,
-  // so it arrives as '' when unset, and LLM_JUDGE_MODEL gets the same treatment
-  // should a caller export it empty (eval-nightly.yml does not pass it today, so
-  // the nightly judge stays on the default). Treat empty string as unset. With
-  // `??` the model line shipped that empty string as the requested model, the
-  // same #122 class of bug tool-selection-model.mjs already documents at its own
-  // createGatewayFromEnv.
-  const baseUrl = (env.LLM_GATEWAY_URL || 'https://api.openai.com/v1').replace(/\/$/, '')
+  // Treat '' as unset for optional CI secrets/variables (#122).
+  const baseUrl = normalizeGatewayBaseUrl(env.LLM_GATEWAY_URL)
   const model = env.LLM_JUDGE_MODEL || 'gpt-4o-mini'
+  const timeoutMs = parseJudgeTimeoutMs(env[JUDGE_TIMEOUT_ENV])
+  let firstServedModel = null
+  let servedModelVaried = false
   return {
+    servedModel() {
+      return firstServedModel
+    },
+    servedModelVaried() {
+      return servedModelVaried
+    },
     embed() {
       return Promise.reject(new Error('embed not used by --judge'))
     },
-    async complete(prompt, _operation) {
-      const res = await fetch(`${baseUrl}/chat/completions`, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
-        body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }] }),
-        signal: AbortSignal.timeout(30_000),
-      })
-      if (!res.ok) throw new Error(`gateway error: ${res.status} ${res.statusText}`)
-      const data = await res.json()
-      return data.choices?.[0]?.message?.content ?? ''
+    async complete(prompt, _operation, options = {}) {
+      let res
+      const timeoutSignal = AbortSignal.timeout(timeoutMs)
+      const signal = options?.signal
+        ? AbortSignal.any([options.signal, timeoutSignal])
+        : timeoutSignal
+      try {
+        res = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
+          body: JSON.stringify({ model, messages: [{ role: 'user', content: prompt }] }),
+          signal,
+        })
+      } catch (err) {
+        if (err instanceof ContentFreeError) throw err
+        const name = err instanceof Error ? err.name : 'Error'
+        throw new ContentFreeError(`gateway error: ${name}`)
+      }
+      const data = await parseGatewayJson(res)
+      if (typeof data.model === 'string' && data.model.length > 0) {
+        if (firstServedModel === null) firstServedModel = data.model
+        else if (data.model !== firstServedModel) servedModelVaried = true
+      }
+      const content = data.choices?.[0]?.message?.content
+      return typeof content === 'string' ? content : ''
     },
   }
 }
 
-/**
- * Run the model-judged answer-synthesis slice over a dataset with an injected
- * gateway. Returns an advisory result object (never throws on a wrong answer).
- */
-export async function runJudge(dataset, gateway, { k = 5, fixture = 'unknown' } = {}) {
-  const questions = normalizeQuestions(dataset)
-  let correct = 0
-  const perType = {}
-  for (const q of questions) {
-    const ranked = rankSessions(q.question, q.haystack_sessions)
-    const topIds = new Set(ranked.slice(0, k).map((r) => r.session_id))
-    const retrieved = q.haystack_sessions.filter((s) => topIds.has(s.session_id))
-    const synthesized = await gateway.complete(
-      buildSynthesisPrompt(q.question, retrieved),
-      SYNTH_OPERATION,
+function isNormalizedQuestions(dataset) {
+  return (
+    Array.isArray(dataset) &&
+    dataset.every(
+      (q) =>
+        Array.isArray(q?.haystack_sessions) &&
+        q.haystack_sessions.every((s) => !Array.isArray(s) && Array.isArray(s?.turns)),
     )
-    const verdict = await gateway.complete(
-      buildJudgePrompt(q.question, q.answer, synthesized),
-      JUDGE_OPERATION,
-    )
-    const isCorrect = parseVerdict(verdict)
-    if (isCorrect) correct++
-    perType[q.question_type] ??= { n: 0, correct: 0 }
-    perType[q.question_type].n++
-    if (isCorrect) perType[q.question_type].correct++
-  }
-  const n = questions.length || 1
+  )
+}
+
+/** Content-free error label (status code or error class only; never prompt/answer text). */
+export function formatJudgeError(err) {
+  if (err instanceof ContentFreeError) return err.message
+  const name = err instanceof Error && err.name ? err.name : 'Error'
+  const status =
+    err && typeof err === 'object' && Number.isInteger(err.status) ? ` HTTP ${err.status}` : ''
+  return `gateway error: ${name}${status}`
+}
+
+function runWithQuestionTimeout(fn, timeoutMs) {
+  const controller = new AbortController()
+  let timer
+  return new Promise((resolve, reject) => {
+    let settled = false
+    const finish = (cb, value) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      cb(value)
+    }
+    timer = setTimeout(() => {
+      const err = new ContentFreeError('gateway error: TimeoutError')
+      controller.abort(err)
+      finish(reject, err)
+    }, timeoutMs)
+    timer.unref?.()
+    Promise.resolve()
+      .then(() => fn(controller.signal))
+      .then(
+        (value) => finish(resolve, value),
+        (err) => finish(reject, err),
+      )
+  })
+}
+
+async function judgeOneQuestion(q, gateway, k, signal) {
+  const ranked = rankSessions(q.question, q.haystack_sessions)
+  const topIds = new Set(ranked.slice(0, k).map((r) => r.session_id))
+  const retrieved = q.haystack_sessions.filter((s) => topIds.has(s.session_id))
+  const synthesized = await gateway.complete(
+    buildSynthesisPrompt(q.question, retrieved),
+    SYNTH_OPERATION,
+    { signal },
+  )
+  const verdict = await gateway.complete(
+    buildJudgePrompt(q.question, q.answer, synthesized),
+    JUDGE_OPERATION,
+    { signal },
+  )
+  return parseVerdict(verdict)
+}
+
+const defaultLogError = (line) => {
+  process.stderr.write(`${line}\n`)
+}
+
+function buildJudgeReport({ fixture, k, gateway, total, correct, gatewayErrorCount, perType }) {
+  const nAnswered = total - gatewayErrorCount
+  const servedModel = gateway.servedModel?.() ?? null
   return {
     harness: 'longmemeval-judge',
     tier: 'advisory',
     fixture,
     k,
-    questions: questions.length,
-    metrics: { answer_accuracy: +(correct / n).toFixed(4) },
+    ...(servedModel
+      ? { served_model: servedModel, served_model_varied: gateway.servedModelVaried?.() ?? false }
+      : {}),
+    questions: total,
+    n_answered: nAnswered,
+    gateway_error_count: gatewayErrorCount,
+    metrics: { answer_accuracy: nAnswered > 0 ? +(correct / nAnswered).toFixed(4) : null },
     by_question_type: Object.fromEntries(
       Object.entries(perType).map(([t, v]) => [t, +(v.correct / v.n).toFixed(4)]),
     ),
   }
+}
+
+/**
+ * Run the model-judged answer-synthesis slice over a dataset with an injected
+ * gateway. Isolates per-question timeouts and gateway errors so a single
+ * failure does not crash the run; reports `n_answered` and `gateway_error_count`.
+ */
+export async function runJudge(
+  dataset,
+  gateway,
+  { k = 5, fixture = 'unknown', timeoutMs, logError = defaultLogError } = {},
+) {
+  const questions = isNormalizedQuestions(dataset) ? dataset : normalizeQuestions(dataset)
+  const resolvedTimeoutMs =
+    timeoutMs === undefined
+      ? parseJudgeTimeoutMs(process.env[JUDGE_TIMEOUT_ENV])
+      : parseJudgeTimeoutMs(timeoutMs)
+  let correct = 0
+  let gatewayErrorCount = 0
+  const perType = {}
+  for (const q of questions) {
+    let isCorrect
+    try {
+      isCorrect = await runWithQuestionTimeout(
+        (signal) => judgeOneQuestion(q, gateway, k, signal),
+        resolvedTimeoutMs,
+      )
+    } catch (err) {
+      gatewayErrorCount++
+      const qid = typeof q.question_id === 'string' && q.question_id ? q.question_id : 'unknown'
+      logError(`judge question ${qid} failed: ${formatJudgeError(err)}`)
+      continue
+    }
+    if (isCorrect) correct++
+    perType[q.question_type] ??= { n: 0, correct: 0 }
+    perType[q.question_type].n++
+    if (isCorrect) perType[q.question_type].correct++
+  }
+  return buildJudgeReport({
+    fixture,
+    k,
+    gateway,
+    total: questions.length,
+    correct,
+    gatewayErrorCount,
+    perType,
+  })
 }

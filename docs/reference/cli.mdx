@@ -29,7 +29,7 @@ Flags override environment variables. `--base-url` expects the REST origin witho
 
 Append a typed memory through the REST-backed SDK client.
 
-**Usage:** `3ngram remember  --type <t> --topic <t> --content <c> [--scope --project --tags --due --owner]`  
+**Usage:** `3ngram remember  --type <t> --topic <t> --content <c> [--scope --project --tags --due --owner --session-run-id]`  
 **SDK call:** `client.remember(input)`
 
 ### Options
@@ -44,6 +44,7 @@ Append a typed memory through the REST-backed SDK client.
 | `--tags &lt;tag[,tag]>` | no | yes | Repeatable; comma-separated values are flattened and trimmed. |
 | `--due &lt;iso-instant>` | no | no | Commitments only: explicit deadline as a UTC ISO-8601 instant ending in Z (at most millisecond precision). Past it, briefing reports the commitment overdue. |
 | `--owner &lt;owner>` | no | no | Commitments only: who owns the commitment. |
+| `--session-run-id &lt;uuid>` | no | no | Optional session run UUID to attribute the write to. Omitted defaults to null (unattributed). |
 
 ### Examples
 
@@ -385,9 +386,9 @@ Search memories with optional filters before result fusion.
 
 ### facts
 
-Read currently-valid facts, optionally with bi-temporal filters.
+Read currently-valid facts, optionally with bi-temporal filters or a valid-time window (--from/--to). Each line shows the basis (basis:unknown when none was declared) and the memory id.
 
-**Usage:** `3ngram facts     [--subject --predicate --valid-at --as-known-at --limit]`  
+**Usage:** `3ngram facts     [--subject --predicate --valid-at --as-known-at --from --to --limit]`  
 **SDK call:** `client.getFacts(filters)`
 
 ### Options
@@ -398,12 +399,18 @@ Read currently-valid facts, optionally with bi-temporal filters.
 | `--predicate &lt;predicate>` | no | no | Restrict facts to one predicate. |
 | `--valid-at &lt;iso-date>` | no | no | World-time coordinate for bi-temporal lookup. |
 | `--as-known-at &lt;iso-date>` | no | no | Knowledge-time coordinate for bi-temporal lookup. |
+| `--from &lt;iso-date>` | no | no | Valid-time window start (inclusive). Shows superseded generations inside the window; not with --valid-at/--as-known-at. |
+| `--to &lt;iso-date>` | no | no | Valid-time window end (exclusive). Not with --valid-at/--as-known-at. |
 | `--limit &lt;n>` | no | no | Maximum fact count. |
 
 ### Examples
 
 ```bash
 3ngram facts --subject 3ngram --predicate status
+```
+
+```bash
+3ngram facts --subject "search backend" --from 2026-01-01T00:00:00.000Z --to 2026-07-01T00:00:00.000Z
 ```
 
 ```bash
@@ -445,6 +452,24 @@ Read currently-valid facts, optionally with bi-temporal filters.
       "type": "integer",
       "minimum": 1,
       "maximum": 200
+    },
+    "range": {
+      "type": "object",
+      "properties": {
+        "from": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+          "description": "Inclusive lower bound on valid_from (valid-time window). Use at most 3 fractional-second digits (millisecond precision). Must not be later than `to` when both are given."
+        },
+        "to": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$",
+          "description": "Exclusive upper bound on the valid-time window [from, to). Use at most 3 fractional-second digits (millisecond precision). Must not be earlier than `from` when both are given."
+        }
+      },
+      "additionalProperties": false
     }
   },
   "additionalProperties": false
@@ -503,6 +528,28 @@ Read currently-valid facts, optionally with bi-temporal filters.
             "type": "string",
             "format": "date-time",
             "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d(?::[0-5]\\d(?:\\.\\d+)?)?(?:Z))$"
+          },
+          "basis": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "stated",
+                  "observed",
+                  "inferred"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "How the writer knows the value, as the writer declared it. null: unknown."
+          },
+          "memoryId": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$",
+            "description": "The memory that asserted the fact. Read it with get_memories."
           }
         },
         "required": [
@@ -513,7 +560,9 @@ Read currently-valid facts, optionally with bi-temporal filters.
           "confidence",
           "validFrom",
           "validTo",
-          "recordedAt"
+          "recordedAt",
+          "basis",
+          "memoryId"
         ],
         "additionalProperties": true
       }

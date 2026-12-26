@@ -6,14 +6,21 @@
 import {
   actorKindSchema,
   commitmentStatusSchema,
+  type EvidenceDoneState,
   edgeTypeSchema,
   eventKindSchema,
+  evidenceDoneStateSchema,
+  factBasisSchema,
+  MAX_DONE_WHEN_LENGTH,
   MAX_RESOLUTION_REASON_LENGTH,
   memoryStatusSchema,
   memoryTypeSchema,
   PROBABILITY_BOUNDS,
   proposalStatusSchema,
+  RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE,
   RETENTION_ACTIONS_WITH_RELATED,
+  type ResolutionProposalSource,
+  resolutionProposalSourceSchema,
   retentionActionSchema,
   retentionProposalStatusSchema,
 } from '@3ngram/schema'
@@ -34,7 +41,12 @@ import {
   vector,
 } from 'drizzle-orm/pg-core'
 import { agentSessions } from './agent-sessions.js'
-import { charLengthCheckSql, enumCheckSql, tenantPolicy } from './helpers.js'
+import {
+  charLengthCheckSql,
+  enumCheckSql,
+  modeNullableValueCheckSql,
+  tenantPolicy,
+} from './helpers.js'
 import { users } from './identity.js'
 
 const uuidv7 = () => sql`uuidv7()`
@@ -240,6 +252,10 @@ export const commitments = pgTable(
     // explains. Kept on the row (not the append-only memory_events payload) so
     // account erasure can redact it in place.
     lastResolutionReason: text('last_resolution_reason'),
+    // Issue #662: the explicit done-condition, a GitHub issue/PR URL or the
+    // memory id of a commitment or blocker (`doneWhenSchema`). User-declared
+    // text, so erasure clears it and it is never logged (hard rule 6).
+    doneWhen: text('done_when'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).notNull().defaultNow(),
   },
@@ -255,6 +271,10 @@ export const commitments = pgTable(
     check(
       'commitments_last_resolution_reason_length_check',
       charLengthCheckSql(t.lastResolutionReason, 1, MAX_RESOLUTION_REASON_LENGTH),
+    ),
+    check(
+      'commitments_done_when_length_check',
+      charLengthCheckSql(t.doneWhen, 1, MAX_DONE_WHEN_LENGTH),
     ),
     tenantPolicy(),
   ],
@@ -273,6 +293,8 @@ export const facts = pgTable(
     predicate: text('predicate').notNull(),
     value: text('value').notNull(),
     confidence: real('confidence'),
+    // Writer-declared, set at insert and never updated; NULL is unknown.
+    basis: text('basis'),
     validFrom: timestamp('valid_from', { withTimezone: true }).notNull().defaultNow(),
     validTo: timestamp('valid_to', { withTimezone: true }),
     recordedAt: timestamp('recorded_at', { withTimezone: true }).notNull().defaultNow(),
@@ -293,6 +315,7 @@ export const facts = pgTable(
     // No uniqueness on (subject, predicate): bi-temporal history keeps every
     // assertion; "currently true" is a validity query, not a constraint.
     index('facts_subject_idx').on(t.userId, t.subject, t.predicate),
+    check('facts_basis_check', enumCheckSql(t.basis, factBasisSchema.options)),
     check('facts_validity_check', sql`${t.validTo} IS NULL OR ${t.validFrom} <= ${t.validTo}`),
     tenantPolicy(),
   ],
@@ -421,12 +444,19 @@ export const factProposals = pgTable(
 )
 
 /**
- * Resolution proposals (issue #229): the session closer's MID band. When a typed
- * judgment says a briefed commitment was PLAUSIBLY completed (LOW <= p < HIGH),
- * the closer stages a proposal here instead of resolving; `review_proposals`
- * accepts (resolving the commitment as the reviewer) or rejects it. A review
+ * Resolution proposals: a commitment that is probably done, waiting for a
+ * reviewer. Two sources stage them (`source`). The session closer (issue #229)
+ * stages its MID band: a typed judgment says a briefed commitment was PLAUSIBLY
+ * completed (LOW <= p < HIGH), with the run and the probability. The evidence
+ * checker (issue #662) stages an observed done state of the commitment's
+ * `doneWhen` reference, with no run and no probability. `review_proposals`
+ * accepts (resolving the commitment as the reviewer) or rejects one. A review
  * row, not memory data: accepting writes the commitment transition, never this
- * table's content. No text columns, so erasure has nothing to redact.
+ * table's content.
+ *
+ * `evidence_reference` is user-declared text (a copy of the commitment's
+ * `doneWhen`): account erasure clears it in place and it is never logged (hard
+ * rule 6). Every other column is an id, a number, an enum or a timestamp.
  */
 export const resolutionProposals = pgTable(
   'resolution_proposals',
@@ -437,9 +467,19 @@ export const resolutionProposals = pgTable(
       .references(() => users.id, { onDelete: 'cascade' }),
     // The commitment's MEMORY id — what resolve and get_memories key on.
     memoryId: uuid('memory_id').notNull(),
-    sessionRunId: uuid('session_run_id').notNull(),
+    // Typed for readers only ($type changes no SQL); the generated CHECKs
+    // below hold the values.
+    source: text('source').$type<ResolutionProposalSource>().notNull().default('closer'),
+    // Closer rows only (RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE).
+    sessionRunId: uuid('session_run_id'),
     // Double precision: a float4 0.8 reads back as 0.800000011920929.
-    probability: doublePrecision('probability').notNull(),
+    probability: doublePrecision('probability'),
+    // Evidence rows only: the `doneWhen` reference checked, the done state the
+    // check observed, and when it observed it (the client's clock, bounded by
+    // the staging route).
+    evidenceReference: text('evidence_reference'),
+    evidenceState: text('evidence_state').$type<EvidenceDoneState>(),
+    evidenceObservedAt: timestamp('evidence_observed_at', { withTimezone: true }),
     status: text('status').notNull().default('proposed'),
     decidedAt: timestamp('decided_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
@@ -466,10 +506,69 @@ export const resolutionProposals = pgTable(
     // One proposal per (run, commitment) EVER: a retried closer pass must not
     // re-stage a proposal a reviewer already decided in between.
     uniqueIndex('resolution_proposals_run_memory_uq').on(t.userId, t.sessionRunId, t.memoryId),
+    // One evidence proposal per (commitment, reference, state) EVER, whatever
+    // its status: a rejected one is never staged again for the same evidence,
+    // while a different reference or state may stage. Erasure nulls the
+    // reference, and NULLs are distinct, so redaction can never collide here.
+    uniqueIndex('resolution_proposals_evidence_uq')
+      .on(t.userId, t.memoryId, t.evidenceReference, t.evidenceState)
+      .where(sql`source = 'evidence'`),
     index('resolution_proposals_review_idx').on(t.userId, t.status, t.createdAt),
     check(
       'resolution_proposals_status_check',
       enumCheckSql(t.status, proposalStatusSchema.options),
+    ),
+    check(
+      'resolution_proposals_source_check',
+      enumCheckSql(t.source, resolutionProposalSourceSchema.options),
+    ),
+    check(
+      'resolution_proposals_evidence_state_check',
+      enumCheckSql(t.evidenceState, evidenceDoneStateSchema.options),
+    ),
+    check(
+      'resolution_proposals_evidence_reference_length_check',
+      charLengthCheckSql(t.evidenceReference, 1, MAX_DONE_WHEN_LENGTH),
+    ),
+    check(
+      'resolution_proposals_session_run_by_source_check',
+      modeNullableValueCheckSql(
+        t.source,
+        t.sessionRunId,
+        RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE.sessionRunId,
+      ),
+    ),
+    check(
+      'resolution_proposals_probability_by_source_check',
+      modeNullableValueCheckSql(
+        t.source,
+        t.probability,
+        RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE.probability,
+      ),
+    ),
+    check(
+      'resolution_proposals_evidence_reference_by_source_check',
+      modeNullableValueCheckSql(
+        t.source,
+        t.evidenceReference,
+        RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE.evidenceReference,
+      ),
+    ),
+    check(
+      'resolution_proposals_evidence_state_by_source_check',
+      modeNullableValueCheckSql(
+        t.source,
+        t.evidenceState,
+        RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE.evidenceState,
+      ),
+    ),
+    check(
+      'resolution_proposals_evidence_observed_at_by_source_check',
+      modeNullableValueCheckSql(
+        t.source,
+        t.evidenceObservedAt,
+        RESOLUTION_PROPOSAL_FIELDS_BY_SOURCE.evidenceObservedAt,
+      ),
     ),
     check(
       'resolution_proposals_probability_check',

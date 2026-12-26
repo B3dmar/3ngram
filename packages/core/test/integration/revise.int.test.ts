@@ -115,7 +115,7 @@ describe('revise move disposition (issue #233, runtime role)', () => {
       ACTOR,
     )
     const before = await ownerPool.query(
-      'SELECT content, valid_from, valid_to, recorded_at, status FROM memories WHERE id = $1',
+      'SELECT content, valid_from, valid_to, recorded_at, updated_at, status FROM memories WHERE id = $1',
       [id],
     )
 
@@ -129,11 +129,19 @@ describe('revise move disposition (issue #233, runtime role)', () => {
     expect([moved.scope, moved.project, moved.tags]).toEqual(['work', 'rdg-npd', ['ops', 'npd']])
     await expect(moved.embed.settled).resolves.toBe(false)
     const after = await ownerPool.query(
-      'SELECT scope, project, tags, content, valid_from, valid_to, recorded_at, status FROM memories WHERE id = $1',
+      'SELECT scope, project, tags, content, valid_from, valid_to, recorded_at, updated_at, status FROM memories WHERE id = $1',
       [id],
     )
     expect(after.rows[0]).toMatchObject({ scope: 'work', project: 'rdg-npd', tags: ['ops', 'npd'] })
-    for (const column of ['content', 'valid_from', 'valid_to', 'recorded_at', 'status']) {
+    // updated_at too (issue #593): a refile must not restart the stale window.
+    for (const column of [
+      'content',
+      'valid_from',
+      'valid_to',
+      'recorded_at',
+      'updated_at',
+      'status',
+    ]) {
       expect(after.rows[0][column]).toEqual(before.rows[0][column])
     }
     const edges = await ownerPool.query(

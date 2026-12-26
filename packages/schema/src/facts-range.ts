@@ -6,7 +6,9 @@
 // (ADR-0011), never edit the shipped shape in place.
 import { z } from 'zod'
 import { isoDateTime } from './iso-datetime.js'
-import { factsQueryInputSchema } from './mcp.js'
+import { factSchema, factsQueryInputSchema, factsToolOutputSchema } from './mcp.js'
+import { factBasisSchema } from './memory.js'
+import { OPEN_OUTPUT_META } from './output-openness.js'
 import {
   exceedsRecordedBoundPrecision,
   MAX_RECORDED_BOUND_FRACTION_DIGITS,
@@ -107,3 +109,24 @@ export type FactsQueryInputV2 = z.infer<typeof factsQueryInputV2Schema>
  * OPTIONAL. See {@link RememberToolArgs} (mcp.ts) for the pattern.
  */
 export type FactsQueryArgsV2 = z.input<typeof factsQueryInputV2Schema>
+
+/**
+ * One `get_facts` row, V2 (issue #437): the shipped {@link factSchema} plus the
+ * writer-declared `basis` and the `memoryId` of the memory that asserted it.
+ * A composed successor, so the shipped schema is unchanged (ADR-0011).
+ */
+export const factV2Schema = factSchema
+  .safeExtend({
+    basis: factBasisSchema
+      .nullable()
+      .describe('How the writer knows the value, as the writer declared it. null: unknown.'),
+    memoryId: z.uuid().describe('The memory that asserted the fact. Read it with get_memories.'),
+  })
+  .meta(OPEN_OUTPUT_META)
+export type FactOutputV2 = z.infer<typeof factV2Schema>
+
+/** `get_facts` output V2: the V1 envelope over {@link factV2Schema} rows. */
+export const factsToolOutputV2Schema = factsToolOutputSchema
+  .safeExtend({ facts: z.array(factV2Schema) })
+  .meta(OPEN_OUTPUT_META)
+export type FactsToolOutputV2 = z.infer<typeof factsToolOutputV2Schema>

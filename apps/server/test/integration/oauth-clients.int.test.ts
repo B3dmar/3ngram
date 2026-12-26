@@ -23,7 +23,12 @@ let tokenB: string
 let clientId: string
 
 interface ClientListBody {
-  clients: Array<{ clientId: string; clientName: string; redirectHosts: string[] }>
+  clients: Array<{
+    clientId: string
+    clientName: string
+    redirectHosts: string[]
+    actorUserIds: string[]
+  }>
 }
 
 // Seed a live access+refresh grant directly via the owner pool — apps/server
@@ -62,7 +67,7 @@ beforeAll(async () => {
   await grant(a.id, clientId)
   await grant(b.id, clientId)
 
-  server = buildApp().listen(0)
+  server = buildApp().listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -89,6 +94,8 @@ describe('OAuth consent transport (runtime role, real DB)', () => {
     const listed = body.clients.find((c) => c.clientId === clientId)
     expect(listed?.clientName).toBe('Consent App')
     expect(listed?.redirectHosts).toContain('consent-app.example.com')
+    // The caller authorized this client itself: no other login to name.
+    expect(listed?.actorUserIds).toEqual([])
   })
 
   it("revoke removes the caller's grant but leaves another user's grant intact", async () => {

@@ -29,7 +29,7 @@ import { resetEnvCache, setLogDestination } from '@3ngram/config'
 import { getFacts as coreGetFacts, search as coreSearch } from '@3ngram/core'
 import { createUser, login } from '@3ngram/core/auth'
 import { createFakeGateway } from '@3ngram/llm'
-import { EXCERPT_MARKER, MAX_EXCERPT_LENGTH } from '@3ngram/schema'
+import { briefingToolOutputV6Schema, EXCERPT_MARKER, MAX_EXCERPT_LENGTH } from '@3ngram/schema'
 import {
   type CallToolResult,
   Client as McpClient,
@@ -123,7 +123,7 @@ beforeAll(async () => {
   const grantB = await login(emailB, PASSWORD, 1)
   if (!grantA || !grantB) throw new Error('login failed in setup')
 
-  server = createTestApp({ gateway }).listen(0)
+  server = createTestApp({ gateway }).listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -155,52 +155,194 @@ afterAll(async () => {
 // --- SUCCESS-PAYLOAD parity for the 5 mirrored ops -------------------------
 
 describe('A4 remember parity (REST x-api-key ≡ MCP Bearer, same tenant)', () => {
-  it('explicit null works through both transports and accounts without borrowing an open run', async () => {
-    const project = 'explicit-unattributed-parity'
+  it('omitted and null stay unattributed across 1-run and 2->1 transitions while bound and foreign enforce parity', async () => {
+    const project = 'explicit-attribution-parity'
     for (const [userId, key, token] of [
       [userAId, keyA, tokenA],
       [userBId, keyB, tokenB],
     ] as const) {
-      const runId = crypto.randomUUID()
+      const runA = crypto.randomUUID()
+      const runB = crypto.randomUUID()
       await ownerPool.query(
         `INSERT INTO agent_sessions
          (id, user_id, agent, session_id, source, project, selector, last_seen_at, triage_status, needs_look)
-         VALUES ($1, $2, 'codex', $4, 'startup', $3, '{"kind":"all"}', now() - interval '1 minute', 'completed', false)`,
-        [runId, userId, project, runId],
+         VALUES
+           ($1, $2, 'claude-code', $4, 'startup', $3, '{"kind":"all"}', now() - interval '2 minutes', 'completed', false),
+           ($5, $2, 'codex', $6, 'startup', $3, '{"kind":"all"}', now() - interval '2 minutes', 'completed', false)`,
+        [runA, userId, project, runA, runB, runB],
       )
-      const before = await ownerPool.query('SELECT * FROM agent_sessions WHERE id = $1', [runId])
-      const input = {
-        memoryType: 'note',
-        topic: 'unattributed',
-        scope: 'work',
-        project,
-        sessionRunId: null,
-      }
-      const restRes = await rest('/api/v1/memories', {
+      await ownerPool.query('UPDATE agent_sessions SET closed_at = now() WHERE id = $1', [runB])
+      const before = await ownerPool.query('SELECT * FROM agent_sessions WHERE id = $1', [runA])
+
+      const restNull = await rest('/api/v1/memories', {
         method: 'POST',
         key,
-        body: { ...input, content: `rest-${crypto.randomUUID()}` },
+        body: {
+          memoryType: 'note',
+          topic: 'null',
+          content: `rest-null-${crypto.randomUUID()}`,
+          scope: 'work',
+          project,
+          sessionRunId: null,
+        },
       })
-      expect(restRes.status).toBe(201)
+      expect(restNull.status).toBe(201)
+      const restOmitted = await rest('/api/v1/memories', {
+        method: 'POST',
+        key,
+        body: {
+          memoryType: 'commitment',
+          topic: 'omitted-commit',
+          content: `rest-omit-${crypto.randomUUID()}`,
+          scope: 'work',
+          project,
+        },
+      })
+      expect(restOmitted.status).toBe(201)
+      const restCommitId = ((await restOmitted.json()) as { memory: { id: string } }).memory.id
+      expect(
+        (
+          await rest(`/api/v1/memories/${restCommitId}/resolve`, {
+            method: 'POST',
+            key,
+            body: { status: 'resolved' },
+          })
+        ).status,
+      ).toBe(200)
+      const restArchiveNote = await rest('/api/v1/memories', {
+        method: 'POST',
+        key,
+        body: {
+          memoryType: 'note',
+          topic: 'arch-target',
+          content: `rest-arch-${crypto.randomUUID()}`,
+          scope: 'work',
+          project,
+        },
+      })
+      const archId = ((await restArchiveNote.json()) as { memory: { id: string } }).memory.id
+      expect(
+        (await rest(`/api/v1/memories/${archId}/archive`, { method: 'POST', key, body: {} }))
+          .status,
+      ).toBe(200)
+
       const client = await connect(token)
       try {
-        const result = await client.callTool({
+        const mcpOmit = await client.callTool({
           name: 'remember',
-          arguments: { ...input, content: `mcp-${crypto.randomUUID()}` },
+          arguments: {
+            memoryType: 'commitment',
+            topic: 'mcp-omit',
+            content: `mcp-omit-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+          },
         })
-        expect(result.isError).not.toBe(true)
+        expect(mcpOmit.isError).not.toBe(true)
+        const mcpCommitId = (mcpOmit.structuredContent as { memory: { id: string } }).memory.id
+
+        const closedSrc = crypto.randomUUID()
+        await ownerPool.query(
+          `INSERT INTO agent_sessions (id, user_id, agent, session_id, source, selector, closed_at)
+           VALUES ($1, $2, 'codex', $3, 'startup', '{"kind":"all"}', now())`,
+          [closedSrc, userId, closedSrc],
+        )
+        const prop = await ownerPool.query(
+          `INSERT INTO resolution_proposals (user_id, memory_id, source, session_run_id, probability)
+           VALUES ($1, $2, 'closer', $3, 0.8) RETURNING id`,
+          [userId, mcpCommitId, closedSrc],
+        )
+        const accepted = await client.callTool({
+          name: 'review_proposals',
+          arguments: { action: 'accept', proposalId: (prop.rows[0] as { id: string }).id },
+        })
+        expect(accepted.isError).not.toBe(true)
+
+        const afterUnattributed = await ownerPool.query(
+          'SELECT * FROM agent_sessions WHERE id = $1',
+          [runA],
+        )
+        expect(afterUnattributed.rows).toEqual(before.rows)
+
+        for (const memId of [restCommitId, mcpCommitId, archId]) {
+          const hist = await rest(`/api/v1/memories/${memId}/history`, { key })
+          expect(hist.status).toBe(200)
+          expect(
+            ((await hist.json()) as { createdBySessionRunId: string | null }).createdBySessionRunId,
+          ).toBeNull()
+        }
+
+        const foreignId = crypto.randomUUID()
+        const restForeign = await rest('/api/v1/memories', {
+          method: 'POST',
+          key,
+          body: {
+            memoryType: 'note',
+            topic: 'foreign',
+            content: `rest-foreign-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+            sessionRunId: foreignId,
+          },
+        })
+        expect(restForeign.status).toBe(400)
+        const mcpForeign = await client.callTool({
+          name: 'remember',
+          arguments: {
+            memoryType: 'note',
+            topic: 'foreign',
+            content: `mcp-foreign-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+            sessionRunId: foreignId,
+          },
+        })
+        expect(mcpForeign.isError).toBe(true)
+
+        const restBound = await rest('/api/v1/memories', {
+          method: 'POST',
+          key,
+          body: {
+            memoryType: 'note',
+            topic: 'bound-rest',
+            content: `rest-bound-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+            sessionRunId: runA,
+          },
+        })
+        expect(restBound.status).toBe(201)
+        const restBoundId = ((await restBound.json()) as { memory: { id: string } }).memory.id
+        const mcpBound = await client.callTool({
+          name: 'remember',
+          arguments: {
+            memoryType: 'note',
+            topic: 'bound-mcp',
+            content: `mcp-bound-${crypto.randomUUID()}`,
+            scope: 'work',
+            project,
+            sessionRunId: runA,
+          },
+        })
+        expect(mcpBound.isError).not.toBe(true)
+        const mcpBoundId = (mcpBound.structuredContent as { memory: { id: string } }).memory.id
+
+        for (const boundId of [restBoundId, mcpBoundId]) {
+          const hist = await rest(`/api/v1/memories/${boundId}/history`, { key })
+          expect(
+            ((await hist.json()) as { createdBySessionRunId: string | null }).createdBySessionRunId,
+          ).toBe(runA)
+        }
+        const afterBound = await ownerPool.query(
+          'SELECT last_seen_at FROM agent_sessions WHERE id = $1',
+          [runA],
+        )
+        expect((afterBound.rows[0].last_seen_at as Date).getTime()).toBeGreaterThan(
+          (before.rows[0].last_seen_at as Date).getTime(),
+        )
       } finally {
         await client.close()
       }
-      const after = await ownerPool.query('SELECT * FROM agent_sessions WHERE id = $1', [runId])
-      expect(after.rows).toEqual(before.rows)
-      const events = await ownerPool.query(
-        `SELECT e.payload FROM memory_events e JOIN memories m ON m.id = e.memory_id AND m.user_id = e.user_id
-         WHERE e.user_id = $1 AND m.project = $2 AND e.event_kind = 'create'`,
-        [userId, project],
-      )
-      expect(events.rows).toHaveLength(2)
-      for (const event of events.rows) expect(event.payload?.sessionRunId).toBeUndefined()
     }
   })
 
@@ -362,6 +504,195 @@ describe('remember commitment deadline parity (issue #165)', () => {
     const written = await ownerPool.query(
       'SELECT count(*)::int AS n FROM memories WHERE content = ANY($1)',
       [[restContent, mcpContent]],
+    )
+    expect(written.rows[0].n).toBe(0)
+  })
+})
+
+describe('commitment doneWhen parity (issue #662)', () => {
+  const PR = 'https://github.com/B3dmar/3ngram/pull/660'
+  const commitmentRow = (memoryId: string) =>
+    ownerPool.query<{ done_when: string | null; due_at: Date | null }>(
+      'SELECT done_when, due_at FROM commitments WHERE memory_id = $1',
+      [memoryId],
+    )
+  const restRemember = (body: Record<string, unknown>) =>
+    rest('/api/v1/memories', { method: 'POST', key: keyA, body })
+
+  it('stores the same doneWhen from REST and MCP, and revise sets dueAt and doneWhen on both', async () => {
+    const body = { memoryType: 'commitment', topic: 'c', doneWhen: PR }
+    const restRes = await restRemember({ ...body, content: `dw-rest-${crypto.randomUUID()}` })
+    expect(restRes.status).toBe(201)
+    const restId = ((await restRes.json()) as { memory: { id: string } }).memory.id
+    const client = await connect(tokenA)
+    const mcpRes = await client.callTool({
+      name: 'remember',
+      arguments: { ...body, content: `dw-mcp-${crypto.randomUUID()}` },
+    })
+    expect(mcpRes.isError).toBeFalsy()
+    const mcpId = (mcpRes.structuredContent as { memory: { id: string } }).memory.id
+    for (const id of [restId, mcpId]) {
+      expect((await commitmentRow(id)).rows[0]?.done_when).toBe(PR)
+    }
+
+    // A revise that sets dueAt and points doneWhen at the other commitment.
+    const dueAt = '2026-12-30T17:00:00.000Z'
+    const successor = (predecessorId: string, target: string) => ({
+      memoryType: 'commitment',
+      topic: 'c',
+      content: `dw-revised-${crypto.randomUUID()}`,
+      dueAt,
+      doneWhen: target,
+      predecessorId,
+    })
+    const { predecessorId: _restPredecessor, ...restSuccessor } = successor(restId, mcpId)
+    const restRevised = await rest(`/api/v1/memories/${restId}/revise`, {
+      method: 'POST',
+      key: keyA,
+      body: restSuccessor,
+    })
+    expect(restRevised.status).toBe(200)
+    const restSuccessorId = ((await restRevised.json()) as { memory: { id: string } }).memory.id
+    const mcpRevised = await client.callTool({
+      name: 'revise',
+      arguments: successor(mcpId, restSuccessorId),
+    })
+    await client.close()
+    expect(mcpRevised.isError).toBeFalsy()
+    const mcpSuccessorId = (mcpRevised.structuredContent as { memory: { id: string } }).memory.id
+    for (const [id, target] of [
+      [restSuccessorId, mcpId],
+      [mcpSuccessorId, restSuccessorId],
+    ] as const) {
+      const row = (await commitmentRow(id)).rows[0]
+      expect(row?.done_when).toBe(target)
+      expect(row?.due_at?.toISOString()).toBe(dueAt)
+    }
+  })
+
+  it('reads it back the same over REST and MCP: briefing items, the detail and get_memories', async () => {
+    const project = `dw-read-${crypto.randomUUID()}`
+    const restRes = await restRemember({
+      memoryType: 'commitment',
+      topic: 'c',
+      project,
+      content: `dw-read-${crypto.randomUUID()}`,
+      doneWhen: PR,
+    })
+    const id = ((await restRes.json()) as { memory: { id: string } }).memory.id
+    type Item = { memoryId: string; doneWhen?: string | null }
+    const briefed = (body: unknown) =>
+      (body as { commitments: { items: Item[] } }).commitments.items.find(
+        (item) => item.memoryId === id,
+      )?.doneWhen
+
+    const restBriefing = await rest(`/api/v1/briefing?kind=project&project=${project}`, {
+      key: keyA,
+    })
+    expect(restBriefing.status).toBe(200)
+    expect(briefed(await restBriefing.json())).toBe(PR)
+    const restDetail = await rest(`/api/v1/memories/${id}`, { key: keyA })
+    expect(((await restDetail.json()) as { doneWhen?: string }).doneWhen).toBe(PR)
+
+    const client = await connect(tokenA)
+    const mcpBriefing = await client.callTool({
+      name: 'briefing',
+      arguments: { selector: { kind: 'project', project } },
+    })
+    const mcpGet = await client.callTool({ name: 'get_memories', arguments: { ids: [id] } })
+    await client.close()
+    expect(mcpBriefing.isError).toBeFalsy()
+    expect(briefed(mcpBriefing.structuredContent)).toBe(PR)
+    expect(mcpGet.isError).toBeFalsy()
+    const got = mcpGet.structuredContent as { memories: Array<{ doneWhen?: string | null }> }
+    expect(got.memories[0]?.doneWhen).toBe(PR)
+  })
+
+  it('reads the pending state the same over REST and MCP: counts and pendingResolution', async () => {
+    const project = `dw-pending-${crypto.randomUUID()}`
+    const restRes = await restRemember({
+      memoryType: 'commitment',
+      topic: 'c',
+      project,
+      content: `dw-pending-${crypto.randomUUID()}`,
+      doneWhen: PR,
+    })
+    const id = ((await restRes.json()) as { memory: { id: string } }).memory.id
+    await ownerPool.query(
+      "UPDATE commitments SET due_at = now() - interval '2 days' WHERE memory_id = $1",
+      [id],
+    )
+    await ownerPool.query(
+      `INSERT INTO resolution_proposals
+         (user_id, memory_id, source, evidence_reference, evidence_state, evidence_observed_at)
+       VALUES ($1, $2, 'evidence', $3, 'merged', '2026-12-16T09:30:00.000Z')`,
+      [userAId, id, PR],
+    )
+
+    const restBriefing = await rest(`/api/v1/briefing?kind=project&project=${project}`, {
+      key: keyA,
+    })
+    expect(restBriefing.status).toBe(200)
+    const client = await connect(tokenA)
+    const mcpBriefing = await client.callTool({
+      name: 'briefing',
+      arguments: { selector: { kind: 'project', project } },
+    })
+    await client.close()
+    expect(mcpBriefing.isError).toBeFalsy()
+
+    const fromRest = briefingToolOutputV6Schema.parse(await restBriefing.json())
+    const fromMcp = briefingToolOutputV6Schema.parse(mcpBriefing.structuredContent)
+    expect(fromRest.pendingProposals.resolution).toBeGreaterThanOrEqual(1)
+    expect(fromRest.pendingProposals).toEqual(fromMcp.pendingProposals)
+    const expected = {
+      reference: PR,
+      observedState: 'merged',
+      observedAt: '2026-12-16T09:30:00.000Z',
+    }
+    for (const body of [fromRest, fromMcp]) {
+      const item = body.overdue?.items.find((entry) => entry.memoryId === id)
+      expect(item?.pendingResolution).toEqual(expected)
+    }
+  })
+
+  it("rejects another tenant's memory id on both, as for a missing one, writing nothing", async () => {
+    const foreign = await rest('/api/v1/memories', {
+      method: 'POST',
+      key: keyB,
+      body: { memoryType: 'commitment', topic: 'b', content: `dw-b-${crypto.randomUUID()}` },
+    })
+    const foreignId = ((await foreign.json()) as { memory: { id: string } }).memory.id
+    const missingId = crypto.randomUUID()
+    const contents: string[] = []
+    const client = await connect(tokenA)
+    const restBodies: unknown[] = []
+    const mcpTexts: string[] = []
+    for (const target of [foreignId, missingId]) {
+      const restContent = `dw-foreign-rest-${crypto.randomUUID()}`
+      const mcpContent = `dw-foreign-mcp-${crypto.randomUUID()}`
+      contents.push(restContent, mcpContent)
+      const body = { memoryType: 'commitment', topic: 'c', doneWhen: target }
+      const restRes = await restRemember({ ...body, content: restContent })
+      expect(restRes.status).toBe(400)
+      restBodies.push(await restRes.json())
+      const mcpRes = await client.callTool({
+        name: 'remember',
+        arguments: { ...body, content: mcpContent },
+      })
+      expect(mcpRes.isError).toBe(true)
+      mcpTexts.push(toolText(mcpRes))
+    }
+    await client.close()
+    // The same answer for a foreign id and a missing one: existence never leaks.
+    expect(restBodies[0]).toEqual(restBodies[1])
+    expect(restBodies[0]).toMatchObject({ error: 'invalid_input' })
+    expect(mcpTexts[0]).toBe(mcpTexts[1])
+    expect(mcpTexts[0]).toContain('commitment or blocker in this account')
+    expect(mcpTexts[0]).not.toContain(foreignId)
+    const written = await ownerPool.query(
+      'SELECT count(*)::int AS n FROM memories WHERE content = ANY($1)',
+      [contents],
     )
     expect(written.rows[0].n).toBe(0)
   })
@@ -598,6 +929,83 @@ describe('A4 search parity (same tenant, same projection)', () => {
   })
 })
 
+describe('search filter parity: memoryTypes and recorded_at range (#146)', () => {
+  const tag = `v2filters-${crypto.randomUUID()}`
+  const project = `p-${tag}`
+  const ids = new Map<string, string>()
+
+  beforeAll(async () => {
+    // Direct inserts control recorded_at; without embeddings these match on FTS.
+    for (const [name, type, recordedAt] of [
+      ['early', 'decision', '2026-01-01T00:00:00.000Z'],
+      ['middle', 'fact', '2026-02-01T00:00:00.000Z'],
+      ['late', 'note', '2026-03-01T00:00:00.000Z'],
+    ] as const) {
+      const row = await ownerPool.query(
+        `INSERT INTO memories (user_id, memory_type, topic, content, content_hash, scope, project, recorded_at)
+         VALUES ($1, $2, $3, $3, $4, 'work', $5, $6) RETURNING id`,
+        [userAId, type, tag, `${tag}-${name}`, project, recordedAt],
+      )
+      ids.set(name, (row.rows[0] as { id: string }).id)
+    }
+  })
+
+  const restIds = async (key: string, filters: Record<string, unknown>) => {
+    const res = await rest('/api/v1/search', {
+      method: 'POST',
+      key,
+      body: { query: tag, limit: 25, project, ...filters },
+    })
+    expect(res.status).toBe(200)
+    return ((await res.json()) as { hits: Array<{ id: string }> }).hits.map((h) => h.id).sort()
+  }
+
+  it.each([
+    [{ memoryTypes: ['decision', 'fact'] }, ['early', 'middle']],
+    [{ recordedAfter: '2026-02-01T00:00:00.000Z' }, ['middle', 'late']],
+    [{ recordedBefore: '2026-02-01T00:00:00.000Z' }, ['early', 'middle']],
+    [
+      {
+        scope: 'work',
+        memoryTypes: ['fact', 'note'],
+        recordedAfter: '2026-01-01T00:00:00.000Z',
+        recordedBefore: '2026-02-01T00:00:00.000Z',
+      },
+      ['middle'],
+    ],
+  ])('REST returns the same rows as MCP for %j', async (filters, names) => {
+    const expected = names.map((name) => ids.get(name)).sort()
+    expect(await restIds(keyA, filters)).toEqual(expected)
+    const client = await connect(tokenA)
+    const res = await client.callTool({
+      name: 'search',
+      arguments: { query: tag, limit: 25, project, ...filters },
+    })
+    await client.close()
+    const hits = (res.structuredContent as { hits: Array<{ id: string }> }).hits
+    expect(hits.map((h) => h.id).sort()).toEqual(expected)
+    // Same filters, other tenant: nothing of A's.
+    expect(await restIds(keyB, filters)).toEqual([])
+  })
+
+  it('rejects an inverted range on both transports', async () => {
+    const bounds = {
+      recordedAfter: '2026-03-01T00:00:00Z',
+      recordedBefore: '2026-01-01T00:00:00Z',
+    }
+    const res = await rest('/api/v1/search', {
+      method: 'POST',
+      key: keyA,
+      body: { query: tag, ...bounds },
+    })
+    expect(res.status).toBe(400)
+    const client = await connect(tokenA)
+    const mcp = await client.callTool({ name: 'search', arguments: { query: tag, ...bounds } })
+    await client.close()
+    expect(mcp.isError).toBe(true)
+  })
+})
+
 describe('A4 get_facts parity (projection + bi-temporal as_of)', () => {
   it('projects identical fact shape and time-travels identically over both transports', async () => {
     // Seed ONE supersession chain under tenant A (owner connection), then read it
@@ -669,8 +1077,10 @@ describe('A4 get_facts parity (projection + bi-temporal as_of)', () => {
     // recordedAt (output-only strict widening for time-series consumers)
     // rides both — see factSchema, packages/schema/src/mcp.ts.
     const expectedKeys = [
+      'basis',
       'confidence',
       'id',
+      'memoryId',
       'predicate',
       'recordedAt',
       'subject',
@@ -680,6 +1090,9 @@ describe('A4 get_facts parity (projection + bi-temporal as_of)', () => {
     ]
     expect(Object.keys(restLive.facts[0] ?? {}).sort()).toEqual(expectedKeys)
     expect(Object.keys(mcpLive.facts[0] ?? {}).sort()).toEqual(expectedKeys)
+    // Rows written without a basis read back as unknown, under their own memory.
+    expect(restLive).toEqual(mcpLive)
+    expect(mcpLive.facts[0]).toMatchObject({ basis: null, memoryId })
 
     // validAt mid-2021 -> the "lead" generation true then, not the live row.
     const restPit = (await (
@@ -715,6 +1128,39 @@ describe('A4 get_facts parity (projection + bi-temporal as_of)', () => {
     ).structuredContent as { facts: Array<{ value: string }> }
     expect(restTt.facts.map((f) => f.value)).toEqual(['lead'])
     expect(mcpTt.facts.map((f) => f.value)).toEqual(['lead'])
+    expect(restPit).toEqual(mcpPit)
+    expect(restTt).toEqual(mcpTt)
+    expect(mcpTt.facts[0]).toMatchObject({ basis: null, memoryId })
+    await client.close()
+  })
+
+  it('returns a declared basis and a memoryId that opens its memory, in range mode too', async () => {
+    const subject = `employee:${crypto.randomUUID()}`
+    const written = await rest('/api/v1/memories', {
+      method: 'POST',
+      key: keyA,
+      body: {
+        memoryType: 'fact',
+        topic: 'parity-basis',
+        content: subject,
+        facts: [{ subject, predicate: 'role', value: 'manager', basis: 'stated' }],
+      },
+    })
+    const memoryId = ((await written.json()) as { memory: { id: string } }).memory.id
+    const client = await connect(tokenA)
+    const range = { from: '2000-01-01T00:00:00.000Z' }
+
+    const restRange = await (
+      await rest(`/api/v1/facts?subject=${encodeURIComponent(subject)}&from=${range.from}`, {
+        key: keyA,
+      })
+    ).json()
+    const mcpRange = await client.callTool({ name: 'get_facts', arguments: { subject, range } })
+    expect(mcpRange.structuredContent).toEqual(restRange)
+    expect(restRange).toMatchObject({ facts: [{ basis: 'stated', memoryId }], count: 1 })
+
+    const opened = await client.callTool({ name: 'get_memories', arguments: { ids: [memoryId] } })
+    expect(opened.structuredContent).toMatchObject({ memories: [{ id: memoryId }] })
     await client.close()
   })
 })
@@ -785,6 +1231,29 @@ async function restRemember(key: string, memoryType: string, label: string): Pro
     body: { memoryType, topic: 'disposition', content: `${label}-${crypto.randomUUID()}` },
   })
   return ((await res.json()) as { memory: { id: string } }).memory.id
+}
+
+/**
+ * `remember` acks before its embedding lands: the background write sets
+ * `embedding` and `updated_at = now()` (memory-embedding.ts). A test that
+ * snapshots `updated_at` right after remembering can see it move between two
+ * reads (#631). Wait until each memory's embed attempt has settled, with the
+ * vector stored or an `embed_failed` event recorded, so nothing is in flight.
+ */
+async function waitForEmbedSettled(ids: string[], timeoutMs = 10_000): Promise<void> {
+  const start = Date.now()
+  while (Date.now() - start < timeoutMs) {
+    const pending = await ownerPool.query(
+      `SELECT count(*)::int AS n FROM memories m
+        WHERE m.id = ANY($1::uuid[]) AND m.embedding IS NULL
+          AND NOT EXISTS (SELECT 1 FROM memory_events e
+                           WHERE e.memory_id = m.id AND e.event_kind = 'embed_failed')`,
+      [ids],
+    )
+    if ((pending.rows[0] as { n: number }).n === 0) return
+    await new Promise((resolve) => setTimeout(resolve, 25))
+  }
+  throw new Error('waitForEmbedSettled: embedding still pending before timeout')
 }
 
 describe('revise archive disposition parity (issue #217)', () => {
@@ -888,6 +1357,7 @@ describe('revise reaffirm disposition parity (issue #218)', () => {
       key: keyA,
       body: { kind: 'archive' },
     })
+    await waitForEmbedSettled([restId, mcpId])
     const before = await ownerPool.query(
       'SELECT id, content, status, updated_at, recorded_at, valid_from, valid_to FROM memories WHERE id = ANY($1::uuid[]) ORDER BY id',
       [[restId, mcpId]],
@@ -1107,6 +1577,18 @@ describe('resolve reason parity (#234): REST ≡ MCP, read back via history, nev
 
 // --- ERROR-TAXONOMY parity --------------------------------------------------
 
+const tenantRows = async (memoryId: string) => ({
+  memory: (await ownerPool.query('SELECT status, valid_to FROM memories WHERE id = $1', [memoryId]))
+    .rows,
+  commitment: (
+    await ownerPool.query('SELECT status, updated_at FROM commitments WHERE memory_id = $1', [
+      memoryId,
+    ])
+  ).rows,
+  events: (await ownerPool.query('SELECT id FROM memory_events WHERE memory_id = $1', [memoryId]))
+    .rows,
+})
+
 describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
   it('not_found: REST 404 ≡ MCP isError not_found (unknown predecessor)', async () => {
     const ghost = crypto.randomUUID()
@@ -1224,6 +1706,7 @@ describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
     })
     const predecessorId = (written.structuredContent as { memory: { id: string } }).memory.id
     await clientA.close()
+    const before = await tenantRows(predecessorId)
 
     // REST: B's key cannot supersede A's predecessor -> 404 not_found.
     const restRes = await rest(`/api/v1/memories/${predecessorId}/revise`, {
@@ -1254,6 +1737,7 @@ describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
     await clientB.close()
     expect(mcpRes.isError).toBe(true)
     expect(toolText(mcpRes)).toContain('not_found')
+    expect(await tenantRows(predecessorId)).toEqual(before)
   })
 
   it('tenant isolation: cross-tenant commitment resolve is not_found on BOTH (RLS)', async () => {
@@ -1268,6 +1752,7 @@ describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
     })
     const memoryId = (written.structuredContent as { memory: { id: string } }).memory.id
     await clientA.close()
+    const before = await tenantRows(memoryId)
 
     const restRes = await rest(`/api/v1/memories/${memoryId}/resolve`, {
       method: 'POST',
@@ -1284,6 +1769,106 @@ describe('A4 error-taxonomy parity (shared reason-code contract)', () => {
     await clientB.close()
     expect(mcpRes.isError).toBe(true)
     expect(toolText(mcpRes)).toContain('not_found')
+    expect(await tenantRows(memoryId)).toEqual(before)
+  })
+})
+
+// --- CONSEQUENCE-LOOP negative twins (issue #322) ---------------------------
+
+describe.each(['REST', 'MCP'])('%s consequence-loop negative twins (#322)', (transport) => {
+  type Body = Record<string, unknown>
+  /** The same remember/briefing arguments over this transport; `body` is null on rejection. */
+  async function call(
+    tool: 'remember' | 'briefing',
+    args: Body,
+    tenant = 'a',
+  ): Promise<Body | null> {
+    const key = tenant === 'a' ? keyA : keyB
+    if (transport === 'MCP') {
+      const client = await connect(tenant === 'a' ? tokenA : tokenB)
+      const res = await client.callTool({ name: tool, arguments: args })
+      await client.close()
+      return res.isError ? null : (res.structuredContent as Body)
+    }
+    const res =
+      tool === 'remember'
+        ? await rest('/api/v1/memories', { method: 'POST', key, body: args })
+        : await rest(
+            `/api/v1/briefing?kind=project&project=${(args.selector as Body).project}&mode=full`,
+            { key },
+          )
+    if (res.status === 400) return null
+    expect(res.ok).toBe(true)
+    return (await res.json()) as Body
+  }
+  const idOf = (body: Body | null) => (body as { memory: { id: string } }).memory.id
+  const commitment = (extra: Body) => ({ memoryType: 'commitment', topic: 'ship', ...extra })
+
+  it('a completion assertion leaves the commitment open; only resolve closes it', async () => {
+    const task = `ship-${crypto.randomUUID()}`
+    const id = idOf(await call('remember', commitment({ content: task })))
+    const readState = async () => ({
+      commitment: (
+        await ownerPool.query('SELECT status, resolved_at FROM commitments WHERE memory_id = $1', [
+          id,
+        ])
+      ).rows,
+      events: (await ownerPool.query('SELECT id FROM memory_events WHERE memory_id = $1', [id]))
+        .rows,
+      proposals: (
+        await ownerPool.query('SELECT id FROM resolution_proposals WHERE memory_id = $1', [id])
+      ).rows,
+    })
+    const before = await readState()
+    expect(before.commitment).toEqual([{ status: 'open', resolved_at: null }])
+
+    const claim = { memoryType: 'note', topic: 'ship', content: `Done, I finished ${task}` }
+    expect(await call('remember', claim)).not.toBeNull()
+    expect(await readState()).toEqual(before)
+
+    const resolved = await rest(`/api/v1/memories/${id}/resolve`, {
+      method: 'POST',
+      key: keyA,
+      body: { status: 'resolved' },
+    })
+    expect(resolved.status).toBe(200)
+    expect((await readState()).commitment).toMatchObject([{ status: 'resolved' }])
+  })
+
+  it('a prose date is never turned into a deadline: rejected as dueAt, null as content', async () => {
+    const content = `finish by next Friday ${crypto.randomUUID()}`
+    const rows = () =>
+      ownerPool.query(
+        `SELECT c.due_at FROM memories m JOIN commitments c ON c.memory_id = m.id
+         WHERE m.content = $1`,
+        [content],
+      )
+    expect(await call('remember', commitment({ content, dueAt: 'next Friday' }))).toBeNull()
+    expect((await rows()).rows).toEqual([])
+    expect(await call('remember', commitment({ content }))).not.toBeNull()
+    expect((await rows()).rows).toEqual([{ due_at: null }])
+  })
+
+  it('a native past deadline reads overdue only in its own project and tenant', async () => {
+    const project = `recall-${crypto.randomUUID()}`
+    const dueAt = '2020-01-01T00:00:00.000Z'
+    const write = async (target: string) =>
+      idOf(
+        await call(
+          'remember',
+          commitment({ content: `due-${crypto.randomUUID()}`, project: target, dueAt }),
+        ),
+      )
+    const mine = await write(project)
+    const elsewhere = await write(`${project}-other`)
+    const read = async (tenant: string) => {
+      const body = await call('briefing', { selector: { kind: 'project', project } }, tenant)
+      const { commitments, overdue } = body as Record<string, { items: { memoryId: string }[] }>
+      return [commitments, overdue].map((section) => section?.items.map((i) => i.memoryId))
+    }
+    expect(await read('a')).toEqual([[mine], [mine]])
+    expect(await read('a')).not.toContainEqual(expect.arrayContaining([elsewhere]))
+    expect(await read('b')).toEqual([[], []])
   })
 })
 

@@ -36,7 +36,6 @@ import {
   getFacts,
   getMemoryById,
   getMemoryHistory,
-  getSessionTriageAttempts,
   type LimitsResolver,
   listEdgeProposalsPage,
   listMemories,
@@ -73,6 +72,8 @@ import { apiOrSessionAuth } from '../middleware/api-or-session.js'
 import type { RateLimiterMiddleware } from '../middleware/rate-limit.js'
 import { parseOutput } from '../output-validation.js'
 import { SERVER_VERSION } from '../version.js'
+import { doneWhenRouter } from './done-when-router.js'
+import { evidenceRouter } from './evidence-router.js'
 import { defined, guard, mergeReviseTarget, tenant, toAsOf, toRange } from './route-helpers.js'
 import { searchRouter } from './search-router.js'
 import { sessionRouter } from './session-router.js'
@@ -186,13 +187,16 @@ export function restRouter(options: RestRouterOptions): Router {
   // mountable independent of the MCP Bearer mount.
   router.use('/api/v1', apiOrSessionAuth)
   router.use(searchRouter(options))
-  // Hook-facing session lifecycle (open/close/heartbeat + the debrief render)
-  // and the Stop-nudge handshake (triage/begin + triage/complete). Its own
-  // module for the same reason search has one: these routes share a concern
-  // with each other, not with the memory mirror.
+  // Hook-facing session lifecycle (open/close/heartbeat + the debrief render).
+  // Its own module for the same reason search has one: these routes share a
+  // concern with each other, not with the memory mirror.
   router.use(sessionRouter(options))
   // Tenant settings (the judgment opt-in, issue #225).
   router.use(settingsRouter())
+  // The evidence staging route a local doneWhen checker calls (issue #662).
+  router.use(evidenceRouter(options))
+  // The local evidence check's read (issue #662, criterion 8).
+  router.use(doneWhenRouter(options))
 
   // POST /api/v1/memories — remember (mirrors the MCP remember tool). Core
   // remember() is THE validation boundary; we re-parse here only to echo the
@@ -373,11 +377,9 @@ export function restRouter(options: RestRouterOptions): Router {
   // events route — an unknown/foreign id raises UnknownSessionRunError -> 400
   // invalid_input, and the path id parses through sessionRunIdSchema so an
   // uppercase spelling is canonicalized rather than matching nothing.
-  // `last_message_excerpt` and the watermark ids are deliberately not
-  // projected (the excerpt is content with exactly one consumer, the closer;
-  // the run's events are the events endpoint's job). `briefedMemories` is the
-  // CURRENT activation's snapshot — a reopening startup restamps it — so a
-  // recall reader over a reopened run scopes events by `briefingDeliveredAt`
+  // `briefedMemories` is the CURRENT activation's
+  // snapshot — a reopening startup restamps it — so a recall reader over a
+  // reopened run scopes events by `briefingDeliveredAt`
   // (agentSessionRunResponseSchema documents the contract).
   router.get('/api/v1/agent-sessions/:sessionRunId', (req, res) => {
     void guard('agent-sessions.get', res, async () => {
@@ -395,35 +397,12 @@ export function restRouter(options: RestRouterOptions): Router {
         scope: run.scope,
         selector: run.selector,
         activationEpoch: run.activationEpoch,
-        triageStatus: run.triageStatus,
         openedAt: run.openedAt.toISOString(),
         closedAt: run.closedAt?.toISOString() ?? null,
         lastSeenAt: run.lastSeenAt.toISOString(),
         briefingDeliveredAt: run.briefingDeliveredAt?.toISOString() ?? null,
         briefedMemories: run.briefedMemories,
       })
-    })
-  })
-
-  // GET /api/v1/agent-sessions/:sessionRunId/triage-attempts — the run's
-  // interactive nudge history (issue #203), oldest first. The other half of
-  // the validation bar: nudge ignore-rate needs attempt outcomes (`expired` =
-  // armed with zero writes vs `completed`), which the row's terminal status
-  // alone loses once a run re-arms. The log is bounded (newest
-  // MAX_TRIAGE_ATTEMPT_LOG entries); `count` is the true total ever armed and
-  // `truncated` says when the two disagree. An entry with no `outcome` was
-  // never finalized — in flight while the row is `pending`, abandoned
-  // otherwise. Same id boundary and error shape as the routes above.
-  router.get('/api/v1/agent-sessions/:sessionRunId/triage-attempts', (req, res) => {
-    void guard('agent-sessions.triage-attempts', res, async () => {
-      const sessionRunId = sessionRunIdSchema.parse(req.params.sessionRunId)
-      // ACCESS GUARD: attempt bookkeeping is per-tenant audit data, so read
-      // access is asserted BEFORE the read (self-host allows all).
-      if (options.access) await options.access.assertRead(tenant(req))
-      // Core owns the `truncated` derivation (hard rule 5) — this route is
-      // serialization only, and the payload is already JSON-shaped.
-      const attempts = await getSessionTriageAttempts(tenant(req), sessionRunId)
-      res.status(200).json(attempts)
     })
   })
 
@@ -542,7 +521,7 @@ export function restRouter(options: RestRouterOptions): Router {
         status: memory.status,
         ...(memory.commitmentStatus === undefined || memory.commitmentStatus === null
           ? {}
-          : { commitmentStatus: memory.commitmentStatus }),
+          : { commitmentStatus: memory.commitmentStatus, doneWhen: memory.doneWhen ?? null }),
         tags: memory.tags,
         validFrom: memory.validFrom.toISOString(),
         validTo: memory.validTo?.toISOString() ?? null,
@@ -603,6 +582,8 @@ export function restRouter(options: RestRouterOptions): Router {
           predicate: fact.predicate,
           value: fact.value,
           confidence: fact.confidence,
+          basis: fact.basis,
+          memoryId: fact.memoryId,
           validFrom: fact.validFrom.toISOString(),
           validTo: fact.validTo?.toISOString() ?? null,
           recordedAt: fact.recordedAt.toISOString(),
@@ -1001,6 +982,7 @@ export function restRouter(options: RestRouterOptions): Router {
           predicate: fact.predicate,
           value: fact.value,
           confidence: fact.confidence,
+          basis: fact.basis,
           validFrom: fact.validFrom.toISOString(),
           validTo: fact.validTo?.toISOString() ?? null,
           recordedAt: fact.recordedAt.toISOString(),
@@ -1016,6 +998,7 @@ export function restRouter(options: RestRouterOptions): Router {
           nextSurfacingAt: commitment.nextSurfacingAt?.toISOString() ?? null,
           resolvedAt: commitment.resolvedAt?.toISOString() ?? null,
           lastResolutionReason: commitment.lastResolutionReason ?? null,
+          doneWhen: commitment.doneWhen ?? null,
           createdAt: commitment.createdAt.toISOString(),
           updatedAt: commitment.updatedAt.toISOString(),
         })),
@@ -1073,8 +1056,12 @@ export function restRouter(options: RestRouterOptions): Router {
         resolutionProposals: data.resolutionProposals.map((proposal) => ({
           id: proposal.id,
           memoryId: proposal.memoryId,
+          source: proposal.source,
           sessionRunId: proposal.sessionRunId,
           probability: proposal.probability,
+          evidenceReference: proposal.evidenceReference,
+          evidenceState: proposal.evidenceState,
+          evidenceObservedAt: proposal.evidenceObservedAt?.toISOString() ?? null,
           status: proposal.status,
           decidedAt: proposal.decidedAt?.toISOString() ?? null,
           createdAt: proposal.createdAt.toISOString(),
@@ -1103,18 +1090,12 @@ export function restRouter(options: RestRouterOptions): Router {
           closedAt: session.closedAt?.toISOString() ?? null,
           lastSeenAt: session.lastSeenAt.toISOString(),
           activationEpoch: session.activationEpoch,
-          triageStatus: session.triageStatus,
-          triageAttemptId: session.triageAttemptId ?? null,
-          triageArmedAt: session.triageArmedAt?.toISOString() ?? null,
-          triageAttemptLog: session.triageAttemptLog,
-          triageAttemptCount: session.triageAttemptCount,
-          lastTriagedEventIds: session.lastTriagedEventIds,
           briefingDeliveredAt: session.briefingDeliveredAt?.toISOString() ?? null,
           briefedMemories: session.briefedMemories,
-          lastMessageExcerpt: session.lastMessageExcerpt ?? null,
-          needsLook: session.needsLook,
-          closerFailureCount: session.closerFailureCount,
-          closerNextAttemptAt: session.closerNextAttemptAt?.toISOString() ?? null,
+          // DEPRECATED, always null (issue #673): the excerpt column is no longer read
+          // and migration 0060 cleared it. The key stays so an export consumer that
+          // reads it keeps a stable shape; it goes away with a later API release.
+          lastMessageExcerpt: null,
         })),
         userBudgets: data.userBudgets.map((budget) => ({
           id: budget.id,
@@ -1162,6 +1143,13 @@ export function restRouter(options: RestRouterOptions): Router {
               updatedAt: data.judgmentPolicy.updatedAt.toISOString(),
             }
           : null,
+        accountGrants: data.accountGrants.map((grant) => ({
+          accountUserId: grant.accountUserId,
+          label: grant.label,
+        })),
+        // Rows a deployment's ExportEnricher added, under their own key so they
+        // cannot collide with engine fields. Omitted when no hook is injected.
+        ...(data.extensions === undefined ? {} : { extensions: data.extensions }),
         counts: {
           memories: data.memories.length,
           facts: data.facts.length,

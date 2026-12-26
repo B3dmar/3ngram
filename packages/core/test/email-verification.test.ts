@@ -38,6 +38,7 @@ const insertUnverifiedUserWithEmailVerificationToken = vi.fn(
     email,
     emailVerifiedAt: null,
     passwordHash,
+    loginDisabledAt: null,
   }),
 )
 const insertEmailVerificationToken = vi.fn(
@@ -69,8 +70,10 @@ const retryUnverifiedSignupWithEmailVerificationToken = vi.fn(
   ) => true,
 )
 
+class LoginDisabledError extends Error {}
 vi.mock('@3ngram/db', () => ({
   DuplicateEmailError,
+  LoginDisabledError,
   getUserByEmail,
   getUserPasswordHashById,
   insertEmailVerificationToken,
@@ -96,7 +99,13 @@ const { InvalidEmailVerificationTokenError, requestSignup, resendEmailVerificati
   await import('../src/auth/email-verification.js')
 
 function unverifiedUser(id = USER_ID): UserRow {
-  return { id, email: EMAIL, emailVerifiedAt: null, passwordHash: 'stored-hash' }
+  return {
+    id,
+    email: EMAIL,
+    emailVerifiedAt: null,
+    passwordHash: 'stored-hash',
+    loginDisabledAt: null,
+  }
 }
 
 function verifiedUser(): UserRow {
@@ -105,6 +114,7 @@ function verifiedUser(): UserRow {
     email: EMAIL,
     emailVerifiedAt: new Date('2026-01-01T00:00:00.000Z'),
     passwordHash: 'stored-hash',
+    loginDisabledAt: null,
   }
 }
 
@@ -175,6 +185,22 @@ describe('requestSignup', () => {
     }
   })
 
+  it('neither replaces the password nor mints a link for a disabled login (issue #529)', async () => {
+    storedUser = { ...unverifiedUser(), loginDisabledAt: new Date() }
+    await expect(requestSignup(EMAIL, PASSWORD, CLIENT_PROOF_HASH, 30)).resolves.toBe(undefined)
+    expect(retryUnverifiedSignupWithEmailVerificationToken).not.toHaveBeenCalled()
+    expect(insertUnverifiedUserWithEmailVerificationToken).not.toHaveBeenCalled()
+    await expect(resendEmailVerification(EMAIL, CLIENT_PROOF_HASH, 30)).resolves.toBeUndefined()
+    expect(replaceEmailVerificationTokens).not.toHaveBeenCalled()
+  })
+
+  it('answers a link that outlived a disable as an invalid link, with no session (issue #529)', async () => {
+    insertSession.mockRejectedValueOnce(new LoginDisabledError())
+    await expect(verifyEmail('plaintext-token', CLIENT_PROOF, 24)).rejects.toBeInstanceOf(
+      InvalidEmailVerificationTokenError,
+    )
+  })
+
   it('returns undefined for an already verified duplicate account', async () => {
     storedUser = verifiedUser()
     await expect(requestSignup(EMAIL, PASSWORD, CLIENT_PROOF_HASH, 30)).resolves.toBeUndefined()
@@ -218,7 +244,13 @@ describe('verifyEmail', () => {
     expect(verifyEmailTokenAtomic.mock.calls[0]?.[1]).toBe(
       peekEmailVerificationToken.mock.calls[0]?.[1],
     )
-    expect(insertSession).toHaveBeenCalledWith(USER_ID, expect.any(String), expect.any(Date))
+    // No verified login: a link is not a password check (issue #575).
+    expect(insertSession).toHaveBeenCalledWith(
+      USER_ID,
+      expect.any(String),
+      expect.any(Date),
+      undefined,
+    )
   })
 
   it('threads resource limits into fire-and-forget welcome provisioning', async () => {

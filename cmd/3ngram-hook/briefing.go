@@ -91,16 +91,17 @@ func runBriefing(args []string) int {
 		project = "unknown"
 	}
 
-	// Skip the auto-pull for Task-dispatched sub-agents (which inherit the main
-	// worktree cwd) and for secondary worktrees. THREENGRAM_HOOK_ROLE=subagent
-	// makes the skip explicit and role-based, independent of the path check.
-	if hookSuppressed(cwd) {
-		return 0
+	// Skip the auto-pull and session lifecycle for Task-dispatched sub-agents
+	// (which inherit the main worktree cwd) and secondary worktrees, while still
+	// emitting the no-run fallback instruction on SessionStart events (#745).
+	suppressed := hookSuppressed(cwd)
+	var cfg readConfig
+	if !suppressed {
+		cfg = resolveReadConfig()
 	}
-
-	cfg := resolveReadConfig()
-	if cfg.key == "" {
-		// Manual no-key calls must not wait on a terminal for hook JSON.
+	if suppressed || cfg.key == "" {
+		// Manual calls without a key or from suppressed sessions must not wait
+		// on a terminal for hook JSON.
 		if info, err := os.Stdin.Stat(); err == nil && info.Mode()&os.ModeCharDevice != 0 {
 			return 0
 		}
@@ -112,7 +113,7 @@ func runBriefing(args []string) int {
 	var input sessionStartInput
 	_ = json.NewDecoder(os.Stdin).Decode(&input)
 
-	if cfg.key == "" {
+	if suppressed || cfg.key == "" {
 		if strings.TrimSpace(input.SessionID) != "" {
 			fmt.Println(sessionRunInstruction("", ""))
 		}
@@ -140,6 +141,9 @@ func runBriefing(args []string) int {
 	}
 
 	fmt.Println(output)
+	// After the briefing is written: the evidence check runs on its own and
+	// never changes what the briefing printed or returns (#662).
+	startCommitmentsCheck()
 	return 0
 }
 
@@ -264,11 +268,11 @@ func (cfg readConfig) runSessionStart(input sessionStartInput, args []string, pr
 
 	switch strings.TrimSpace(input.Source) {
 	case "compact":
-		return cfg.sessionHeartbeat(key, "", sessionProbeTimeout).sessionRunID
+		return cfg.sessionHeartbeat(key, sessionProbeTimeout).sessionRunID
 	case "resume":
 		return cfg.sessionOpen(key, "resume", project, selector, nil)
 	case "clear":
-		switch probe := cfg.sessionHeartbeat(key, "", sessionProbeTimeout); probe.outcome {
+		switch probe := cfg.sessionHeartbeat(key, sessionProbeTimeout); probe.outcome {
 		case heartbeatOK:
 			return probe.sessionRunID
 		case heartbeatNoRow:
@@ -380,8 +384,10 @@ type briefedCollector struct {
 }
 
 // add records one commitment. Only COMMITMENTS are stampable: they are the only
-// briefing rows carrying `{id, topic, status}`, and `resolve` — the verb the
-// closer and the debrief nudge use the stamp for — takes a memory id.
+// briefing rows carrying `{id, topic, status}`, and `resolve` takes a memory
+// id. The stamp is inlined by `GET /api/v1/prompts/debrief` as the id list the
+// model resolves against, and returned by `GET /api/v1/agent-sessions/{sessionRunId}` so a recall
+// reader can compare it with what the run's events resolved.
 func (c *briefedCollector) add(item briefingCommitment, endOffset int) {
 	if len(c.rows) >= maxBriefedMemories {
 		return

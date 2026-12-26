@@ -18,6 +18,8 @@ import {
   consolidate,
   expiryCutoff,
   GC_CLIENT_IDLE_DAYS,
+  GC_CODE_PURGE_BATCH,
+  GC_CODE_PURGE_MAX_BATCHES,
   type GcClientsRepo,
   garbageCollectClients,
   type SurfacingRepo,
@@ -187,6 +189,7 @@ describe('garbageCollectClients', () => {
     let seenCutoff: Date | undefined
     let deleted: string[] | undefined
     const repo: GcClientsRepo = {
+      purgeExpiredOauthCodes: async () => 0,
       listGarbageCollectableClients: async (cutoff) => {
         seenCutoff = cutoff
         // The repo's job is the predicate; the unit asserts the policy hands it
@@ -215,6 +218,7 @@ describe('garbageCollectClients', () => {
       // A recently-used or recently-registered client never matches the
       // predicate, so the repo returns no candidates — the policy must not call
       // delete at all (no accidental wipe).
+      purgeExpiredOauthCodes: async () => 0,
       listGarbageCollectableClients: async () => [],
       deleteClients: async (ids) => {
         deleteCalled = true
@@ -232,6 +236,7 @@ describe('garbageCollectClients', () => {
   it('honors an overridden idle threshold when computing the cutoff', async () => {
     let seenCutoff: Date | undefined
     const repo: GcClientsRepo = {
+      purgeExpiredOauthCodes: async () => 0,
       listGarbageCollectableClients: async (cutoff) => {
         seenCutoff = cutoff
         return []
@@ -244,8 +249,53 @@ describe('garbageCollectClients', () => {
     expect(seenCutoff?.toISOString()).toBe(new Date(NOW.getTime() - 7 * 86_400_000).toISOString())
   })
 
+  it('purges expired codes in batches before the clients, and stops on a short batch (issue #572)', async () => {
+    const order: string[] = []
+    const batches = [GC_CODE_PURGE_BATCH, GC_CODE_PURGE_BATCH, 7]
+    const repo: GcClientsRepo = {
+      purgeExpiredOauthCodes: async (limit) => {
+        order.push(`purge:${limit}`)
+        return batches.shift() ?? 0
+      },
+      listGarbageCollectableClients: async () => {
+        order.push('list')
+        return []
+      },
+      deleteClients: async (ids) => ids.length,
+    }
+
+    const result = await garbageCollectClients(repo, { now: NOW })
+
+    const purge = `purge:${GC_CODE_PURGE_BATCH}`
+    expect(order).toEqual([purge, purge, purge, 'list'])
+    expect(result).toEqual({
+      candidates: 0,
+      collected: 0,
+      purgedCodes: 2 * GC_CODE_PURGE_BATCH + 7,
+    })
+  })
+
+  it('caps one pass at GC_CODE_PURGE_MAX_BATCHES full batches', async () => {
+    let calls = 0
+    const repo: GcClientsRepo = {
+      // A backlog that never runs dry: every batch comes back full.
+      purgeExpiredOauthCodes: async (limit) => {
+        calls += 1
+        return limit
+      },
+      listGarbageCollectableClients: async () => [],
+      deleteClients: async (ids) => ids.length,
+    }
+
+    const result = await garbageCollectClients(repo, { now: NOW })
+
+    expect(calls).toBe(GC_CODE_PURGE_MAX_BATCHES)
+    expect(result.purgedCodes).toBe(GC_CODE_PURGE_MAX_BATCHES * GC_CODE_PURGE_BATCH)
+  })
+
   it('propagates a repo failure (no falsely-green run)', async () => {
     const repo: GcClientsRepo = {
+      purgeExpiredOauthCodes: async () => 0,
       listGarbageCollectableClients: async () => {
         throw new Error('db down')
       },
@@ -322,8 +372,9 @@ describe('queue wiring (harness, Redis mocked)', () => {
     vi.doMock('bullmq', () => ({
       Queue: class {
         upsertJobScheduler = vi.fn(async () => ({}))
-        // The closer flag is a kill switch: with it off, startQueues REMOVES the
-        // durable sweep scheduler rather than merely skipping the upsert.
+        // The forgetting flag is a kill switch: with it off, startQueues REMOVES
+        // the durable forgetting-pass scheduler rather than merely skipping the
+        // upsert.
         removeJobScheduler = vi.fn(async () => true)
         add = vi.fn(async () => ({}))
         on = vi.fn()
@@ -358,12 +409,13 @@ describe('queue wiring (harness, Redis mocked)', () => {
     const handles = await startQueues({} as never)
     expect(captured).toBeDefined()
 
-    // Both scheduler templates must carry the retry policy: without attempts,
+    // Every scheduler template must carry the retry policy: without attempts,
     // BullMQ defaults to a single attempt and a transient DB/Redis failure
-    // silently skips the pass until the next cron tick.
+    // silently skips the pass until the next cron tick. Four with the
+    // forgetting flag at its default: the session sweep always runs.
     const upsert = (handles.queue as unknown as { upsertJobScheduler: ReturnType<typeof vi.fn> })
       .upsertJobScheduler
-    expect(upsert).toHaveBeenCalledTimes(3)
+    expect(upsert).toHaveBeenCalledTimes(4)
     for (const [, , template] of upsert.mock.calls) {
       expect(template.opts).toEqual(JOB_RETRY_OPTS)
     }

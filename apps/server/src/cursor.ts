@@ -13,14 +13,31 @@ import {
   type ProposalsCursorPayload,
   proposalsCursorPayloadSchema,
 } from '@3ngram/schema'
+import { isPackedCursor, packCursor, unpackCursor } from './cursor-packed.js'
 
-/** Serialize a cursor payload to an opaque base64url token. */
+/**
+ * Serialize a cursor payload to an opaque base64url token. The relevance cursor
+ * is packed binary (cursor-packed.ts); the other cursors are small and stay JSON,
+ * as does a fingerprint-less v2 shape, which no transport mints.
+ */
 export function encodeCursor(payload: CursorPayload | ProposalsCursorPayload): string {
+  if (payload.v === 2 && payload.fp !== undefined) return packCursor({ ...payload, fp: payload.fp })
   return Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url')
 }
 
+/** The unvalidated payload of a token, or `undefined` when it cannot be read. */
+function readToken(token: string): unknown {
+  if (isPackedCursor(token)) return unpackCursor(token)
+  try {
+    return JSON.parse(Buffer.from(token, 'base64url').toString('utf8'))
+  } catch {
+    return undefined
+  }
+}
+
 /**
- * Decode + validate an opaque cursor token back to its v2 payload.
+ * Decode + validate an opaque cursor token back to its payload. Accepts the
+ * packed relevance form and the JSON forms, including pre-deploy JSON v2.
  *
  * Returns `undefined` for a legacy v1 keyset cursor (`{ s, id }`) minted before
  * the v2 deploy — the caller restarts at page 1 rather than erroring
@@ -30,12 +47,7 @@ export function encodeCursor(payload: CursorPayload | ProposalsCursorPayload): s
  * forged or garbled cursor is client input, never a server crash.
  */
 export function decodeCursor(token: string): CursorPayload | undefined {
-  let json: unknown
-  try {
-    json = JSON.parse(Buffer.from(token, 'base64url').toString('utf8'))
-  } catch {
-    json = undefined
-  }
+  const json = readToken(token)
   const v2 = cursorPayloadSchema.safeParse(json)
   if (v2.success) return v2.data
   if (legacyCursorPayloadSchema.safeParse(json).success) return undefined

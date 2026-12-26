@@ -46,6 +46,8 @@ export interface FactRow {
   predicate: string
   value: string
   confidence: number | null
+  /** Writer-declared basis; null is unknown. */
+  basis: string | null
   validFrom: Date
   validTo: Date | null
   recordedAt: Date
@@ -300,6 +302,7 @@ export async function getFacts(
       predicate: facts.predicate,
       value: facts.value,
       confidence: facts.confidence,
+      basis: facts.basis,
       validFrom: facts.validFrom,
       validTo: facts.validTo,
       recordedAt: facts.recordedAt,

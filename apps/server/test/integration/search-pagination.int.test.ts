@@ -16,6 +16,7 @@ import {
   resetDomainTables,
 } from '../../../../packages/db/test/integration/helpers.js'
 import { createApp } from '../../src/app.js'
+import { decodeCursor } from '../../src/cursor.js'
 
 const PASSWORD = 'search-pagination-361-password'
 const gateway = createFakeGateway()
@@ -67,7 +68,7 @@ beforeAll(async () => {
   await createUser(email, PASSWORD)
   const grant = await login(email, PASSWORD, 1)
   if (!grant) throw new Error('login failed in setup')
-  server = createApp({ gateway }).listen(0)
+  server = createApp({ gateway }).listen(0, '127.0.0.1')
   await new Promise<void>((resolve) => server.once('listening', resolve))
   const address = server.address()
   if (address === null || typeof address === 'string') throw new Error('expected a TCP address')
@@ -179,9 +180,8 @@ describe('dashboard search "Load more" under mid-session corpus drift (#361)', (
     // eligible mid-tail rows) but still advertise a further page, forcing an
     // empty no-op request before the button clears. The overfetch probe must set
     // hasMore=false on page 2 instead.
-    const frozen = JSON.parse(Buffer.from(page1.nextCursor as string, 'base64url').toString()) as {
-      ids: string[]
-    }
+    const frozen = decodeCursor(page1.nextCursor as string)
+    if (frozen?.v !== 2) throw new Error('expected a frozen-ordering cursor')
     const tail = frozen.ids.slice(-2)
     await ownerPool.query(`UPDATE memories SET status = 'archived' WHERE id = ANY($1)`, [tail])
 

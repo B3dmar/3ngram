@@ -65,6 +65,7 @@ export async function resolveOauthToken(
   // Raw `execute` rows bypass drizzle's column type mapping, so expires_at
   // arrives as a string from pg; coerce to Date at the boundary to honour the
   // typed wrapper contract (user_id/client_id/kind/scope are already strings).
+  // TRUSTED: pre-tenant token lookup via SECURITY DEFINER auth_resolve_oauth_token
   const result = await getAdminDb().execute<{
     user_id: string
     client_id: string
@@ -215,13 +216,21 @@ export async function insertOauthTokenPair(
     await lockAccountLifecycle(tx, userId)
     if (!(await userIsLiveForIssuance(tx, userId))) return undefined
     let actorUserId: string | null | undefined = null
-    if (codeHash !== undefined) {
-      const [code] = await tx
+    const readCode = (hash: string) =>
+      tx
         .select({ actorUserId: oauthCodes.actorUserId })
         .from(oauthCodes)
-        .where(and(eq(oauthCodes.userId, userId), eq(oauthCodes.codeHash, codeHash)))
-      actorUserId = await liveActor(tx, code?.actorUserId)
+        .where(and(eq(oauthCodes.userId, userId), eq(oauthCodes.codeHash, hash)))
+    if (codeHash !== undefined) {
+      actorUserId = await liveActor(tx, (await readCode(codeHash))[0]?.actorUserId)
     }
+    // A password reset of the account or of the actor deletes this code and
+    // revokes their tokens (auth_reset_password, issue #567). It writes the
+    // users row before either, so FOR SHARE on both rows (liveActor holds the
+    // actor's) orders the two: the reset either waits for this transaction and
+    // then revokes the pair, or has committed, and the code is gone.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share')
+    if (codeHash !== undefined && (await readCode(codeHash)).length === 0) actorUserId = undefined
     if (actorUserId === undefined) return undefined
     await assertClientCanBeIssued(tx, userId, access.clientId, maxActiveMcpClients)
     const rows = [{ ...access, userId, actorUserId }]
@@ -244,6 +253,8 @@ export async function insertOauthTokenPair(
  * lock and gated on the deletion marker: a rotation that races a
  * deletion either commits-then-gets-revoked-by-deletion, or runs after it and is
  * refused here — so it cannot resurrect a live credential on a deleted account.
+ * Ordered the same way against a password reset or a revoking password change
+ * by reading the account's users row FOR SHARE (issue #591).
  */
 export async function rotateOauthRefreshToken(
   userId: string,
@@ -271,6 +282,15 @@ export async function rotateOauthRefreshToken(
       .where(isPredecessor)
     const actorUserId = await liveActor(tx, prior?.actorUserId ?? null)
     if (actorUserId === undefined) return undefined
+    // The account's own users row too, after the actor's (the exchange's
+    // order) and before the predecessor is touched (issue #591). A password
+    // reset, and a password change that revokes grants, write this row before
+    // they lock tokens in id order and take no account-lifecycle lock, so
+    // without this read only the token row ordered them against a rotation:
+    // a successor committed during the reset's id-ordered pass was revoked
+    // outside that order. Now the reset either waits here and its pass sees
+    // the successor, or has committed and the predecessor is revoked.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, userId)).for('share')
     const revoked = await tx
       .update(oauthTokens)
       .set({ revokedAt: sql`now()` })

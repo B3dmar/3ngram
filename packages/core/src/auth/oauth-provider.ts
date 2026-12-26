@@ -25,6 +25,7 @@
 import { createHash, randomBytes, timingSafeEqual } from 'node:crypto'
 import {
   consumeOauthCode,
+  deleteOauthCode,
   insertOauthCode,
   insertOauthTokenPair,
   type NewOauthToken,
@@ -33,6 +34,8 @@ import {
 } from '@3ngram/db'
 import { hasForbiddenUriCharacter } from '@3ngram/schema'
 import { type LimitsResolver, resolveResourceLimits } from '../budget/index.js'
+import { ActAsWithdrawnError } from './act-as.js'
+import { type LoginHandle, openLogin } from './login-handle.js'
 import {
   MEMORY_READ_SCOPE,
   MEMORY_WRITE_SCOPE,
@@ -93,12 +96,42 @@ export interface OAuthTokenResponse {
  * the subject in.
  */
 export interface AuthorizeCodeGrant {
+  /**
+   * The code's subject. It must be a live account: the mint throws
+   * AccountDeletedError for a missing or erased one and inserts nothing,
+   * whoever approved it (issue #568).
+   */
   userId: string
   /**
    * The login that authorized this code, when it is not `userId` (issue #506).
    * Only resolveConsentSubject produces one; omit for a login's own grant.
    */
   actorUserId?: string | undefined
+  /**
+   * The login the consent authenticated, as verifyLogin or redeemLoginProof
+   * returned it: a handle on the login and the password hash that was verified.
+   * The code is minted only if that is still the login's hash (issue #567); a
+   * reset or change in between throws CredentialChangedError. It must be the
+   * login approving the grant: `actorUserId` when that is set, otherwise
+   * `userId`; any other handle is refused with a TypeError. Required, so no
+   * caller can skip that check by leaving it out: authorize also refuses at
+   * runtime, before minting anything, when it is missing.
+   */
+  login: LoginHandle
+  /**
+   * Asked once more AFTER the code is committed, for a grant made as actor:
+   * does the deployment still grant this login the account? The first answer
+   * was read before any lock, so a withdrawal (and its revokeActorGrant) can
+   * land between it and the mint. A false answer deletes this code, and only
+   * this code, and throws ActAsWithdrawnError (issue #568): grants the login
+   * already holds on the account are the deployment's to end with
+   * revokeActorGrant, so a hook that wrongly answers no costs one approval
+   * and no live connector. The deployment commits its withdrawal before it
+   * revokes, so this check either sees the withdrawal or ran early enough
+   * that the revoke deletes the code. It must answer from committed state
+   * (see ActAsResolver).
+   */
+  stillGranted?: (() => Promise<boolean>) | undefined
   codeChallenge: string
   redirectUri: string
   /**
@@ -367,16 +400,34 @@ async function buildTokenPair(
  * Tell the transport's observer about a committed exchange. The code is burned
  * or the predecessor refresh revoked by now, so an observer that throws must
  * not cost the client its tokens (issue #548): the error is dropped.
+ *
+ * The parameter type `(grant) => void` also admits an async function. Its
+ * rejection would arrive after the exchange returned, as an unhandled
+ * rejection, so a returned thenable gets a handler that drops it too (issue
+ * #569).
  */
 function notifyIssued(
   onIssued: ((grant: IssuedOAuthGrant) => void) | undefined,
   grant: IssuedOAuthGrant,
 ): void {
   try {
-    onIssued?.(grant)
+    const result: unknown = onIssued?.(grant)
+    if (isThenable(result)) result.then(undefined, ignoreRejection)
   } catch {
     // Deliberately empty: the audit row the observer feeds is fire-and-forget.
   }
+}
+
+function isThenable(value: unknown): value is PromiseLike<unknown> {
+  return (
+    (typeof value === 'object' || typeof value === 'function') &&
+    value !== null &&
+    typeof (value as { then?: unknown }).then === 'function'
+  )
+}
+
+function ignoreRejection(): void {
+  // Deliberately empty: see notifyIssued.
 }
 
 /**
@@ -394,12 +445,27 @@ export function createOAuthServerProvider(
     skipLocalPkceValidation: true,
 
     async authorize(client, params, res) {
+      // The type requires `login`; a caller without types (plain JavaScript)
+      // must not be able to skip the current-password check by omitting it.
+      // openLogin also refuses anything that is not a handle core made, so a
+      // look-alike object cannot stand in for a credential check (issue #574).
+      if (params.login === undefined || params.login === null) {
+        throw new TypeError('authorize requires the verified login')
+      }
+      const login = openLogin(params.login)
+      // The verified login must be the one approving this grant: the actor
+      // when it authorizes another account, otherwise the subject itself. A
+      // handle is proof of one login's password, so it mints for nobody else.
+      const approver = params.actorUserId ?? params.userId
+      if (login.userId.toLowerCase() !== approver.toLowerCase()) {
+        throw new TypeError('the verified login is not the one approving this grant')
+      }
       const code = randomBytes(TOKEN_BYTES).toString('base64url')
       const scope =
         params.scopes !== undefined && params.scopes.length > 0
           ? params.scopes.join(' ')
           : DEFAULT_SCOPE
-      await insertOauthCode(params.userId, {
+      const row = {
         codeHash: sha256Hex(code),
         clientId: client.client_id,
         redirectUri: params.redirectUri,
@@ -408,7 +474,16 @@ export function createOAuthServerProvider(
         scope,
         expiresAt: new Date(Date.now() + CODE_TTL_MS),
         actorUserId: params.actorUserId,
-      })
+      }
+      await insertOauthCode(params.userId, row, login)
+      if (
+        params.actorUserId !== undefined &&
+        params.stillGranted !== undefined &&
+        !(await params.stillGranted())
+      ) {
+        await deleteOauthCode(params.userId, row.codeHash)
+        throw new ActAsWithdrawnError()
+      }
       res.redirect(
         302,
         buildAuthorizationResponseUrl(params.redirectUri, config.issuer, {

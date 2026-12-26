@@ -14,6 +14,7 @@
 //
 // Observability (hard rule 6): ids and enum states only; the triple itself is
 // memory content and is never logged.
+import { factBasisSchema } from '@3ngram/schema'
 import { and, eq, sql } from 'drizzle-orm'
 import type { TenantTx } from './client.js'
 import { guardSessionMutation } from './credential-guard.js'
@@ -108,6 +109,8 @@ export async function applyFactProposal(
     predicate: proposal.predicate,
     value: proposal.value,
     confidence: proposal.confidence ?? undefined,
+    // Accepting is the owner confirming the value (docs/concepts/fact-basis.mdx).
+    basis: factBasisSchema.enum.stated,
     validFrom: proposal.validFrom ?? undefined,
     validTo: proposal.validTo ?? undefined,
   })

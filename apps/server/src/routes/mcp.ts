@@ -55,6 +55,8 @@ export interface McpRouterOptions {
   access?: AccessGate | undefined
   /** Billing-neutral resource-limit resolver. Omitted fields are unlimited. */
   limits?: LimitsResolver | undefined
+  /** Name a stronger match outside a type/project filter (issue #768). Default off. */
+  outsideFilterHint?: boolean | undefined
 }
 
 type McpProtocolOptions = Omit<McpRouterOptions, 'limiter'>
@@ -99,6 +101,7 @@ export function createMcpProtocolHandler(options: McpProtocolOptions): McpHttpHa
         budget: options.budget,
         access: options.access,
         limits: options.limits,
+        outsideFilterHint: options.outsideFilterHint,
         // Once-per-request policy resolution (issue #47), lazily memoized.
         retrievalPolicy: lazyRetrievalPolicy(userId),
       })
@@ -123,6 +126,7 @@ export function mcpRouter(options: McpRouterOptions): Router {
     budget: options.budget,
     access: options.access,
     limits: options.limits,
+    outsideFilterHint: options.outsideFilterHint,
   })
   const handle = toNodeHandler(handler, {
     onerror: (err) => log().error(crashSafeError(err), 'mcp: node adapter error'),

@@ -25,7 +25,7 @@ import {
 } from './mcp.js'
 import { OPEN_OUTPUT_META } from './output-openness.js'
 import { dashboardSearchResponseSchema } from './rest.js'
-import { searchToolOutputV2Schema } from './search-cursor.js'
+import { searchHitCompactSchema, searchToolOutputV2Schema } from './search-cursor.js'
 
 /**
  * The retrieval-scope enforcement mode. Single source for the DB CHECK
@@ -169,15 +169,54 @@ const appliedScopeField = {
 } as const
 
 /**
+ * A pointer to one stronger match outside the caller's type/project filter
+ * (issue #768). No content or excerpt: read it by id with get_memories.
+ */
+const outsideFilterField = {
+  outsideFilter: searchHitCompactSchema
+    .optional()
+    .describe(
+      'A clearly stronger match that your memoryType(s) or project filter excluded. It is NOT part of hits. Read it with get_memories, or search again without that filter. Never crosses a scope filter or default scope. Absent when there is none.',
+    ),
+} as const
+
+/** The most archived matches a ranked search counts (issue #607). */
+export const ARCHIVED_MATCH_CAP = 20
+
+/** Count of archived rows matching the query and filters; no row is returned. */
+export const archivedMatchesSchema = z
+  .object({
+    count: z.number().int().min(0).max(ARCHIVED_MATCH_CAP),
+    capped: z.boolean().describe('True when more than count rows match.'),
+  })
+  .strict()
+  .meta(OPEN_OUTPUT_META)
+export type ArchivedMatches = z.infer<typeof archivedMatchesSchema>
+
+const archivedMatchesField = {
+  archivedMatches: archivedMatchesSchema
+    .optional()
+    .describe(
+      'Archived memories whose text matches this query under the same filters; none are in hits. To read them, search again with status "archived". Absent when not counted: status or asOf set, a cursor, or chronological order. 0 does not rule out a match by meaning alone.',
+    ),
+} as const
+
+/**
  * MCP `search` output V3: the shipped cursor envelope
  * ({@link searchToolOutputV2Schema} — its count/nextCursor/projection
  * refinements carry through the `.safeExtend()` composition) plus the
- * {@link appliedScopeField} echo.
+ * {@link appliedScopeField} echo and the {@link outsideFilterField} pointer.
  */
 export const searchToolOutputV3Schema = searchToolOutputV2Schema
-  .safeExtend(appliedScopeField)
+  .safeExtend({ ...appliedScopeField, ...outsideFilterField })
   .meta(OPEN_OUTPUT_META)
 export type SearchToolOutputV3 = z.infer<typeof searchToolOutputV3Schema>
+
+/** MCP `search` output V4: V3 plus {@link archivedMatchesField} (ADR-0011). */
+export const searchToolOutputV4Schema = searchToolOutputV3Schema
+  .safeExtend(archivedMatchesField)
+  .meta(OPEN_OUTPUT_META)
+export type SearchToolOutputV4 = z.infer<typeof searchToolOutputV4Schema>
 
 /**
  * REST `POST /api/v1/search` response V2: the shipped hits+count mirror
@@ -188,6 +227,12 @@ export const searchRestResponseV2Schema = searchToolOutputSchema
   .safeExtend(appliedScopeField)
   .meta(OPEN_OUTPUT_META)
 export type SearchRestResponseV2 = z.infer<typeof searchRestResponseV2Schema>
+
+/** REST `POST /api/v1/search` response V3: V2 plus the archived-match count. */
+export const searchRestResponseV3Schema = searchRestResponseV2Schema
+  .safeExtend(archivedMatchesField)
+  .meta(OPEN_OUTPUT_META)
+export type SearchRestResponseV3 = z.infer<typeof searchRestResponseV3Schema>
 
 /**
  * REST `POST /api/v1/dashboard/search` response V2: the shipped continuation

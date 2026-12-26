@@ -43,11 +43,8 @@ func main() {
 		os.Exit(runBriefing(args))
 	// `heartbeat` is a COMPATIBILITY ALIAS for `stop`, not a second behavior.
 	// Every shipped registration names it, and one Stop subcommand that
-	// heartbeats always and nudges only behind THREENGRAM_STOP_NUDGE=1 is
-	// strictly better than two registered commands racing on an event whose
-	// matching hooks launch concurrently (see runStop). An operator who upgrades
-	// the binary without editing settings.json keeps exactly the behavior they
-	// had, because the nudge is gated by the flag rather than by the name.
+	// refreshes the lease is all either name does (see runStop), so an operator
+	// who upgrades the binary without editing settings.json keeps working.
 	case "stop", "heartbeat":
 		os.Exit(runStop(args))
 	case "close":
@@ -57,6 +54,12 @@ func main() {
 	// Not a hook: the read-only data path of the Claude Code commitment panel
 	// (#255). It prints one JSON envelope and exits non-zero on failure.
 	case "commitments":
+		// `commitments check` is the one commitments operation that writes:
+		// it stages evidence proposals (evidence_check.go). It is routed here,
+		// before the read-only data path, which never references it.
+		if len(args) > 0 && args[0] == "check" {
+			os.Exit(runCommitmentsCheck(args[1:]))
+		}
 		os.Exit(runCommitments(args))
 	case "sync":
 		os.Exit(runSync())

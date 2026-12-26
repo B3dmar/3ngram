@@ -11,10 +11,18 @@ export {
   ERASED_PII,
   eraseAccountData,
 } from './account-delete.js'
+export {
+  type AccountGrant,
+  AccountGrantRefusedError,
+  grantAccount,
+  listAccountGrants,
+  withdrawAccount,
+} from './account-grants.js'
 // --- audit log — system table, getAdminDb() path ---
 export { type AuditLogEntry, auditLogEntryExists, insertAuditLog } from './audit-log.js'
 export {
   DuplicateEmailError,
+  getSignInPasswordHashById,
   getUserByEmail,
   getUserPasswordHashById,
   insertUnverifiedUserWithEmailVerificationToken,
@@ -51,8 +59,11 @@ export {
   listGarbageCollectableClients,
   materializeClientMetadata,
   type NewOAuthClient,
+  OAUTH_CODE_PURGE_BATCH,
   type OAuthClientRow,
+  purgeExpiredOauthCodes,
   registerClient,
+  revokeActorGrantsOnAccount,
   revokeClientForUser,
   updateLastUsedAt,
 } from './auth-oauth-clients.js'
@@ -61,8 +72,10 @@ export {
 export {
   type ConsumedOauthCode,
   consumeOauthCode,
+  deleteOauthCode,
   insertOauthCode,
   type NewOauthCode,
+  type VerifiedLogin,
 } from './auth-oauth-codes.js'
 // --- auth (OAuth resource server) — appended block;
 // issuance + one-time refresh rotation over the same table ---
@@ -99,8 +112,10 @@ export {
   type BriefingMemoryRow,
   type BriefingPage,
   type BriefingSelector,
+  type OverdueCommitmentRow,
   openCommitments,
   overdueCommitments,
+  type PendingResolutionRow,
   recentDecisions,
   staleCandidates,
 } from './briefing-read.js'
@@ -135,16 +150,21 @@ export {
   getCommitmentByMemoryId,
   IllegalCommitmentTransitionError,
   NotCommitmentMemoryError,
-  SessionEpochFencedError,
   type SurfacingSweepResult,
   sweepCommitments,
   transitionCommitment,
   type WrittenCommitment,
 } from './commitments.js'
 // --- credential-resurrection guard ---
-export { AccountDeletedError, getLiveAccountId } from './credential-guard.js'
+export {
+  AccountDeletedError,
+  CredentialChangedError,
+  getLiveAccountId,
+  LoginDisabledError,
+} from './credential-guard.js'
 // --- full-account data export (GDPR portability) — appended block ---
 export {
+  type ExportAccountGrantRow,
   type ExportAccountRow,
   type ExportAgentSessionRow,
   type ExportBudgetRow,
@@ -167,6 +187,26 @@ export {
   readUserDataExport,
   type UserDataExport,
 } from './data-export.js'
+export { assertDoneWhenTarget, DoneWhenTargetNotFoundError } from './done-when.js'
+// --- the local evidence check's read (issue #662, criterion 8) ---
+export {
+  commitmentsToCheck,
+  type DoneWhenCheckPage,
+  type DoneWhenCheckPosition,
+  type DoneWhenCheckRow,
+} from './done-when-check.js'
+// --- the evidence staging route (issue #662) ---
+export {
+  type EvidenceCommitmentRow,
+  type EvidenceProposalKey,
+  findEvidenceProposal,
+  findPendingResolutionProposal,
+  guardEvidenceStaging,
+  insertEvidenceProposal,
+  type MemoryReferenceRow,
+  readCommitmentForEvidence,
+  readMemoryReference,
+} from './evidence-proposals.js'
 export {
   FACT_PROPOSAL_COLUMNS,
   type FactProposalRow,
@@ -218,6 +258,8 @@ export {
 } from './judgment-policy.js'
 // --- llm_usage cost tracking — RLS-scoped, withTenant() ---
 export { insertLlmUsage, type LlmUsageWrite } from './llm-usage.js'
+// --- direct sign-in switch for one account (issue #529) ---
+export { disableLogin, enableLogin } from './login-disabled.js'
 export {
   ActiveMemoryNotFoundError,
   type ArchiveOutcome,
@@ -286,6 +328,7 @@ export {
 export {
   archiveBlockerMemory,
   BlockerNotFoundError,
+  type CommitmentRevision,
   type MovedMemory,
   type MoveWrite,
   moveMemory,
@@ -306,6 +349,8 @@ export {
 } from './memory-write.js'
 // --- onboarding activation count — RLS-scoped ---
 export { countUserMemories } from './onboarding-read.js'
+// --- the briefing's pending-proposal counts (issue #662) ---
+export { countPendingProposals, type PendingProposalCountsRow } from './pending-proposals.js'
 // --- account deletion PII erasure — RLS-scoped redact ---
 // --- review_proposals ACCEPT/apply — appended block ---
 export {
@@ -421,27 +466,12 @@ export {
   searchRecency,
   searchVector,
 } from './search.js'
+export { countArchivedMatches } from './search-archived.js'
 export {
   type ChronologicalCursor,
   type ChronologicalPage,
   searchList,
 } from './search-list.js'
-// --- lease-expiry sweep + the closer's claim/complete statements ---
-export {
-  CLOSER_ELIGIBLE_STATUSES,
-  type CloserCandidate,
-  type CloserFailure,
-  type CloserSessionRow,
-  claimSessionTriage,
-  closerBackoffDelayMs,
-  expireStaleExcerpts,
-  finishSessionTriage,
-  listCloserCandidates,
-  readCloserSession,
-  recordCloserFailure,
-  sweepExpiredLeases,
-  sweepFloor,
-} from './session-closer.js'
 // --- typed provenance read: one run's audit events, payload-narrow ---
 export {
   type ListSessionEventsOptions,
@@ -465,19 +495,8 @@ export {
   readAgentSessionRun,
 } from './session-lifecycle.js'
 export { assertSessionRunOwned, UnknownSessionRunError } from './session-provenance.js'
-// --- Stop-nudge handshake: arm an attempt, then absorb the continuation ---
-export {
-  AgentSessionTriageConflictError,
-  type BeginTriageOptions,
-  type BeginTriageResult,
-  beginSessionTriage,
-  type CompleteTriageOptions,
-  type CompleteTriageResult,
-  completeSessionTriage,
-  evaluateTriageEntry,
-  type TriageDebounceThresholds,
-  type TriageEntryDecision,
-} from './session-triage.js'
+// --- lease-expiry sweep ---
+export { type SweptSession, sweepExpiredLeases, sweepFloor } from './session-sweep.js'
 export {
   getUserProfileAttributes,
   upsertUserProfileAttributes,

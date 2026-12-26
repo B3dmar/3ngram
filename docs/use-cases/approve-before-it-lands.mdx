@@ -36,10 +36,10 @@ You review proposals with the `review_proposals` tool. It is an ordinary MCP too
 |---|---|---|
 | Consolidation | the hourly consolidation pass | Yes, wherever the worker runs |
 | Extracted fact | nothing yet | No: the extractor is not built ([#228](https://github.com/B3dmar/3ngram/issues/228)) |
-| Resolution | the session closer | No: off by default, plus a judgment opt-in |
+| Resolution | the commitment check in `3ngram-hook` | Yes, for a commitment with a `doneWhen`, wherever the hook runs |
 | Retention | the [forgetting pass](/concepts/forgetting-pass) | No: off by default, plus a judgment opt-in |
 
-The judgment opt-in is per account and off by default (`PUT /api/v1/settings/judgment`). Resolution and retention proposals also need a deployment with a judgment gateway, and each pass has its own deployment flag, `SESSION_CLOSER_ENABLED` and `FORGETTING_PASS_ENABLED`, both off by default.
+The judgment opt-in is per account and off by default (`PUT /api/v1/settings/judgment`). Retention proposals also need a deployment with a judgment gateway and `FORGETTING_PASS_ENABLED`, which is off by default.
 
 ### Consolidation proposals
 
@@ -58,22 +58,25 @@ Nothing stages these today. The review side is built so that an extractor, once 
 
 ### Resolution proposals
 
-- **When it appears:** only with the session closer on and the judgment opt-in set. After a session tracked by the `3ngram-hook` SessionStart briefing ends, the closer asks a judgment model whether each commitment that session was briefed on is done. At 0.9 or above it resolves the commitment itself. From 0.5 up to 0.9 it stages a resolution proposal. Below 0.5 it writes nothing.
-- **What you see:** the commitment's memory id, the session run id and the judged probability.
+<Warning>
+The session closer, which also staged resolution proposals from a judgment model, was removed in step 3 of its deprecation ([Session continuity](/concepts/session-continuity#deprecation)). Proposals it staged before then stay listed with source `closer`, and accept and reject work on them as below.
+</Warning>
+
+- **When it appears:** when `3ngram-hook commitments check` finds that a commitment's `doneWhen` reference is done: a merged pull request, an issue closed as completed, or a resolved commitment ([Done conditions and evidence](/concepts/memory-model#done-conditions-and-evidence)). The proposal has source `evidence`.
+- **What you see:** the commitment's memory id, the reference, its observed state and when it was observed. A proposal from the closer shows the session run id and the judged probability instead.
 - **Accept:** resolves the commitment through the same checks as `resolve`, recorded as you. If that is no longer allowed (the commitment expired meanwhile), the proposal is reopened and you get the error.
-- **Reject:** the commitment stays open. A retried pass over the same session does not stage it again.
+- **Reject:** the commitment stays open, and that observation is never staged again for that commitment.
 
 ### Retention proposals
 
 - **When it appears:** only with the forgetting pass on and the judgment opt-in set. Once a day the pass looks at decisions, preferences, blockers and facts not updated or reaffirmed for 30 days, and at pairs of same-type memories that look like they conflict. A judgment model gives each a verdict, and only confident verdicts other than keep become proposals. Keep verdicts and unsure ones are never listed.
 - **What you see:** the memory id, the verdict (`archive`, `supersede` or `conflict`), the related memory for supersede and conflict, the probability and the judge model.
 - **Accept:** archive archives the memory, which stays readable with `status: "archived"`. Supersede adds a `supersedes` edge from the newer memory and closes the older one. Conflict records your review and changes no memory, so you settle it with `revise`. If the verdict can no longer be applied, accept returns a conflict error and the proposal stays open.
-- **Reject:** nothing changes. The pass does not judge that memory on its own again until its freshness moves, through a filing change with `revise` (scope, project or tags) or a reaffirm. A newer memory does not reopen it, though the two can still come up later as a pair.
+- **Reject:** nothing changes. The pass does not judge that memory on its own again until its freshness moves, which a reaffirm does. Refiling it with `revise` (scope, project or tags) does not reopen it. A newer memory does not reopen it, though the two can still come up later as a pair.
 
 ## What does not wait for review
 
 - **Your own writes.** `remember`, `revise` and `resolve` apply at once, because you or your agent asked for them.
 - **Commitment expiry.** The surfacing sweep expires a commitment that is past its due date by more than a grace window (`COMMITMENT_EXPIRY_GRACE_DAYS`, 14 days by default).
-- **Closer resolves.** With the closer on, a commitment it judges done is resolved without a proposal: at 0.9 or above with the judgment opt-in and a judgment gateway, and on the model's answer alone without the opt-in or without a judgment gateway, in which case the closer stages no proposals at all. A resolve is reversible: `resolve` the commitment back to `open`.
 
 Over REST, `GET /api/v1/proposals` and `POST /api/v1/proposals/{id}/apply` or `/reject` cover consolidation proposals only. See the [memory model](/concepts/memory-model#consolidation-is-advisory) for how proposals fit append-and-supersede, and the [tool reference](/reference/tools) for the full `review_proposals` schema.

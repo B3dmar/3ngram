@@ -7,16 +7,14 @@
 //
 // The test replays the migration's own backfill UPDATE (read from the shipped
 // .sql file, so a later edit to it is what gets tested) over rows reset to the
-// pre-0037 column defaults, then reads them back through the same
-// `readAgentSessionRun` the triage-attempts read uses. The `truncated` flag is
-// derived in core (`count > items.length`, unit-tested in
-// packages/core/test/session-triage-attempts.test.ts); here the row must make
-// that derivation read TRUE for a NULL-arm seed and FALSE for an armed one.
+// pre-0037 column defaults, then reads them back with SQL: the columns are out
+// of the Drizzle schema (issue #728) and stay in the database until a later
+// release drops them. The row must keep `count > log length` TRUE for a
+// NULL-arm seed and FALSE for an armed one.
 import { readFileSync } from 'node:fs'
-import { triageAttemptLogEntrySchema } from '@3ngram/schema'
 import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { withTenant } from '../../src/client.js'
-import { openSession, readAgentSessionRun } from '../../src/session-lifecycle.js'
+import { openSession } from '../../src/session-lifecycle.js'
 import { closePools, ownerPool, resetDomainTables, seedUser } from './helpers.js'
 
 const NOW = new Date('2026-09-10T12:00:00.000Z')
@@ -75,7 +73,14 @@ async function asPreMigrationPending(
   )
 }
 
-const read = (runId: string) => withTenant(uid, (tx) => readAgentSessionRun(tx, uid, runId))
+async function read(runId: string) {
+  const result = await ownerPool.query(
+    `SELECT triage_attempt_count AS "triageAttemptCount", triage_attempt_log AS "triageAttemptLog"
+       FROM agent_sessions WHERE id = $1`,
+    [runId],
+  )
+  return result.rows[0] as { triageAttemptCount: number; triageAttemptLog: unknown[] } | undefined
+}
 
 beforeEach(async () => {
   await resetDomainTables()
@@ -100,7 +105,7 @@ describe('migration 0037 backfill', () => {
     expect((row?.triageAttemptCount ?? 0) > (row?.triageAttemptLog.length ?? 0)).toBe(true)
   })
 
-  it('seeds an armed pending row with one open, schema-valid entry (exact history)', async () => {
+  it('seeds an armed pending row with one open entry (exact history)', async () => {
     const runId = await openRun('conv-armed')
     await asPreMigrationPending(runId, ARMED_ATTEMPT, ARMED_AT)
 
@@ -109,7 +114,6 @@ describe('migration 0037 backfill', () => {
     const row = await read(runId)
     expect(row?.triageAttemptCount).toBe(1)
     expect(row?.triageAttemptLog).toEqual([{ attemptId: ARMED_ATTEMPT, armedAt: ARMED_AT }])
-    expect(triageAttemptLogEntrySchema.safeParse(row?.triageAttemptLog[0]).success).toBe(true)
     expect((row?.triageAttemptCount ?? 0) > (row?.triageAttemptLog.length ?? 0)).toBe(false)
   })
 

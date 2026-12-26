@@ -183,8 +183,8 @@ describe('bounded provenance read', () => {
 
 it('preserves a spanning tree before truncating older dense cross-links', async () => {
   const root = await writeMemory(input(a))
-  const near = []
-  const far = []
+  const near: string[] = []
+  const far: string[] = []
   for (let i = 0; i < 11; i++) near.push((await writeMemory(input(a))).id)
   for (let i = 0; i < 13; i++) far.push((await writeMemory(input(a))).id)
   await withTenant(a, async (tx) => {

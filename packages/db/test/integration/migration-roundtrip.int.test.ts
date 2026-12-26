@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 // Mandatory suite 4 (docs/concepts/testing.mdx): the migrated database matches the schema
 // the code believes in — structure drift detector (owner connection).
+
+import { getTableConfig } from 'drizzle-orm/pg-core'
 import { afterAll, describe, expect, it } from 'vitest'
 import { runMigrations } from '../../src/migrate.js'
+import { agentSessions } from '../../src/schema/agent-sessions.js'
 import { closePools, ownerPool } from './helpers.js'
+import { catalogDrift } from './schema-catalog.js'
 
 afterAll(closePools)
 
@@ -24,7 +28,7 @@ describe('migration round-trip structure', () => {
 
   // PHYSICAL TABLE COUNT: bump EXPECTED_TABLES (and the ledger below) when a
   // migration adds a table, RLS or not.
-  const EXPECTED_TABLES = 32
+  const EXPECTED_TABLES = 33
   it(`all ${EXPECTED_TABLES} tables exist`, async () => {
     const r = await ownerPool.query(
       `SELECT count(*) AS n FROM information_schema.tables
@@ -37,7 +41,7 @@ describe('migration round-trip structure', () => {
     // + user_write_scope_policy (0039) = 28
     // + rate_limits (0042) = 29
     // + user_judgment_policy (0043) = 30, + resolution_proposals (0044) = 31
-    // + retention_proposals (0045) = 32
+    // + retention_proposals (0045) = 32, + account_grants (0058) = 33
     expect(Number(r.rows[0].n)).toBe(EXPECTED_TABLES)
   })
 
@@ -58,6 +62,68 @@ describe('migration round-trip structure', () => {
     // + retention_proposals (0045) = 26
     // (the two 0022 service/global tables have no RLS)
     expect(Number(r.rows[0].n)).toBe(EXPECTED_TENANT_POLICIES)
+  })
+
+  it('keeps the closer columns, index and check out of the Drizzle schema only (#728)', async () => {
+    // The physical drop is a later release. Every column must be nullable or
+    // defaulted, because INSERTs built from the schema no longer name it.
+    const retained = [
+      'closer_failure_count',
+      'closer_next_attempt_at',
+      'last_triaged_event_ids',
+      'needs_look',
+      'triage_armed_at',
+      'triage_attempt_count',
+      'triage_attempt_id',
+      'triage_attempt_log',
+      'triage_status',
+    ]
+    const columns = await ownerPool.query(
+      `SELECT column_name, is_nullable = 'YES' OR column_default IS NOT NULL AS omittable
+         FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'agent_sessions' AND column_name = ANY($1)
+        ORDER BY column_name`,
+      [retained],
+    )
+    expect(columns.rows).toEqual(retained.map((column_name) => ({ column_name, omittable: true })))
+    const objects = await ownerPool.query(
+      `SELECT to_regclass('public.agent_sessions_closer_idx') IS NOT NULL AS index,
+              EXISTS (SELECT 1 FROM pg_constraint
+                       WHERE conname = 'agent_sessions_triage_check') AS check`,
+    )
+    expect(objects.rows).toEqual([{ index: true, check: true }])
+    const table = getTableConfig(agentSessions)
+    const declared = table.columns.map((column) => column.name)
+    expect(declared.filter((name) => retained.includes(name))).toEqual([])
+    expect(table.indexes.map((i) => i.config.name)).not.toContain('agent_sessions_closer_idx')
+    expect(table.checks.map((c) => c.name)).not.toContain('agent_sessions_triage_check')
+  })
+
+  it('the migrated database matches src/schema, apart from named exceptions (#143)', async () => {
+    expect(await catalogDrift()).toEqual([])
+  })
+
+  it('every table with row level security also forces it (#143)', async () => {
+    const r = await ownerPool.query<{ relname: string; forced: boolean }>(
+      `SELECT relname, relforcerowsecurity AS forced FROM pg_class
+        WHERE relnamespace = 'public'::regnamespace AND relkind IN ('r', 'p') AND relrowsecurity
+        ORDER BY relname`,
+    )
+    expect(r.rows.length).toBeGreaterThan(0)
+    // Exact names, so a table that gains FORCE must also leave this list.
+    expect(r.rows.filter((t) => !t.forced).map((t) => t.relname)).toEqual([
+      // 0028: the SECURITY DEFINER auth resolvers look credentials up before any
+      // tenant exists, which needs the owner to bypass RLS.
+      'api_keys',
+      // 0029: owner-side maintenance and the migration connection stay unaffected.
+      'audit_log',
+      // 0028, as api_keys.
+      'email_verification_tokens',
+      'oauth_codes',
+      'oauth_tokens',
+      'password_reset_tokens',
+      'user_sessions',
+    ])
   })
 
   it('FSM trigger is armed on commitments', async () => {
@@ -171,8 +237,11 @@ describe('migration round-trip structure', () => {
     // auth_verify_email & auth_peek_email_verification_token (0017) +
     // auth_create_unverified_signup & auth_retry_unverified_signup (0018) +
     // auth_resend_email_verification (0021) + auth_revoke_actor_oauth_tokens
-    // (0049): all SECURITY DEFINER, PUBLIC-revoked, app_user-granted.
-    expect(r.rows).toHaveLength(14)
+    // (0049) + auth_revoke_login_grants (0054) + auth_purge_expired_oauth_codes
+    // (0055) + auth_lock_collectable_client_codes (0057) + the four
+    // account_grants functions (0058: list, grant, withdraw, drop): all
+    // SECURITY DEFINER, PUBLIC-revoked, app_user-granted.
+    expect(r.rows).toHaveLength(21)
     for (const row of r.rows) {
       expect(row.prosecdef, `${row.proname} SECURITY DEFINER`).toBe(true)
       expect(row.public_exec, `${row.proname} must not be PUBLIC-executable`).toBe(false)

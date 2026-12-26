@@ -56,7 +56,7 @@ export const CLI_COMMANDS: readonly CliCommandReference[] = [
   {
     name: 'remember',
     usage:
-      'remember  --type <t> --topic <t> --content <c> [--scope --project --tags --due --owner]',
+      'remember  --type <t> --topic <t> --content <c> [--scope --project --tags --due --owner --session-run-id]',
     summary: 'Append a typed memory through the REST-backed SDK client.',
     sdkCall: 'client.remember(input)',
     requestSchema: 'remember',
@@ -108,6 +108,12 @@ export const CLI_COMMANDS: readonly CliCommandReference[] = [
         value: '<owner>',
         description: 'Commitments only: who owns the commitment.',
       },
+      {
+        name: '--session-run-id',
+        value: '<uuid>',
+        description:
+          'Optional session run UUID to attribute the write to. Omitted defaults to null (unattributed).',
+      },
     ],
     examples: [
       '3ngram remember --type decision --topic "search backend" --content "Use Postgres full-text search for v1." --scope work --project 3ngram',
@@ -150,8 +156,9 @@ export const CLI_COMMANDS: readonly CliCommandReference[] = [
   },
   {
     name: 'facts',
-    usage: 'facts     [--subject --predicate --valid-at --as-known-at --limit]',
-    summary: 'Read currently-valid facts, optionally with bi-temporal filters.',
+    usage: 'facts     [--subject --predicate --valid-at --as-known-at --from --to --limit]',
+    summary:
+      'Read currently-valid facts, optionally with bi-temporal filters or a valid-time window (--from/--to). Each line shows the basis (basis:unknown when none was declared) and the memory id.',
     sdkCall: 'client.getFacts(filters)',
     requestSchema: 'facts',
     responseSchema: 'facts',
@@ -172,10 +179,22 @@ export const CLI_COMMANDS: readonly CliCommandReference[] = [
         value: '<iso-date>',
         description: 'Knowledge-time coordinate for bi-temporal lookup.',
       },
+      {
+        name: '--from',
+        value: '<iso-date>',
+        description:
+          'Valid-time window start (inclusive). Shows superseded generations inside the window; not with --valid-at/--as-known-at.',
+      },
+      {
+        name: '--to',
+        value: '<iso-date>',
+        description: 'Valid-time window end (exclusive). Not with --valid-at/--as-known-at.',
+      },
       { name: '--limit', value: '<n>', description: 'Maximum fact count.' },
     ],
     examples: [
       '3ngram facts --subject 3ngram --predicate status',
+      '3ngram facts --subject "search backend" --from 2026-01-01T00:00:00.000Z --to 2026-07-01T00:00:00.000Z',
       '3ngram facts --subject "search backend" --valid-at 2026-06-01T00:00:00.000Z --json',
     ],
   },

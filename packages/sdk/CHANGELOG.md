@@ -1,5 +1,68 @@
 # @3ngram/sdk
 
+## 1.20.0
+
+### Patch Changes
+
+- Updated dependencies [9100a04]
+- Updated dependencies [08a0921]
+  - @3ngram/schema@0.21.0
+
+## 1.19.0
+
+### Patch Changes
+
+- Updated dependencies [f017aeb]
+  - @3ngram/schema@0.20.0
+
+## 1.18.0
+
+### Minor Changes
+
+- 1c1b6f1: `getFacts` in the SDK takes `range: { from, to }` and the CLI gains `3ngram facts --from/--to`, exposing the valid-time window REST and MCP already accept (#145). A malformed range (empty, inverted, or combined with `asOf`) rejects before any request instead of answering live-only with a 200: the SDK throws the new exported `ThreengramValidationError` (carrying `.issues`) before sending, and the CLI exits 2 with one stderr line.
+
+### Patch Changes
+
+- Updated dependencies [8db62af]
+- Updated dependencies [3bbe17f]
+- Updated dependencies [477b3be]
+- Updated dependencies [c876eb1]
+- Updated dependencies [0df1b35]
+- Updated dependencies [fa8158b]
+- Updated dependencies [a406dc8]
+- Updated dependencies [5d09455]
+- Updated dependencies [4821682]
+- Updated dependencies [0240c51]
+  - @3ngram/schema@0.19.0
+
+## 1.17.0
+
+No changes in this release.
+
+## 1.16.1
+
+No changes in this release.
+
+## 1.16.0
+
+### Patch Changes
+
+- Updated dependencies [5e331fc]
+  - @3ngram/schema@0.18.0
+
+## 1.15.1
+
+No changes in this release.
+
+## 1.15.0
+
+### Patch Changes
+
+- Updated dependencies [301ba16]
+- Updated dependencies [d106fee]
+- Updated dependencies [7488468]
+  - @3ngram/schema@0.17.0
+
 ## 1.14.3
 
 No changes in this release.

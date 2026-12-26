@@ -73,6 +73,27 @@ GRANT EXECUTE ON FUNCTION auth_resend_email_verification(uuid, text, text, times
 -- Account erasure revokes the OAuth tokens the erased login authorized for other
 -- accounts (issue #506, 0049); RLS would confine it to its own tenant.
 GRANT EXECUTE ON FUNCTION auth_revoke_actor_oauth_tokens(uuid) TO app_user;
+-- A password change that also ends the login's OAuth grants revokes those it
+-- authorized for other accounts (issue #571, 0054); it refuses any caller not
+-- bound to that login.
+GRANT EXECUTE ON FUNCTION auth_revoke_login_grants(uuid) TO app_user;
+-- The daily cleanup purges authorization codes that expired more than a day
+-- ago (issue #572, 0055); it runs with no tenant bound, so RLS would hide them.
+GRANT EXECUTE ON FUNCTION auth_purge_expired_oauth_codes(integer) TO app_user;
+-- Before it removes idle clients, it locks their codes in id order (issue #572,
+-- 0057), with no tenant bound for the same reason.
+GRANT EXECUTE ON FUNCTION auth_lock_collectable_client_codes(text[]) TO app_user;
+-- account_grants (issue #639, 0058): which other accounts a login may authorize
+-- a connector for. The runtime role gets NO privilege on the table itself (the
+-- baseline REVOKE above stands); these four functions are the only way in. A
+-- deployment's consent hook lists, its own code grants and withdraws, and
+-- erasure drops an erased user's rows. Grant and withdraw refuse a tenant-bound
+-- caller; that is a guard, not a privilege boundary, so a deployment keeps
+-- those two calls off its request paths.
+GRANT EXECUTE ON FUNCTION auth_list_account_grants(uuid) TO app_user;
+GRANT EXECUTE ON FUNCTION auth_grant_account(uuid, uuid, text) TO app_user;
+GRANT EXECUTE ON FUNCTION auth_withdraw_account(uuid, uuid) TO app_user;
+GRANT EXECUTE ON FUNCTION auth_drop_account_grants(uuid) TO app_user;
 
 -- Memory domain (RLS-enforced; append-and-supersede => NO DELETE on memory data)
 GRANT SELECT, INSERT, UPDATE ON memories, memory_edges, commitments, facts, consolidation_proposals, fact_proposals, scopes, agent_sessions TO app_user;

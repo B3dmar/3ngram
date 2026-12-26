@@ -1,5 +1,29 @@
 # @3ngram/config
 
+## 0.10.0
+
+### Minor Changes
+
+- 08a0921: MCP `search` can name one clearly stronger match that a type or project filter excluded, in a new optional `outsideFilter` field (id, type, topic, score, scope and project; no content). Off by default behind `SEARCH_OUTSIDE_FILTER_HINT_ENABLED`; `hits`, ranking and paging are unchanged, and the pointer never crosses the scope filter.
+
+## 0.9.0
+
+### Minor Changes
+
+- fbb52a9: Remove the session closer and the Stop-nudge triage logic (session-closer deprecation step 3, issue #673). `@3ngram/core` drops `closeSessionRun`, `dbSessionCloserRepo`, `renderCloserPrompt`, `isCloserEligible`, `selectResolvable`, the `Closer*` types and constants, `beginAgentSessionTriage`, `completeAgentSessionTriage`, `evaluateTriageEntry`, `getSessionTriageAttempts` and their types; `sweepSessions` now only closes lease-expired runs (no `closerEnabled` option, no enqueue port, no `enqueued` count), and `dbSessionSweepRepo()` takes no argument; the stored excerpts are cleared by the db layer's migration `0060`. `@3ngram/llm` drops the `session.closer` and `session.closer.decide` operations and `METERED_GENERATION_OPERATIONS`. `@3ngram/config` drops `loadSessionTriageConfig` and the `SESSION_TRIAGE_*` variables (a deployment that still sets them is unaffected; they are ignored). Resolution proposals, `review_proposals` and the debrief prompt stay.
+
+## 0.8.4
+
+### Patch Changes
+
+- a406dc8: Storage for commitment done-conditions (issue #662). Migration 0059 adds `commitments.done_when`, an optional explicit done-condition: a GitHub issue or pull request URL, or the memory id of a commitment or blocker. The value rule is `doneWhenSchema` in `@3ngram/schema`. `resolution_proposals` gains a `source` (`closer` for every existing row, or `evidence`) and the evidence columns `evidence_reference`, `evidence_state` and `evidence_observed_at`. `session_run_id` and `probability` are now required only for closer rows, which a generated CHECK enforces. A new unique index means a rejected evidence proposal is never staged again for the same commitment, reference and state. Account erasure clears `done_when` and the evidence reference. The account data export now includes `doneWhen` on commitments, and `source` plus the evidence fields on resolution proposals. No tool or route writes these columns yet, and only the export reads them.
+
+## 0.8.3
+
+### Patch Changes
+
+- ea95fa2: Bump `@sentry/node` to 10.78.0 (Renovate update).
+
 ## 0.8.2
 
 ### Patch Changes

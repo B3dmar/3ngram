@@ -1,5 +1,131 @@
 # @3ngram/worker
 
+## 1.20.0
+
+### Patch Changes
+
+- Updated dependencies [9100a04]
+- Updated dependencies [08a0921]
+  - @3ngram/schema@0.21.0
+  - @3ngram/core@0.27.0
+  - @3ngram/config@0.10.0
+
+## 1.19.0
+
+### Minor Changes
+
+- f017aeb: Remove the session closer's database layer (session-closer deprecation step 3, issue #673). `@3ngram/db` drops `session-closer.ts` and `session-triage.ts` (`listCloserCandidates`, `CloserCandidate`, `claimSessionTriage`, `finishSessionTriage`, `recordCloserFailure`, `readCloserSession`, `expireStaleExcerpts`, `closerBackoffDelayMs`, `CLOSER_ELIGIBLE_STATUSES`, `beginSessionTriage`, `completeSessionTriage`, `evaluateTriageEntry` and their types); `sweepExpiredLeases` and `sweepFloor` stay, now in `session-sweep.ts`, and return `SweptSession`. Attaching provenance or reopening a run no longer re-arms triage or resets the closer backoff. `last_message_excerpt` leaves the Drizzle schema and every read and write; the export keeps a `lastMessageExcerpt` key that is always `null`. `@3ngram/schema` drops the triage begin/complete and attempts schemas, `closerVerdictSchema`, `sessionCloserJobDataSchema`, `sessionCloserJobId`, `CLOSER_BACKOFF_*`, `SESSION_EXCERPT_TTL_MS` and `MAX_TRIAGE_TURN_COUNT`. `sweepSessions` only closes lease-expired runs: its result loses `excerptsExpired`, and the worker's sweep log line loses that field. **Run migration `0060` before deploying this release:** it sets every stored excerpt to `NULL` and keeps FORCE row level security on `agent_sessions`. It takes a brief exclusive lock on `agent_sessions` and sets `lock_timeout = '5s'` for the migration transaction; if the lock is not granted in time the whole batch fails and rolls back, so retry it off-peak. It does not drop the column, because the previous release's code still names it while the new schema is live ahead of the deploy; the next release drops it. The UPDATE clears the live rows only: old row versions, WAL and point-in-time restore history keep earlier excerpts until vacuum or your retention removes them.
+- 1726513: Remove the session closer job (session-closer deprecation step 3, issue #673). The resident worker and the one-shot `session-sweep` no longer enqueue, drain or run closer passes: the lease-expiry sweep closes expired leases only (the db layer's migration `0060` cleared the stored excerpts). `SESSION_CLOSER_ENABLED` now has no effect beyond one warning at boot (and per one-shot `session-sweep` run). A `session-closer` job an older worker left in Redis completes as a no-op (`{ skipped: 'closer-removed' }`). The model gateway builder moves from `closer-deps.ts` to `model-deps.ts`, unchanged, for the forgetting pass.
+
+### Patch Changes
+
+- Updated dependencies [fbb52a9]
+- Updated dependencies [f017aeb]
+- Updated dependencies [2bbf6e8]
+  - @3ngram/core@0.26.0
+  - @3ngram/llm@0.6.0
+  - @3ngram/config@0.9.0
+  - @3ngram/schema@0.20.0
+
+## 1.18.0
+
+### Patch Changes
+
+- Updated dependencies [8db62af]
+- Updated dependencies [3bbe17f]
+- Updated dependencies [477b3be]
+- Updated dependencies [c876eb1]
+- Updated dependencies [0df1b35]
+- Updated dependencies [fa8158b]
+- Updated dependencies [a406dc8]
+- Updated dependencies [5d09455]
+- Updated dependencies [4821682]
+- Updated dependencies [0240c51]
+  - @3ngram/schema@0.19.0
+  - @3ngram/core@0.25.0
+  - @3ngram/config@0.8.4
+
+## 1.17.0
+
+### Minor Changes
+
+- cdd2643: The session closer is deprecated. Its validation bar was measured and not met (issue #166), so `SESSION_CLOSER_ENABLED` stays default-off and the closer will be removed in a later release, together with the Stop nudge (`THREENGRAM_STOP_NUDGE`) and the triage routes only they use. While the flag is on, the worker now logs a deprecation warning: the resident worker once at boot, and the one-shot mode in each `session-sweep` run. Nothing else changes: the session sweep keeps closing crashed sessions and clearing excerpts whatever the flag says. The removal plan is in `docs/concepts/session-continuity.mdx`, under Deprecation.
+- 3f794bd: The session lease-expiry sweep now runs whether or not `SESSION_CLOSER_ENABLED` is set. The Stop heartbeat stores the last assistant message on the session row either way, and before this change nothing cleared it while the closer was off (the default), so the excerpt of every session stayed stored. With the closer off the sweep closes crashed sessions, clears the excerpt of every closed session at its next run (at most 100 per tenant per run, so a backlog clears over several runs) and enqueues no closer. With the closer on nothing changes: excerpts still wait out the seven-day TTL. Operators: the resident worker now always registers the `session-sweep` scheduler, and the one-shot `node dist/once.js session-sweep` sweeps instead of exiting at once when the flag is off. `sweepSessions` in `@3ngram/core` gains an optional `closerEnabled` (default `true`), and `dbSessionSweepRepo` takes its enqueue port as optional; built without one, it refuses an enqueue.
+
+### Patch Changes
+
+- Updated dependencies [3f794bd]
+  - @3ngram/core@0.24.0
+
+## 1.16.1
+
+### Patch Changes
+
+- d1065db: Upgrade `login` and `passwd` in the server and worker images to the Debian 12 security fix for CVE-2026-150246, pinned until the `node:26.13.1-bookworm-slim` base ships it.
+
+## 1.16.0
+
+### Patch Changes
+
+- Updated dependencies [3f0d9d6]
+- Updated dependencies [6a35868]
+- Updated dependencies [5e331fc]
+  - @3ngram/core@0.23.0
+  - @3ngram/schema@0.18.0
+
+## 1.15.1
+
+### Patch Changes
+
+- d4d5ef8: Apply pinned Debian 12 security upgrades for glibc (`libc6`, `libc-bin`, CVE-2026-136270) and util-linux (`bsdutils`, `libblkid1`, `libmount1`, `libsmartcols1`, `libuuid1`, `mount`, `util-linux`, `util-linux-extra`, CVE-2026-53613) in the server and worker runner images. The `node:26.13.1-bookworm-slim` base image has not been rebuilt with them yet.
+- Updated dependencies [e51570a]
+- Updated dependencies [f6b14f4]
+- Updated dependencies [ea95fa2]
+  - @3ngram/core@0.22.0
+  - @3ngram/config@0.8.3
+
+## 1.15.0
+
+### Minor Changes
+
+- 51be478: Authorization codes are now cleaned up, and the lookups that find an account's
+  codes are indexed (#572).
+  
+  - Migration 0055 adds `oauth_codes_user_id_idx` and the partial
+    `oauth_codes_actor_user_id_idx`. Account erasure, a client disconnect, a
+    password reset and a password change that revokes grants no longer scan the
+    whole table. The indexes are built inside the migration, which blocks consent
+    and code exchange on that table for the length of the build.
+  - The worker's daily `gc-clients` pass now also deletes authorization codes
+    that expired more than a day ago, used or not, through the new
+    `auth_purge_expired_oauth_codes` function: at most 1,000 a call and 20,000 a
+    pass. It skips rows another transaction holds. `GcClientsResult` gains
+    `purgedCodes`, and a custom `GcClientsRepo` must implement
+    `purgeExpiredOauthCodes`.
+  
+  Operators: apply `packages/db/provision-roles.sql` after the migration, as for
+  every resolver. Until the runtime role holds EXECUTE on the new function, the
+  `gc-clients` pass fails and is retried, and nothing else is affected.
+
+### Patch Changes
+
+- Updated dependencies [41922ed]
+- Updated dependencies [301ba16]
+- Updated dependencies [d106fee]
+- Updated dependencies [cfcffbc]
+- Updated dependencies [3a834ef]
+- Updated dependencies [ffff674]
+- Updated dependencies [631ea24]
+- Updated dependencies [1a351dc]
+- Updated dependencies [7dc93b0]
+- Updated dependencies [7488468]
+- Updated dependencies [51be478]
+- Updated dependencies [bdb43bf]
+- Updated dependencies [a3ade93]
+- Updated dependencies [8fccf65]
+  - @3ngram/core@0.21.0
+  - @3ngram/schema@0.17.0
+
 ## 1.14.3
 
 ### Patch Changes
