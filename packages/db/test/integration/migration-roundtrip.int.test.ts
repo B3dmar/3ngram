@@ -217,7 +217,7 @@ describe('migration round-trip structure', () => {
     expect(Number(r.rows[0].n)).toBe(1)
   })
 
-  it('auth resolvers: SECURITY DEFINER, EXECUTE denied to PUBLIC, granted to app_user', async () => {
+  it('auth resolvers: SECURITY DEFINER, EXECUTE denied to PUBLIC, granted to one role', async () => {
     // ACLs inspected via aclexplode (review): prosecdef alone would
     // pass a resolver left PUBLIC-executable. NULL proacl = default privs
     // (PUBLIC may execute) — the LEFT JOIN + bool_or makes that fail too.
@@ -225,7 +225,8 @@ describe('migration round-trip structure', () => {
       `SELECT p.proname,
               p.prosecdef,
               coalesce(bool_or(a.grantee = 0), false) AS public_exec,
-              coalesce(bool_or(pg_get_userbyid(a.grantee) = 'app_user'), false) AS app_exec
+              coalesce(bool_or(pg_get_userbyid(a.grantee) = 'app_user'), false) AS app_exec,
+              coalesce(bool_or(pg_get_userbyid(a.grantee) = 'app_operator'), false) AS operator_exec
        FROM pg_proc p
        LEFT JOIN LATERAL aclexplode(p.proacl) a ON a.privilege_type = 'EXECUTE'
        WHERE p.proname LIKE 'auth\\_%'
@@ -240,13 +241,16 @@ describe('migration round-trip structure', () => {
     // (0049) + auth_revoke_login_grants (0054) + auth_purge_expired_oauth_codes
     // (0055) + auth_lock_collectable_client_codes (0057) + the four
     // account_grants functions (0058: list, grant, withdraw, drop) +
-    // auth_list_account_logins (0062): all SECURITY DEFINER, PUBLIC-revoked,
-    // app_user-granted.
+    // auth_list_account_logins (0062): all SECURITY DEFINER, PUBLIC-revoked and
+    // app_user-granted, except grant and withdraw, which are app_operator's.
+    const operatorOnly = ['auth_grant_account', 'auth_withdraw_account']
     expect(r.rows).toHaveLength(22)
     for (const row of r.rows) {
       expect(row.prosecdef, `${row.proname} SECURITY DEFINER`).toBe(true)
       expect(row.public_exec, `${row.proname} must not be PUBLIC-executable`).toBe(false)
-      expect(row.app_exec, `${row.proname} must be executable by app_user`).toBe(true)
+      const operator = operatorOnly.includes(row.proname)
+      expect(row.app_exec, `${row.proname} executable by app_user`).toBe(!operator)
+      expect(row.operator_exec, `${row.proname} executable by app_operator`).toBe(operator)
     }
   })
 })

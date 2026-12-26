@@ -126,13 +126,9 @@
         "agent_sessions_user_id_users_id_fk": {
           "name": "agent_sessions_user_id_users_id_fk",
           "tableFrom": "agent_sessions",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -141,19 +137,12 @@
       "uniqueConstraints": {
         "agent_sessions_tenant_id_uq": {
           "name": "agent_sessions_tenant_id_uq",
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "nullsNotDistinct": false
         },
         "agent_sessions_natural_key": {
           "name": "agent_sessions_natural_key",
-          "columns": [
-            "user_id",
-            "agent",
-            "session_id"
-          ],
+          "columns": ["user_id", "agent", "session_id"],
           "nullsNotDistinct": false
         }
       },
@@ -162,9 +151,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -235,13 +222,9 @@
         "budget_reservations_user_id_users_id_fk": {
           "name": "budget_reservations_user_id_users_id_fk",
           "tableFrom": "budget_reservations",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -253,9 +236,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -387,13 +368,9 @@
         "user_budgets_user_id_users_id_fk": {
           "name": "user_budgets_user_id_users_id_fk",
           "tableFrom": "user_budgets",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -405,9 +382,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -466,26 +441,18 @@
         "account_grants_login_user_id_users_id_fk": {
           "name": "account_grants_login_user_id_users_id_fk",
           "tableFrom": "account_grants",
-          "columnsFrom": [
-            "login_user_id"
-          ],
+          "columnsFrom": ["login_user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "account_grants_account_user_id_users_id_fk": {
           "name": "account_grants_account_user_id_users_id_fk",
           "tableFrom": "account_grants",
-          "columnsFrom": [
-            "account_user_id"
-          ],
+          "columnsFrom": ["account_user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -493,10 +460,7 @@
       "compositePrimaryKeys": {
         "account_grants_pk": {
           "name": "account_grants_pk",
-          "columns": [
-            "login_user_id",
-            "account_user_id"
-          ]
+          "columns": ["login_user_id", "account_user_id"]
         }
       },
       "uniqueConstraints": {},
@@ -604,13 +568,9 @@
         "api_keys_user_id_users_id_fk": {
           "name": "api_keys_user_id_users_id_fk",
           "tableFrom": "api_keys",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -619,9 +579,7 @@
       "uniqueConstraints": {
         "api_keys_key_hash_unique": {
           "name": "api_keys_key_hash_unique",
-          "columns": [
-            "key_hash"
-          ],
+          "columns": ["key_hash"],
           "nullsNotDistinct": false
         }
       },
@@ -630,9 +588,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -710,13 +666,9 @@
         "email_verification_tokens_user_id_users_id_fk": {
           "name": "email_verification_tokens_user_id_users_id_fk",
           "tableFrom": "email_verification_tokens",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -725,9 +677,7 @@
       "uniqueConstraints": {
         "email_verification_tokens_token_hash_unique": {
           "name": "email_verification_tokens_token_hash_unique",
-          "columns": [
-            "token_hash"
-          ],
+          "columns": ["token_hash"],
           "nullsNotDistinct": false
         }
       },
@@ -736,9 +686,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -820,9 +768,7 @@
       "uniqueConstraints": {
         "oauth_clients_client_id_unique": {
           "name": "oauth_clients_client_id_unique",
-          "columns": [
-            "client_id"
-          ],
+          "columns": ["client_id"],
           "nullsNotDistinct": false
         }
       },
@@ -975,39 +921,27 @@
         "oauth_codes_client_id_oauth_clients_client_id_fk": {
           "name": "oauth_codes_client_id_oauth_clients_client_id_fk",
           "tableFrom": "oauth_codes",
-          "columnsFrom": [
-            "client_id"
-          ],
+          "columnsFrom": ["client_id"],
           "tableTo": "oauth_clients",
-          "columnsTo": [
-            "client_id"
-          ],
+          "columnsTo": ["client_id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "oauth_codes_user_id_users_id_fk": {
           "name": "oauth_codes_user_id_users_id_fk",
           "tableFrom": "oauth_codes",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "oauth_codes_actor_user_id_users_id_fk": {
           "name": "oauth_codes_actor_user_id_users_id_fk",
           "tableFrom": "oauth_codes",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
+          "columnsFrom": ["actor_user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1016,9 +950,7 @@
       "uniqueConstraints": {
         "oauth_codes_code_hash_unique": {
           "name": "oauth_codes_code_hash_unique",
-          "columns": [
-            "code_hash"
-          ],
+          "columns": ["code_hash"],
           "nullsNotDistinct": false
         }
       },
@@ -1027,9 +959,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -1169,39 +1099,27 @@
         "oauth_tokens_client_id_oauth_clients_client_id_fk": {
           "name": "oauth_tokens_client_id_oauth_clients_client_id_fk",
           "tableFrom": "oauth_tokens",
-          "columnsFrom": [
-            "client_id"
-          ],
+          "columnsFrom": ["client_id"],
           "tableTo": "oauth_clients",
-          "columnsTo": [
-            "client_id"
-          ],
+          "columnsTo": ["client_id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "oauth_tokens_user_id_users_id_fk": {
           "name": "oauth_tokens_user_id_users_id_fk",
           "tableFrom": "oauth_tokens",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "oauth_tokens_actor_user_id_users_id_fk": {
           "name": "oauth_tokens_actor_user_id_users_id_fk",
           "tableFrom": "oauth_tokens",
-          "columnsFrom": [
-            "actor_user_id"
-          ],
+          "columnsFrom": ["actor_user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1210,9 +1128,7 @@
       "uniqueConstraints": {
         "oauth_tokens_token_hash_unique": {
           "name": "oauth_tokens_token_hash_unique",
-          "columns": [
-            "token_hash"
-          ],
+          "columns": ["token_hash"],
           "nullsNotDistinct": false
         }
       },
@@ -1221,9 +1137,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -1295,13 +1209,9 @@
         "password_reset_tokens_user_id_users_id_fk": {
           "name": "password_reset_tokens_user_id_users_id_fk",
           "tableFrom": "password_reset_tokens",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1310,9 +1220,7 @@
       "uniqueConstraints": {
         "password_reset_tokens_token_hash_unique": {
           "name": "password_reset_tokens_token_hash_unique",
-          "columns": [
-            "token_hash"
-          ],
+          "columns": ["token_hash"],
           "nullsNotDistinct": false
         }
       },
@@ -1321,9 +1229,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -1368,13 +1274,9 @@
         "user_judgment_policy_user_id_users_id_fk": {
           "name": "user_judgment_policy_user_id_users_id_fk",
           "tableFrom": "user_judgment_policy",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1386,9 +1288,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -1455,13 +1355,9 @@
         "user_profile_attributes_user_id_users_id_fk": {
           "name": "user_profile_attributes_user_id_users_id_fk",
           "tableFrom": "user_profile_attributes",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1473,9 +1369,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -1539,13 +1433,9 @@
         "user_retrieval_policy_user_id_users_id_fk": {
           "name": "user_retrieval_policy_user_id_users_id_fk",
           "tableFrom": "user_retrieval_policy",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1557,9 +1447,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -1634,13 +1522,9 @@
         "user_sessions_user_id_users_id_fk": {
           "name": "user_sessions_user_id_users_id_fk",
           "tableFrom": "user_sessions",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1649,9 +1533,7 @@
       "uniqueConstraints": {
         "user_sessions_token_hash_unique": {
           "name": "user_sessions_token_hash_unique",
-          "columns": [
-            "token_hash"
-          ],
+          "columns": ["token_hash"],
           "nullsNotDistinct": false
         }
       },
@@ -1660,9 +1542,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -1713,13 +1593,9 @@
         "user_write_scope_policy_user_id_users_id_fk": {
           "name": "user_write_scope_policy_user_id_users_id_fk",
           "tableFrom": "user_write_scope_policy",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1731,9 +1607,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -1806,9 +1680,7 @@
       "uniqueConstraints": {
         "users_email_unique": {
           "name": "users_email_unique",
-          "columns": [
-            "email"
-          ],
+          "columns": ["email"],
           "nullsNotDistinct": false
         }
       },
@@ -1957,28 +1829,18 @@
         "commitments_user_id_users_id_fk": {
           "name": "commitments_user_id_users_id_fk",
           "tableFrom": "commitments",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "commitments_memory_fk": {
           "name": "commitments_memory_fk",
           "tableFrom": "commitments",
-          "columnsFrom": [
-            "user_id",
-            "memory_id"
-          ],
+          "columnsFrom": ["user_id", "memory_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -1990,9 +1852,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -2154,43 +2014,27 @@
         "consolidation_proposals_user_id_users_id_fk": {
           "name": "consolidation_proposals_user_id_users_id_fk",
           "tableFrom": "consolidation_proposals",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "proposals_from_fk": {
           "name": "proposals_from_fk",
           "tableFrom": "consolidation_proposals",
-          "columnsFrom": [
-            "user_id",
-            "from_id"
-          ],
+          "columnsFrom": ["user_id", "from_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "proposals_to_fk": {
           "name": "proposals_to_fk",
           "tableFrom": "consolidation_proposals",
-          "columnsFrom": [
-            "user_id",
-            "to_id"
-          ],
+          "columnsFrom": ["user_id", "to_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -2199,10 +2043,7 @@
       "uniqueConstraints": {
         "consolidation_proposals_tenant_id_uq": {
           "name": "consolidation_proposals_tenant_id_uq",
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "nullsNotDistinct": false
         }
       },
@@ -2211,9 +2052,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -2399,28 +2238,18 @@
         "fact_proposals_user_id_users_id_fk": {
           "name": "fact_proposals_user_id_users_id_fk",
           "tableFrom": "fact_proposals",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "fact_proposals_memory_fk": {
           "name": "fact_proposals_memory_fk",
           "tableFrom": "fact_proposals",
-          "columnsFrom": [
-            "user_id",
-            "memory_id"
-          ],
+          "columnsFrom": ["user_id", "memory_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -2429,10 +2258,7 @@
       "uniqueConstraints": {
         "fact_proposals_tenant_id_uq": {
           "name": "fact_proposals_tenant_id_uq",
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "nullsNotDistinct": false
         }
       },
@@ -2441,9 +2267,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -2605,43 +2429,27 @@
         "facts_user_id_users_id_fk": {
           "name": "facts_user_id_users_id_fk",
           "tableFrom": "facts",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "facts_memory_fk": {
           "name": "facts_memory_fk",
           "tableFrom": "facts",
-          "columnsFrom": [
-            "user_id",
-            "memory_id"
-          ],
+          "columnsFrom": ["user_id", "memory_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "facts_proposal_fk": {
           "name": "facts_proposal_fk",
           "tableFrom": "facts",
-          "columnsFrom": [
-            "user_id",
-            "source_fact_proposal_id"
-          ],
+          "columnsFrom": ["user_id", "source_fact_proposal_id"],
           "tableTo": "fact_proposals",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -2653,9 +2461,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -2922,13 +2728,9 @@
         "memories_user_id_users_id_fk": {
           "name": "memories_user_id_users_id_fk",
           "tableFrom": "memories",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -2937,10 +2739,7 @@
       "uniqueConstraints": {
         "memories_tenant_id_uq": {
           "name": "memories_tenant_id_uq",
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "nullsNotDistinct": false
         }
       },
@@ -2949,9 +2748,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -3141,73 +2938,45 @@
         "memory_edges_user_id_users_id_fk": {
           "name": "memory_edges_user_id_users_id_fk",
           "tableFrom": "memory_edges",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "memory_edges_from_fk": {
           "name": "memory_edges_from_fk",
           "tableFrom": "memory_edges",
-          "columnsFrom": [
-            "user_id",
-            "from_id"
-          ],
+          "columnsFrom": ["user_id", "from_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "memory_edges_to_fk": {
           "name": "memory_edges_to_fk",
           "tableFrom": "memory_edges",
-          "columnsFrom": [
-            "user_id",
-            "to_id"
-          ],
+          "columnsFrom": ["user_id", "to_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "memory_edges_consolidation_proposal_fk": {
           "name": "memory_edges_consolidation_proposal_fk",
           "tableFrom": "memory_edges",
-          "columnsFrom": [
-            "user_id",
-            "source_consolidation_proposal_id"
-          ],
+          "columnsFrom": ["user_id", "source_consolidation_proposal_id"],
           "tableTo": "consolidation_proposals",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         },
         "memory_edges_retention_proposal_fk": {
           "name": "memory_edges_retention_proposal_fk",
           "tableFrom": "memory_edges",
-          "columnsFrom": [
-            "user_id",
-            "source_retention_proposal_id"
-          ],
+          "columnsFrom": ["user_id", "source_retention_proposal_id"],
           "tableTo": "retention_proposals",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "no action"
         }
@@ -3219,9 +2988,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -3396,28 +3163,18 @@
         "memory_events_user_id_users_id_fk": {
           "name": "memory_events_user_id_users_id_fk",
           "tableFrom": "memory_events",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "memory_events_memory_fk": {
           "name": "memory_events_memory_fk",
           "tableFrom": "memory_events",
-          "columnsFrom": [
-            "user_id",
-            "memory_id"
-          ],
+          "columnsFrom": ["user_id", "memory_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -3429,9 +3186,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -3645,43 +3400,27 @@
         "resolution_proposals_user_id_users_id_fk": {
           "name": "resolution_proposals_user_id_users_id_fk",
           "tableFrom": "resolution_proposals",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "resolution_proposals_memory_fk": {
           "name": "resolution_proposals_memory_fk",
           "tableFrom": "resolution_proposals",
-          "columnsFrom": [
-            "user_id",
-            "memory_id"
-          ],
+          "columnsFrom": ["user_id", "memory_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "resolution_proposals_session_fk": {
           "name": "resolution_proposals_session_fk",
           "tableFrom": "resolution_proposals",
-          "columnsFrom": [
-            "user_id",
-            "session_run_id"
-          ],
+          "columnsFrom": ["user_id", "session_run_id"],
           "tableTo": "agent_sessions",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -3690,10 +3429,7 @@
       "uniqueConstraints": {
         "resolution_proposals_tenant_id_uq": {
           "name": "resolution_proposals_tenant_id_uq",
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "nullsNotDistinct": false
         }
       },
@@ -3702,9 +3438,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -3888,43 +3622,27 @@
         "retention_proposals_user_id_users_id_fk": {
           "name": "retention_proposals_user_id_users_id_fk",
           "tableFrom": "retention_proposals",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "retention_proposals_memory_fk": {
           "name": "retention_proposals_memory_fk",
           "tableFrom": "retention_proposals",
-          "columnsFrom": [
-            "user_id",
-            "memory_id"
-          ],
+          "columnsFrom": ["user_id", "memory_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         },
         "retention_proposals_related_memory_fk": {
           "name": "retention_proposals_related_memory_fk",
           "tableFrom": "retention_proposals",
-          "columnsFrom": [
-            "user_id",
-            "related_memory_id"
-          ],
+          "columnsFrom": ["user_id", "related_memory_id"],
           "tableTo": "memories",
-          "columnsTo": [
-            "user_id",
-            "id"
-          ],
+          "columnsTo": ["user_id", "id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -3933,10 +3651,7 @@
       "uniqueConstraints": {
         "retention_proposals_tenant_id_uq": {
           "name": "retention_proposals_tenant_id_uq",
-          "columns": [
-            "user_id",
-            "id"
-          ],
+          "columns": ["user_id", "id"],
           "nullsNotDistinct": false
         }
       },
@@ -3945,9 +3660,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -4041,13 +3754,9 @@
         "scopes_user_id_users_id_fk": {
           "name": "scopes_user_id_users_id_fk",
           "tableFrom": "scopes",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -4059,9 +3768,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -4151,13 +3858,9 @@
         "audit_log_user_id_users_id_fk": {
           "name": "audit_log_user_id_users_id_fk",
           "tableFrom": "audit_log",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "set null"
         }
@@ -4169,9 +3872,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "NULLIF(current_setting('app.user_id', true), '') IS NULL OR user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "NULLIF(current_setting('app.user_id', true), '') IS NULL OR user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
@@ -4353,13 +4054,9 @@
         "llm_usage_user_id_users_id_fk": {
           "name": "llm_usage_user_id_users_id_fk",
           "tableFrom": "llm_usage",
-          "columnsFrom": [
-            "user_id"
-          ],
+          "columnsFrom": ["user_id"],
           "tableTo": "users",
-          "columnsTo": [
-            "id"
-          ],
+          "columnsTo": ["id"],
           "onUpdate": "no action",
           "onDelete": "cascade"
         }
@@ -4371,9 +4068,7 @@
           "name": "tenant_isolation",
           "as": "PERMISSIVE",
           "for": "ALL",
-          "to": [
-            "public"
-          ],
+          "to": ["public"],
           "using": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid",
           "withCheck": "user_id = NULLIF(current_setting('app.user_id', true), '')::uuid"
         }
