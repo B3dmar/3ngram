@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
+import { databaseCopies } from '../../packages/db/scripts/database-copies.mjs'
 import { AGENT_TOOLS, agentArgs, agentEnv } from '../src/outcome/agent.mjs'
 import { ARMS, NOTES_PATH, prepareArm } from '../src/outcome/arms.mjs'
 import { createBudget } from '../src/outcome/budget.mjs'
-import { asNotes, corpus, SETUPS } from '../src/outcome/corpus.mjs'
+import { asNotes, corpus, SETUPS, storingGroups } from '../src/outcome/corpus.mjs'
 import { openJournal } from '../src/outcome/journal.mjs'
 import { assertLocalDatabase, withDatabase } from '../src/outcome/memory.mjs'
 import { planCells, runCells } from '../src/outcome/run.mjs'
@@ -171,6 +172,7 @@ test('the memory arm refuses a missing database or one on another machine', () =
   assert.throws(check(local, remote), /on this machine/)
   assert.throws(check('socket://127.0.0.1', local), /on this machine/)
   assert.throws(check(`${local}?host=db.example.com`, local), /on this machine/)
+  assert.throws(check('postgres://u:se#cret@x', local), (error) => !/cret/.test(error.message))
   assert.throws(check(local, undefined), /needs DATABASE_URL_UNPOOLED/)
 })
 
@@ -281,6 +283,39 @@ test('each memory run closes its own database, also when the agent fails', async
   }
   await runWith(cellsFor('memory', 3), { agent, openMemory: counted })
   assert.deepEqual([seen, open], [[1, 1], 0])
+})
+
+test('a clean-up that fails does not lose the result', async () => {
+  const close = async () => Promise.reject(new Error('the database is gone'))
+  const { outcome, results } = await runWith(cellsFor('memory', 2), {
+    agent: async () => lines(connected, ended),
+    openMemory: async () => ({ mcpServer: { command: 'x' }, close }),
+  })
+  assert.deepEqual([results.length, outcome.completed, outcome.stopped], [2, 2, null])
+})
+
+test('an outdated answer is always stored in an earlier group than its rule', () => {
+  const entries = corpus(1, 'large')
+  const pairs = entries.filter(({ replaces }) => replaces)
+  const tight = pairs.flatMap((rule) => [rule.replaces, rule]) // each pair side by side
+  for (const list of [entries, tight]) {
+    const groups = storingGroups(list, 8)
+    assert.deepEqual(groups.flat(), list)
+    assert.ok(groups.every(({ length }) => length > 0 && length <= 8))
+    const groupOf = (entry) => groups.findIndex((group) => group.includes(entry))
+    for (const rule of pairs) assert.ok(groupOf(rule.replaces) < groupOf(rule))
+  }
+})
+
+test('databases are copied only on this machine and only from a test database', async () => {
+  const local = databaseCopies('postgres://u:p@127.0.0.1:1/x_test')
+  await assert.rejects(local.copy('threengram'), /ends in _test/)
+  await assert.rejects(local.copy('a"; x_test'), /ends in _test/)
+  await assert.rejects(local.drop('threengram_test'), /not a copy/)
+  for (const url of ['postgres://db.example.com/x', 'socket://localhost/x']) {
+    assert.throws(() => databaseCopies(url), /this machine/)
+  }
+  assert.throws(() => databaseCopies('postgres://localhost/x?host=db.example.com'), /this machine/)
 })
 
 test('one output file holds one setup, and a file from before there were setups is small', async () => {

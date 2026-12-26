@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const PROTOCOLS = ['postgres:', 'postgresql:'] // the driver reads others, such as socket:, differently
 const LOCAL_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+const SEED_TIMEOUT_MS = 10 * 60_000
 const URLS = ['DATABASE_URL', 'DATABASE_URL_UNPOOLED']
 
 /** The runner creates databases, so it refuses any server that is not on this machine. */
@@ -18,6 +19,7 @@ export function assertLocalDatabase(env = process.env) {
   for (const name of URLS) {
     if (!env[name]) throw new Error(`the memory arm needs ${name}`)
     // The driver lets a query parameter such as ?host= override the host, so none is accepted.
+    if (!URL.canParse(env[name])) throw new Error(`${name} is not a valid URL`) // never quote it
     const url = new URL(env[name])
     const local = PROTOCOLS.includes(url.protocol) && LOCAL_HOSTS.includes(url.hostname)
     if (!local || url.search !== '') {
@@ -48,7 +50,10 @@ export function withDatabase(env, name) {
 /** Stores the decisions from a process of its own, so no connection stays open. Returns the account. */
 function seed(decisions, env) {
   return new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [join(here, 'memory-seed.mjs')], { env })
+    const child = spawn(process.execPath, [join(here, 'memory-seed.mjs')], {
+      env,
+      timeout: SEED_TIMEOUT_MS,
+    })
     let output = ''
     let problem = ''
     child.stdout.on('data', (chunk) => {
@@ -78,7 +83,7 @@ export async function createMemory(env = process.env) {
   const childEnv = Object.fromEntries(passed.filter((n) => env[n]).map((n) => [n, env[n]]))
   const { databaseCopies } = await import('../../../packages/db/scripts/database-copies.mjs')
   const databases = databaseCopies(env.DATABASE_URL_UNPOOLED)
-  const original = decodeURIComponent(new URL(env.DATABASE_URL_UNPOOLED).pathname.slice(1))
+  const original = new URL(env.DATABASE_URL_UNPOOLED).pathname.slice(1)
   const stored = new Map() // corpus as text -> { name, userId }
 
   async function openMemory(decisions) {

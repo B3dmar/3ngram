@@ -382,7 +382,7 @@ account, through the product's own MCP tools) and `prompt` (the one relevant rul
 |---|---|---|
 | `small` (default) | 36, all about this project | says where they are and to consult them |
 | `large` | 2,028 from 46 services. The other 45 answer the same questions their own way, and an outdated answer of our own comes before each rule | the same |
-| `large-untold` | the same as `large` | says only where they are |
+| `large-untold` | the same as `large` | says only where they are. The memory arm is still told to search, by the MCP server's own instructions |
 
 In the large setups `foundOutdated` says whether a lookup returned the answer that was replaced. Both
 arms can tell that it was: the file has dates and a "Replaces" line, and 3ngram marks it as
@@ -410,7 +410,8 @@ It stops at once, with exit code 1, when the setup is wrong: an API error, no MC
 memory that was not embedded, or a foreign plugin. Nothing in CI calls it.
 
 Each memory run gets its own copy of a seeded database, and the runner drops the copies it made. It
-connects as the owner to do that, and only to a server on this machine. If it is killed, databases
+connects as the owner to do that, only to a server on this machine, and copies only a database whose
+name ends in `_test`. If it is killed, databases
 called `outcome_…` stay behind until `C down`.
 
 Run it in the container. Plugins and hooks that a machine's administrator manages load in every

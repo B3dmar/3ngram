@@ -4,9 +4,11 @@
 //   small         every task's rule and a few unrelated decisions; the agent is told to consult them
 //   large         about 2,000 decisions of 46 services. Other services answer the tasks' questions
 //                 their own way, and an outdated answer of our own comes before each rule
-//   large-untold  the same decisions, but the prompt only says where they are, not to look
+//   large-untold  the same decisions, but the prompt only says where they are, not to look. The
+//                 memory arm is still told to search, by the product's own server instructions
 //
-// Both arms get the same entries in the same order, oldest first.
+// Both arms get the same entries, oldest first. Only the file has dates; 3ngram records when each
+// one was stored and marks the outdated ones as superseded.
 import { backgroundDecisions } from './background.mjs'
 import { OTHER_DECISIONS } from './decisions.mjs'
 import { TASKS } from './tasks.mjs'
@@ -80,4 +82,15 @@ export function asNotes(decisions) {
     return `## ${heading}\n\n${content}\n${note}`
   })
   return `# Decisions\n\n${body.join('\n')}`
+}
+
+/** Groups to store at once, in order. A group ends before a rule whose outdated answer is in it. */
+export function storingGroups(decisions, size) {
+  const groups = [[]]
+  for (const decision of decisions) {
+    const waits = groups.at(-1).some(({ content }) => content === decision.replaces?.content)
+    if (waits || groups.at(-1).length === size) groups.push([])
+    groups.at(-1).push(decision)
+  }
+  return groups
 }

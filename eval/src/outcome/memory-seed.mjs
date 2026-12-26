@@ -3,6 +3,7 @@
 // write path, and prints the account's id. Errors name a cause, never a key or a text.
 import { randomUUID } from 'node:crypto'
 import { text } from 'node:stream/consumers'
+import { storingGroups } from './corpus.mjs'
 import { assertLocalDatabase, gatewayFromEnv } from './memory.mjs'
 
 const BATCH = 100
@@ -45,18 +46,7 @@ async function main() {
     if (!(await written.embed.settled)) throw new Error('a seeded memory was not embedded')
   }
 
-  // Oldest first, a few at a time. A group ends before a rule whose outdated answer is in it.
-  let group = []
-  const flush = async () => {
-    await Promise.all(group.map(store))
-    group = []
-  }
-  for (const decision of decisions) {
-    const waits = group.some(({ content }) => content === decision.replaces?.content)
-    if (waits || group.length === AT_ONCE) await flush()
-    group.push(decision)
-  }
-  await flush()
+  for (const group of storingGroups(decisions, AT_ONCE)) await Promise.all(group.map(store))
   process.stdout.write(userId)
 }
 

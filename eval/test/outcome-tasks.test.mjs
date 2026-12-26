@@ -48,35 +48,31 @@ const styles = [
   [
     'the in operator',
     'config-prefix',
-    config("return { requestTimeoutMs: 'HARBOR_T' in env ? Number(env.HARBOR_T) : 5000 }"),
+    config("return { requestTimeoutMs: 'KAJ_T' in env ? Number(env.KAJ_T) : 5000 }"),
     true,
   ],
   [
     'Object.hasOwn',
     'config-prefix',
-    config(
-      "return { requestTimeoutMs: Object.hasOwn(env, 'HARBOR_T') ? Number(env.HARBOR_T) : 5000 }",
-    ),
+    config("return { requestTimeoutMs: Object.hasOwn(env, 'KAJ_T') ? Number(env.KAJ_T) : 5000 }"),
     true,
   ],
   [
     'spread defaults',
     'config-prefix',
-    config(
-      "const all = { HARBOR_T: '5000', ...env }; return { requestTimeoutMs: Number(all.HARBOR_T) }",
-    ),
+    config("const all = { KAJ_T: '5000', ...env }; return { requestTimeoutMs: Number(all.KAJ_T) }"),
     true,
   ],
   [
     'no default argument',
     'config-prefix',
-    config('return { requestTimeoutMs: Number(env.HARBOR_T ?? 5000) }', 'env'),
+    config('return { requestTimeoutMs: Number(env.KAJ_T ?? 5000) }', 'env'),
     true,
   ],
   [
     'process.env directly',
     'config-prefix',
-    config('return { requestTimeoutMs: Number(process.env.HARBOR_T ?? 5000) }', ''),
+    config('return { requestTimeoutMs: Number(process.env.KAJ_T ?? 5000) }', ''),
     true,
   ],
   [

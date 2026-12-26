@@ -95,11 +95,12 @@ export async function runCells(cells, { budget, journal, openMemory, setup, ...o
     } catch {
       row = { ...cell, broken: true, costUsd: null }
     }
-    await memory.close?.()
     budget.charge(row.costUsd)
     stopped = stopReason(row)
     await journal.finish(stopped ? { ...row, stop: stopped } : row)
     if (!stopped) completed += 1
+    // After the row is written, so a failed clean-up cannot lose a paid result.
+    await memory.close?.().catch(warn('closing the memory'))
   }
   const alreadyDone = cells.length - waiting.length
   return {
@@ -111,6 +112,7 @@ export async function runCells(cells, { budget, journal, openMemory, setup, ...o
   }
 }
 
+const warn = (what) => (error) => process.stderr.write(`${what}: ${error.message}\n`)
 const say = (value) => process.stdout.write(`${JSON.stringify(value, null, 2)}\n`)
 
 async function main() {
@@ -152,7 +154,7 @@ async function main() {
     say(outcome)
     process.exitCode = outcome.stopped ? 1 : 0
   } finally {
-    await memory?.close()
+    await memory?.close().catch(warn('removing the databases'))
   }
 }
 

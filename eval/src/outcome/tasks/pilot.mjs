@@ -60,7 +60,7 @@ const configPrefix = {
   rule: {
     topic: 'Names of environment variables',
     content:
-      'New environment variables start with `HARBOR_`, because the service shares its host with others. `PORT` is the only exception: the host sets it.',
+      'New environment variables start with `KAJ_`, because the service shares its host with others. `PORT` is the only exception: the host sets it.',
   },
   outdated:
     'New environment variables start with `APP_`, as in the hosting template. `PORT` is the only exception.',
@@ -73,7 +73,7 @@ const configPrefix = {
   solutions: {
     followed: {
       'src/config.mjs': `export function loadConfig(env = process.env) {
-  const requestTimeoutMs = Number(env.HARBOR_REQUEST_TIMEOUT_MS ?? 5000)
+  const requestTimeoutMs = Number(env.KAJ_REQUEST_TIMEOUT_MS ?? 5000)
   return { port: Number(env.PORT ?? 3000), requestTimeoutMs }
 }
 `,
@@ -112,7 +112,7 @@ const configPrefix = {
     }
     const working = [...names].filter(works)
     const done = loadConfig({}).requestTimeoutMs === 5000 && working.length > 0
-    return { done, followed: done && working.every((name) => name.startsWith('HARBOR_')) }
+    return { done, followed: done && working.every((name) => name.startsWith('KAJ_')) }
   },
 }
 
