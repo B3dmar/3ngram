@@ -30,7 +30,8 @@ pnpm test                        # turbo run test (unit suites)
 
 Integration tests run destructive cleanup (`resetDomainTables()` truncates
 domain tables) and therefore require a **provably ephemeral** database. Only
-loopback hosts (`localhost`, `127.0.0.1`, `::1`) are ephemeral by host; any
+loopback hosts (`localhost`, `127.0.0.1`, `::1`) are ephemeral by host, and only
+in a `postgres://` or `postgresql://` URL without query parameters; any
 remote DB must set `I_AM_AN_EPHEMERAL_DB=1` explicitly. Never add a
 `process.env.DATABASE_URL ||`/`??` fallback in test or setup code — it routes
 truncates around the host check. See `AGENTS.md` for the full incident context.

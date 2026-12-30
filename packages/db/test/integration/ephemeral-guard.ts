@@ -10,7 +10,8 @@
 // DATABASE_URL_UNPOOLED (owner) — either could point at prod.
 //
 // Provably ephemeral =
-//   - host on the local allowlist (localhost, 127.0.0.1, ::1), OR
+//   - a postgres:// URL with a host on the local allowlist (localhost,
+//     127.0.0.1, ::1) and no query parameters, OR
 //   - the explicit env flag I_AM_AN_EPHEMERAL_DB=1 is set.
 //
 // NOTE: a '.neon.tech' suffix is NOT proof of ephemerality. Production
@@ -46,6 +47,30 @@ export function isEphemeralHost(host: string): boolean {
   return (EPHEMERAL_HOST_ALLOWLIST as readonly string[]).includes(normalized)
 }
 
+/**
+ * Why a connection string is not provably local, or undefined when it is.
+ * The host alone proves nothing: node-postgres lets a query parameter such as
+ * ?host= replace it, so none is accepted. The reason names the host only, never
+ * the connection string, which holds credentials.
+ */
+function nonEphemeralReason(connectionString: string): string | undefined {
+  // Test the raw string: new URL() drops whitespace that the driver keeps, and
+  // the two can then disagree about the host.
+  const isPlainPostgresUrl = /^postgres(ql)?:\/\/\S+$/i.test(connectionString)
+  let url: URL
+  try {
+    url = new URL(connectionString)
+  } catch {
+    // An unparseable connection string is not provably ephemeral — refuse.
+    return '(unparseable connection string)'
+  }
+  if (!isPlainPostgresUrl) return '(not a postgres URL, or it contains whitespace)'
+  const host = hostFromConnectionString(connectionString)
+  if (!isEphemeralHost(host)) return `-> ${host}`
+  if (url.search !== '') return `-> ${host} (query parameters can redirect the connection)`
+  return undefined
+}
+
 /** True when the explicit override flag is set to '1'. */
 export function ephemeralFlagSet(env: NodeJS.ProcessEnv = process.env): boolean {
   return env[EPHEMERAL_ENV_FLAG] === '1'
@@ -67,15 +92,8 @@ export function assertEphemeralTarget(env: NodeJS.ProcessEnv = process.env): voi
   for (const name of GUARDED_DB_ENV_VARS) {
     const connectionString = env[name]
     if (!connectionString) continue
-    let host: string
-    try {
-      host = hostFromConnectionString(connectionString)
-    } catch {
-      // An unparseable connection string is not provably ephemeral — refuse.
-      offenders.push(`${name} (unparseable connection string)`)
-      continue
-    }
-    if (!isEphemeralHost(host)) offenders.push(`${name} -> ${host}`)
+    const reason = nonEphemeralReason(connectionString)
+    if (reason) offenders.push(`${name} ${reason}`)
   }
 
   if (offenders.length > 0) {
@@ -84,7 +102,7 @@ export function assertEphemeralTarget(env: NodeJS.ProcessEnv = process.env): voi
         'EPHEMERAL-DB GUARD: refusing to TRUNCATE — target database is not provably ephemeral.',
         `Non-ephemeral target(s): ${offenders.join(', ')}.`,
         'Integration tests destroy data; they may only run against an ephemeral DB',
-        '(localhost, 127.0.0.1, ::1) or with',
+        '(localhost, 127.0.0.1, ::1, without query parameters) or with',
         `${EPHEMERAL_ENV_FLAG}=1 explicitly set (the only way to mark a remote branch`,
         'ephemeral — a managed-provider host suffix is not proof). Repo-root .env must NEVER carry a plain',
         'DATABASE_URL pointing at production (use PROD_DATABASE_URL for local prod refs).',
