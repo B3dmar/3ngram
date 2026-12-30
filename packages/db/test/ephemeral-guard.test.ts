@@ -67,6 +67,54 @@ describe('assertEphemeralTarget', () => {
     )
   })
 
+  // node-postgres lets a query parameter replace the URL's own host, so a URL
+  // that looks local can connect elsewhere. None is accepted without the flag.
+  it.each([
+    [`${LOCAL}?host=db.example.com`],
+    [`${LOCAL_IP}?sslmode=disable&host=db.example.com`],
+    [`${LOCAL_IPV6}?%68ost=db.example.com`],
+    [`${LOCAL}?port=6432`],
+  ])('ABORTS on a local host with query parameters (%s)', (url) => {
+    expect(() => assertEphemeralTarget({ DATABASE_URL: url })).toThrow(/query parameters can/)
+    expect(() =>
+      assertEphemeralTarget({ DATABASE_URL: LOCAL, DATABASE_URL_UNPOOLED: url }),
+    ).toThrow(/DATABASE_URL_UNPOOLED/)
+  })
+
+  it.each([
+    ['socket://localhost/var/run/postgresql?db=app'],
+    ['http://localhost:5432/3ngram_test'],
+  ])('ABORTS on a protocol other than postgres (%s)', (url) => {
+    expect(() => assertEphemeralTarget({ DATABASE_URL: url })).toThrow(/not a postgres URL/)
+  })
+
+  it('never prints credentials from a refused connection string', () => {
+    const url = `${LOCAL}?host=db.example.com&password=hunter2`
+    let message = ''
+    try {
+      assertEphemeralTarget({ DATABASE_URL: url })
+    } catch (error) {
+      message = String(error)
+    }
+    expect(message).toMatch(/EPHEMERAL-DB GUARD/)
+    expect(message).not.toMatch(/hunter2|app_user:pw/)
+  })
+
+  it('PASSES on query parameters with the explicit flag', () => {
+    expect(() =>
+      assertEphemeralTarget({
+        DATABASE_URL: `${LOCAL}?sslmode=disable`,
+        I_AM_AN_EPHEMERAL_DB: '1',
+      }),
+    ).not.toThrow()
+  })
+
+  it('PASSES on the postgresql:// spelling', () => {
+    expect(() =>
+      assertEphemeralTarget({ DATABASE_URL: LOCAL.replace('postgres:', 'postgresql:') }),
+    ).not.toThrow()
+  })
+
   it.each([[LOCAL], [LOCAL_IP], [LOCAL_IPV6]])(
     'PASSES when both connections are on the local allowlist (%s)',
     (url) => {

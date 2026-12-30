@@ -54,7 +54,7 @@ behind — say so in the PR description.
 Integration tests run destructive cleanup (`resetDomainTables()` TRUNCATEs domain tables CASCADE). Because of that, a repo-root `.env` pointing a plain `DATABASE_URL` at production can let test setup truncate live data. Rules:
 
 - **Repo-root `.env` must never carry a plain `DATABASE_URL` pointing at production.** For a local reference to prod, use `PROD_DATABASE_URL` (never consumed by tests or the runtime client).
-- **Integration tests require a provably ephemeral DB.** Provably ephemeral = host on the loopback allowlist (`localhost`, `127.0.0.1`, `::1`) OR `I_AM_AN_EPHEMERAL_DB=1` is set explicitly. A managed-provider suffix (e.g. `.neon.tech`) is NOT proof of ephemerality — prod is itself a pooled host on the same provider. The guard (`packages/db/test/integration/ephemeral-guard.ts`) checks BOTH `DATABASE_URL` and `DATABASE_URL_UNPOOLED` and aborts loudly before any truncate.
+- **Integration tests require a provably ephemeral DB.** Provably ephemeral = a `postgres://` URL with a host on the loopback allowlist (`localhost`, `127.0.0.1`, `::1`) and no query parameters (node-postgres lets `?host=` replace the host) OR `I_AM_AN_EPHEMERAL_DB=1` is set explicitly. A managed-provider suffix (e.g. `.neon.tech`) is NOT proof of ephemerality — prod is itself a pooled host on the same provider. The guard (`packages/db/test/integration/ephemeral-guard.ts`) checks BOTH `DATABASE_URL` and `DATABASE_URL_UNPOOLED` and aborts loudly before any truncate.
 - **Never add a `process.env.DATABASE_URL ||`/`??` fallback in test or setup code** — it routes truncates around the host check. Require the env and fail closed; `scripts/check-db-access.sh` lints for this.
 
 ## Workflow
