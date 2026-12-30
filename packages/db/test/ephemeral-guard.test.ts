@@ -88,6 +88,16 @@ describe('assertEphemeralTarget', () => {
     expect(() => assertEphemeralTarget({ DATABASE_URL: url })).toThrow(/not a postgres URL/)
   })
 
+  // new URL() drops this whitespace; the driver keeps it and resolves another host.
+  it.each([
+    ['leading space', ` ${LOCAL}`],
+    ['leading newline and a space', `\n${LOCAL.replace(':pw@', ':p w@')}`],
+    ['tab inside the scheme', LOCAL.replace('postgres:', 'post\tgres:')],
+    ['newline inside the host', LOCAL.replace('localhost', 'local\nhost')],
+  ])('ABORTS on whitespace: %s', (_name, url) => {
+    expect(() => assertEphemeralTarget({ DATABASE_URL: url })).toThrow(/contains whitespace/)
+  })
+
   it('never prints credentials from a refused connection string', () => {
     const url = `${LOCAL}?host=db.example.com&password=hunter2`
     let message = ''

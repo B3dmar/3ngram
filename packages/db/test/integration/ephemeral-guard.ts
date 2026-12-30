@@ -54,6 +54,9 @@ export function isEphemeralHost(host: string): boolean {
  * the connection string, which holds credentials.
  */
 function nonEphemeralReason(connectionString: string): string | undefined {
+  // Test the raw string: new URL() drops whitespace that the driver keeps, and
+  // the two can then disagree about the host.
+  const isPlainPostgresUrl = /^postgres(ql)?:\/\/\S+$/i.test(connectionString)
   let url: URL
   try {
     url = new URL(connectionString)
@@ -61,7 +64,7 @@ function nonEphemeralReason(connectionString: string): string | undefined {
     // An unparseable connection string is not provably ephemeral — refuse.
     return '(unparseable connection string)'
   }
-  if (url.protocol !== 'postgres:' && url.protocol !== 'postgresql:') return '(not a postgres URL)'
+  if (!isPlainPostgresUrl) return '(not a postgres URL, or it contains whitespace)'
   const host = hostFromConnectionString(connectionString)
   if (!isEphemeralHost(host)) return `-> ${host}`
   if (url.search !== '') return `-> ${host} (query parameters can redirect the connection)`
