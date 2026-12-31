@@ -23,9 +23,6 @@ import { agentSessions } from './schema/agent-sessions.js'
 import { commitments, memories } from './schema/memory.js'
 import { AgentSessionNotFoundError, naturalKeyPredicate, readByKey } from './session-lifecycle.js'
 
-/** Revisions followed per read. A longer chain is finished by the next read. */
-const MAX_CHAIN_STEPS = 10
-
 const SETTLED = ['archived', 'resolved', 'expired'] as const
 type Settled = (typeof SETTLED)[number]
 const isSettled = (state: string): state is Settled =>
@@ -68,19 +65,44 @@ async function readCurrent(tx: TenantTx, userId: string, ids: string[]): Promise
   })
 }
 
-/** The watched memories plus every successor on the way to each chain's end. */
+/**
+ * The given memories and every successor on the way to each chain's end, in one
+ * statement however long a chain is. UNION drops repeats, so it always ends.
+ * The step rule is readCurrent's: only a live-status row with closed validity
+ * is superseded, by its newest revision edge.
+ */
+async function walkChains(tx: TenantTx, userId: string, ids: string[]): Promise<string[]> {
+  const result = await tx.execute<{ id: string }>(sql`
+    WITH RECURSIVE walk(id) AS (
+      SELECT unnest(${sql.param(ids)}::uuid[])
+      UNION
+      SELECT successor.from_id
+      FROM walk
+      JOIN memories m ON m.user_id = ${userId}::uuid AND m.id = walk.id
+        AND m.status <> 'archived' AND m.valid_to IS NOT NULL
+      CROSS JOIN LATERAL (
+        SELECT e.from_id FROM memory_edges e
+        WHERE e.user_id = m.user_id AND e.to_id = m.id
+          AND e.edge_type IN ('supersedes', 'updates')
+        ORDER BY e.created_at DESC, e.id DESC
+        LIMIT 1
+      ) successor
+    )
+    SELECT id FROM walk`)
+  return result.rows.map(({ id }) => id)
+}
+
+/** Everything {@link chainEnd} needs, by id. */
 async function readChains(tx: TenantTx, userId: string, ids: string[]) {
   const known = new Map<string, CurrentMemory>()
-  let next = [...new Set(ids)]
-  for (let step = 0; next.length > 0 && step <= MAX_CHAIN_STEPS; step++) {
-    for (const row of await readCurrent(tx, userId, next)) known.set(row.id, row)
-    next = [
-      ...new Set(
-        next
-          .map((id) => known.get(id)?.successorId)
-          .filter((id): id is string => typeof id === 'string' && !known.has(id)),
-      ),
-    ]
+  let next = ids
+  // A second round runs only when a revision committed between the two reads.
+  while (next.length > 0) {
+    const found = await readCurrent(tx, userId, await walkChains(tx, userId, next))
+    for (const row of found) known.set(row.id, row)
+    next = found
+      .map(({ successorId }) => successorId)
+      .filter((id): id is string => id !== null && !known.has(id))
   }
   return known
 }

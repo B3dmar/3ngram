@@ -324,8 +324,8 @@ sending the briefing again ([issue #773](https://github.com/B3dmar/3ngram/issues
 
 - **Stamp.** `POST /open` takes an optional `watchedMemories`: the id and state of each
   decision, blocker and commitment the agent was shown, at most 100. `state` is a
-  commitment's status, else `active`. A new briefing replaces the list. A `resume` only
-  fills one that is missing. A row without a list is **not tracked**, which is every row an
+  commitment's status, else `active`. A new activation's briefing replaces the list, or
+  clears it when the hook sends none. A `resume` only fills one that is missing. A row without a list is **not tracked**, which is every row an
   older hook opens.
 - **Read.** `POST /api/v1/agent-sessions/changes`, by natural key, compares each stored
   state with the current one. It returns `superseded` (with the end of the revision chain:

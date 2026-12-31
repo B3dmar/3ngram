@@ -211,12 +211,20 @@ function briefingStamp(input: AgentSessionOpenInput, now: Date) {
 }
 
 /**
- * The watermark the changes read compares against (session-changes.ts). Stamped
- * with every new briefing, and on a `resume` whose row has none: that hook just
- * showed a full briefing because there was nothing to compare with.
+ * The watermark the changes read compares against (session-changes.ts), one
+ * entry per memory with its id as Postgres spells it. Null, not tracked, when
+ * the hook sent none. Written with every new activation's briefing, so a list
+ * never outlives the briefing it describes, and on a `resume` whose row has
+ * none: that hook just showed a full briefing for want of one.
  */
-function watchStamp(input: AgentSessionOpenInput) {
-  return input.watchedMemories === undefined ? {} : { watchedMemories: input.watchedMemories }
+function watchStamp(input: AgentSessionOpenInput): { watchedMemories: WatchedMemory[] | null } {
+  if (input.watchedMemories === undefined) return { watchedMemories: null }
+  const entries = new Map<string, WatchedMemory>()
+  for (const { id, state } of input.watchedMemories) {
+    const key = id.toLowerCase()
+    if (!entries.has(key)) entries.set(key, { id: key, state })
+  }
+  return { watchedMemories: [...entries.values()] }
 }
 
 function toOpenResult(row: AgentSessionRecord, created: boolean, reopened: boolean) {
