@@ -19,7 +19,8 @@ decisions/commitments) is handled by the `/debrief` skill, not a mechanical hook
 
 | Command | Hook Event | Description |
 |---------|-----------|-------------|
-| `3ngram-hook briefing` | SessionStart | Fetch `GET /api/v1/briefing?mode=full`, render + locally truncate the markdown briefing, open/refresh the session row, and inject the `sessionRunId` |
+| `3ngram-hook briefing` | SessionStart | Fetch `GET /api/v1/briefing?mode=full`, render + locally truncate the markdown briefing, open/refresh the session row, and inject the `sessionRunId`. On `resume` and `compact`, print only what changed since the briefing |
+| `3ngram-hook changes` | UserPromptSubmit (opt-in) | Print what changed in the memories the session was shown, each change once, or nothing. See [Memory changes](#memory-changes) |
 | `3ngram-hook stop` | Stop | Refresh the session lease (`POST /api/v1/agent-sessions/heartbeat`). Never blocks, never prints, always exits 0 |
 | `3ngram-hook heartbeat` | Stop | **Alias for `stop`** — identical behavior. Kept so existing registrations keep working. **Register one or the other, never both** (see below) |
 | `3ngram-hook close` | SessionEnd | Stamp `closed_at` by natural key (`POST /api/v1/agent-sessions/close`). One POST with a 1 s timeout, fire-and-forget |
@@ -82,6 +83,8 @@ Nothing here writes a memory.
   (the probe returned the run id and refreshed the lease, so no second call is
   made). Any other probe result is not an existence answer: the briefing is still
   delivered, the lifecycle is skipped, and one line goes to stderr.
+- On `resume` and `compact` the hook first asks what changed instead of fetching
+  the briefing again; see [Memory changes](#memory-changes).
 - A failed or unparseable briefing does **not** skip the open. The read and the
   bookkeeping write are independent calls, and Stop never creates a missing row —
   so the session would otherwise run unattributed because one read went wrong.
@@ -113,6 +116,41 @@ Nothing here writes a memory.
   stdout and never blocks a turn.
 - **SessionEnd** (`close`) is best-effort by construction: a killed terminal or a
   failed POST just leaves the row for the lease-expiry sweep.
+
+### Memory changes
+
+A resumed or compacted session already had its briefing. `briefing` then calls
+`POST /api/v1/agent-sessions/changes` and prints only what happened to the
+decisions, blockers and commitments the session was shown: superseded (with the
+successor), archived, resolved, expired or reopened. At most 10 at a time, each
+once. When nothing changed it prints only the `sessionRunId` instruction.
+
+| Answer | What the hook prints |
+|---|---|
+| Nothing changed | The `sessionRunId` instruction |
+| Changes | The changes, then the instruction |
+| Session unknown or not tracked, or a server without the route | The full briefing, as before |
+| The read failed | One line saying it could not check, then the instruction |
+
+`3ngram-hook changes` does the same between turns. It is **opt-in**: no
+registration here or in the plugin includes it, because it adds one request (at
+most 2 s) before each prompt. It prints nothing when nothing changed or the read
+failed; a failure goes to stderr only. A change whose answer is lost on the way is
+not sent again. To turn it on, add this next to the other hooks (for Codex, append
+`--agent codex`):
+
+```json
+"UserPromptSubmit": [
+  {
+    "hooks": [
+      { "type": "command", "command": "3ngram-hook changes", "timeout": 3 }
+    ]
+  }
+]
+```
+
+Startup stamps what the agent saw as `watchedMemories`. A server older than that
+key refuses it, so the hook opens the session once more without it.
 
 Sub-agents (`THREENGRAM_HOOK_ROLE=subagent`) and secondary git worktrees skip
 the briefing auto-pull and every session-lifecycle or network call (`briefing`

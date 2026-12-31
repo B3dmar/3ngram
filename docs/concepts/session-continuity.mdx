@@ -312,8 +312,8 @@ The shipped hook is registered for Codex matchers `startup|resume|clear|compact`
 | `source` | Behavior |
 |---|---|
 | `startup` | `GET /api/v1/briefing?mode=full`. Render, then **truncate locally** (`BRIEFING_MAX_TOKENS`, default 2000 → `maxChars` at `briefing.go`). `POST /open` with the natural key, the **effective** selector the response echoed (a retrieval policy may narrow `all` to a scope — the row must record the lens the agent read through, not the one the hook asked for), **and the `{id, topic, status}` rows that survived the cut** — the hook records a per-row byte offset while rendering and replays the cut against it. The stamp is that POST, not the GET — otherwise `briefed_memories` records commitments the agent never saw. A **failed** briefing does not skip the open: the read and the bookkeeping write are independent, and Stop deliberately never creates a missing row, so the session would otherwise go unattributed for the sake of one bad read. It opens with `briefedMemories` **omitted** — no briefing was delivered, and an empty array would stamp `briefing_delivered_at` for a delivery that never happened. |
-| `resume` | Idempotent: reuse the existing `(user_id, agent, session_id)` row; increment `activation_epoch`; reopen if implicitly or explicitly closed. Do **not** restamp the briefing fields — the hook omits `briefedMemories` from the resume body entirely. Heartbeat `last_seen_at`. |
-| `compact` | Not an open, not a restamp. **Re-inject** the existing `sessionRunId` and the instruction to pass it on writes — compaction discards the model-mediated id with the context. Same row, same briefing stamp. The hook recovers the id with `POST /heartbeat`: there is no natural-key GET on the row, and on a live row a heartbeat leaves the epoch and every briefing field untouched, where a `source=resume` open would bump the epoch for an activation that never happened. |
+| `resume` | Idempotent: reuse the existing `(user_id, agent, session_id)` row; increment `activation_epoch`; reopen if implicitly or explicitly closed. Do **not** restamp the briefing fields. The hook asks for [memory changes](#memory-changes) instead of the briefing. Only for an unknown or untracked session does it print the full briefing and send its rows; the server stores them on an insert, and on an existing row uses them only to fill a missing watch list. Heartbeat `last_seen_at`. |
+| `compact` | Not an open, not a restamp. **Re-inject** the existing `sessionRunId` and the instruction to pass it on writes — compaction discards the model-mediated id with the context. Print [memory changes](#memory-changes), not the briefing, unless the session is unknown or untracked. Same row, same briefing stamp. The hook recovers the id with `POST /heartbeat`: there is no natural-key GET on the row, and on a live row a heartbeat leaves the epoch and every briefing field untouched, where a `source=resume` open would bump the epoch for an activation that never happened. |
 | `clear` | Treat as startup of a new conversation if the harness mints a new `session_id`; otherwise same as resume. Resolved against the SERVER rather than local state: the hook probes `POST /heartbeat`. A **404** — this tenant owns no row for that conversation id — is what makes it a `startup`. A **200** ends it there: the probe has already returned the `sessionRunId` and floored the lease, so a second `source=resume` open would only spend a round trip and, on a row the probe just resurrected, bump `activation_epoch` twice. The deviation from a literal resume is that a clear on a **live** row no longer bumps the epoch — which fences nothing, because no closer claim can exist against a row whose lease is still live. Any **other** answer (timeout, 401, 5xx, unparseable body) is not an existence answer and must not be guessed as `startup`: the hook delivers the briefing, skips the lifecycle and logs one line. |
 
 ### Memory changes
@@ -344,7 +344,15 @@ sending the briefing again ([issue #773](https://github.com/B3dmar/3ngram/issues
   Account erasure sets it to null and the export includes it. It lives and dies with its
   row; session rows have no retention limit of their own.
 
-The shipped hook does not call this route yet.
+The hook calls it on `resume` and `compact`, and prints nothing but the `sessionRunId`
+instruction when nothing changed. When the read fails it says so, rather than let silence
+pass for "nothing changed", and it does not fetch the briefing: the session still has the
+one it started with. `3ngram-hook changes` does the same on `UserPromptSubmit`; no shipped
+registration includes it ([hook README](https://github.com/B3dmar/3ngram/blob/main/cmd/3ngram-hook/README.md)).
+
+This keeps the prompt cache: a hook block is appended to the conversation, so earlier turns
+stay byte for byte the same. Checked on Claude Code 2.1.358 with `--resume` (issue #773),
+and between turns on Claude Code and Codex 0.180.0 (issue #763).
 
 Do not write the literal `"unknown"` that `deriveProject` returns for an empty cwd
 (`cmd/3ngram-hook/project.go`). Omit `project` rather than persist a fake facet.
