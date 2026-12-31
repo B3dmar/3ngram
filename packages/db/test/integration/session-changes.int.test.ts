@@ -8,6 +8,7 @@ import {
   AgentSessionNotFoundError,
   archiveMemory,
   closeDb,
+  closeSession,
   openSession,
   readUserDataExport,
   reviseMemory,
@@ -131,6 +132,39 @@ describe('takeSessionChanges', () => {
     expect((await take()).changes).toEqual([
       { memoryId: third, topic: 'v3', kind: 'resolved', successor: null },
     ])
+  })
+
+  it('names the current end however long the chain is', async () => {
+    const first = await write('v0')
+    await open([{ id: first, state: 'active' }])
+    let last = first
+    for (let i = 1; i <= 25; i++) last = await revise(last, `v${i}`)
+    const { changes, remaining } = await take()
+    expect(changes.map(({ successor }) => successor)).toEqual([
+      { id: last, topic: 'v25', state: 'active' },
+    ])
+    expect(remaining).toBe(0)
+    expect(await take()).toMatchObject(none)
+  })
+
+  it('counts a memory once, however often or in whatever case its id was sent', async () => {
+    const id = await write('twice')
+    await open([
+      { id, state: 'active' },
+      { id: id.toUpperCase(), state: 'active' },
+      { id, state: 'active' },
+    ])
+    await archiveMemory(uid, id, ACTOR)
+    expect((await take()).changes).toHaveLength(1)
+    expect(await take()).toMatchObject(none)
+  })
+
+  it('stops tracking when a new activation brings a briefing without a list', async () => {
+    const id = await write('previous activation')
+    await open([{ id, state: 'active' }])
+    await withTenant(uid, (tx) => closeSession(tx, uid, KEY, NOW))
+    await open(undefined, 'startup')
+    expect(await take()).toMatchObject({ tracked: false })
   })
 
   it('reports a reopened commitment, but not a move between live states', async () => {
