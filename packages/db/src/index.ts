@@ -473,6 +473,8 @@ export {
   type ChronologicalPage,
   searchList,
 } from './search-list.js'
+// --- changes to the memories a session was shown (issue #773) ---
+export { type SessionChangesResult, takeSessionChanges } from './session-changes.js'
 // --- typed provenance read: one run's audit events, payload-narrow ---
 export {
   type ListSessionEventsOptions,

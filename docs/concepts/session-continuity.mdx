@@ -273,6 +273,7 @@ agent_sessions (
   activation_epoch     int not null,         -- incremented on startup/resume/resurrect/erasure; closer fence, not SessionEnd
   briefing_delivered_at timestamptz null,    -- when a briefing was shown; NOT a change-feed cursor
   briefed_memories     jsonb not null default '[]', -- [{id, topic, status}] bounded, not bare UUIDs
+  watched_memories     jsonb null,           -- [{id, state}] last delivered; null = not tracked
   unique (user_id, agent, session_id)
 )
 ```
@@ -314,6 +315,36 @@ The shipped hook is registered for Codex matchers `startup|resume|clear|compact`
 | `resume` | Idempotent: reuse the existing `(user_id, agent, session_id)` row; increment `activation_epoch`; reopen if implicitly or explicitly closed. Do **not** restamp the briefing fields — the hook omits `briefedMemories` from the resume body entirely. Heartbeat `last_seen_at`. |
 | `compact` | Not an open, not a restamp. **Re-inject** the existing `sessionRunId` and the instruction to pass it on writes — compaction discards the model-mediated id with the context. Same row, same briefing stamp. The hook recovers the id with `POST /heartbeat`: there is no natural-key GET on the row, and on a live row a heartbeat leaves the epoch and every briefing field untouched, where a `source=resume` open would bump the epoch for an activation that never happened. |
 | `clear` | Treat as startup of a new conversation if the harness mints a new `session_id`; otherwise same as resume. Resolved against the SERVER rather than local state: the hook probes `POST /heartbeat`. A **404** — this tenant owns no row for that conversation id — is what makes it a `startup`. A **200** ends it there: the probe has already returned the `sessionRunId` and floored the lease, so a second `source=resume` open would only spend a round trip and, on a row the probe just resurrected, bump `activation_epoch` twice. The deviation from a literal resume is that a clear on a **live** row no longer bumps the epoch — which fences nothing, because no closer claim can exist against a row whose lease is still live. Any **other** answer (timeout, 401, 5xx, unparseable body) is not an existence answer and must not be guessed as `startup`: the hook delivers the briefing, skips the lifecycle and logs one line. |
+
+### Memory changes
+
+A session keeps the briefing it started with, while other sessions supersede, archive
+or resolve what it says. `watched_memories` lets the server say what changed instead of
+sending the briefing again ([issue #773](https://github.com/B3dmar/3ngram/issues/773)).
+
+- **Stamp.** `POST /open` takes an optional `watchedMemories`: the id and state of each
+  decision, blocker and commitment the agent was shown, at most 100. `state` is a
+  commitment's status, else `active`. A new activation's briefing replaces the list, or
+  clears it when the hook sends none. A `resume` only fills one that is missing. A row without a list is **not tracked**, which is every row an
+  older hook opens.
+- **Read.** `POST /api/v1/agent-sessions/changes`, by natural key, compares each stored
+  state with the current one. It returns `superseded` (with the end of the revision chain:
+  id, topic and state), `archived`, `resolved`, `expired` or `reopened`. A move between
+  `open` and `waiting` is not a change. `tracked: false` means the caller cannot conclude
+  that nothing changed.
+- **At most once.** The read stores the new state in the same transaction, under the row
+  lock, so two concurrent reads never deliver the same change. A response lost on the way
+  back is not repeated. A superseded entry becomes its successor, so a later change to the
+  successor is delivered too.
+- **Bounded.** One read returns at most 10 changes. `remaining` counts the rest, and the
+  next read delivers them.
+- **Not an activation.** The read leaves the lease, `activation_epoch` and the briefing
+  stamp alone.
+- **Erasure, export and retention.** The list holds ids and state words, never a topic.
+  Account erasure sets it to null and the export includes it. It lives and dies with its
+  row; session rows have no retention limit of their own.
+
+The shipped hook does not call this route yet.
 
 Do not write the literal `"unknown"` that `deriveProject` returns for an empty cwd
 (`cmd/3ngram-hook/project.go`). Omit `project` rather than persist a fake facet.
@@ -1223,6 +1254,7 @@ there would `409` every resume of a live session instead of refreshing its lease
 | `POST` | `/api/v1/agent-sessions/open` | startup insert / resume; body includes surviving `briefed_memories` after local truncate; `410` when the account was erased mid-request (shipped) |
 | `POST` | `/api/v1/agent-sessions/close` | set `closed_at` by natural key; no epoch (shipped) |
 | `POST` | `/api/v1/agent-sessions/heartbeat` | `last_seen_at` by natural key; a deprecated `lastMessageExcerpt` from an older hook is accepted and ignored (shipped) |
+| `POST` | `/api/v1/agent-sessions/changes` | what happened to the memories the run was shown, each change at most once; advances `watched_memories` (shipped, issue #773) |
 | `GET` | `/api/v1/agent-sessions/{sessionRunId}/events` | typed provenance read (shipped) |
 | `GET` | `/api/v1/agent-sessions/{sessionRunId}` | the bookkeeping-row read: identity, lifecycle, epoch and `briefed_memories`. The briefing is the CURRENT activation's snapshot (a reopening startup restamps it), so a recall reader over a reopened run scopes the run's events by `briefing_delivered_at` (shipped, issue #203) |
 | `GET` | `/api/v1/prompts/debrief` | render the same registrar (shipped) |

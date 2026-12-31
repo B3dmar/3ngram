@@ -322,7 +322,7 @@ export interface MemoryBatchRow extends MemoryDetailRow {
  * search.ts). Whether the edge MEANS the row is superseded (status and closed
  * validity as well) is decided in core, matching REST history's precedence.
  */
-function newestRevisionEdge(tx: TenantTx) {
+export function newestRevisionEdge(tx: TenantTx) {
   return tx
     .select({
       successorId: memoryEdges.fromId,

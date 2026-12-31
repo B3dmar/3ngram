@@ -45,6 +45,7 @@ import type {
   BriefingSelectorV2Input,
   JudgmentMode,
   RetrievalScopeMode,
+  WatchedMemory,
   WriteScopeMode,
 } from '@3ngram/schema'
 import { asc, eq, sql } from 'drizzle-orm'
@@ -287,6 +288,8 @@ export interface ExportAgentSessionRow {
   activationEpoch: number
   briefingDeliveredAt: Date | null
   briefedMemories: BriefedMemory[]
+  /** Ids and last delivered states; null when the run is not tracked. */
+  watchedMemories: WatchedMemory[] | null
 }
 
 /** An account this login may authorize a connector for (issue #639). */
@@ -553,6 +556,7 @@ export async function readUserDataExport(
       activationEpoch: agentSessions.activationEpoch,
       briefingDeliveredAt: agentSessions.briefingDeliveredAt,
       briefedMemories: agentSessions.briefedMemories,
+      watchedMemories: agentSessions.watchedMemories,
     })
     .from(agentSessions)
     .where(eq(agentSessions.userId, userId))

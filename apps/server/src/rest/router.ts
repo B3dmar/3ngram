@@ -1092,6 +1092,7 @@ export function restRouter(options: RestRouterOptions): Router {
           activationEpoch: session.activationEpoch,
           briefingDeliveredAt: session.briefingDeliveredAt?.toISOString() ?? null,
           briefedMemories: session.briefedMemories,
+          watchedMemories: session.watchedMemories,
           // DEPRECATED, always null (issue #673): the excerpt column is no longer read
           // and migration 0060 cleared it. The key stays so an export consumer that
           // reads it keeps a stable shape; it goes away with a later API release.

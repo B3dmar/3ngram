@@ -246,6 +246,7 @@ export async function eraseAccountData(
       scope: null,
       selector: { kind: 'all' as const },
       briefedMemories: [],
+      watchedMemories: null,
       // Fourth writer of activation_epoch (see the invariant note above). Folded
       // into this UPDATE rather than a second statement so it is atomic with the
       // redaction.

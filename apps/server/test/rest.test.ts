@@ -51,6 +51,7 @@ const listCommitmentsToCheck = vi.fn()
 const openAgentSession = vi.fn()
 const closeAgentSession = vi.fn()
 const heartbeatAgentSession = vi.fn()
+const takeAgentSessionChanges = vi.fn()
 const getAgentSession = vi.fn()
 const getAgentSessionRun = vi.fn()
 const describeEnvironment = vi.fn()
@@ -259,6 +260,7 @@ vi.mock('@3ngram/core', async () => ({
   openAgentSession,
   closeAgentSession,
   heartbeatAgentSession,
+  takeAgentSessionChanges,
   getAgentSession,
   getAgentSessionRun,
   AccountDeletedError,
@@ -419,6 +421,7 @@ describe('REST /api/v1 auth (X-API-Key OR session Bearer, issue #194)', () => {
     ['POST', '/api/v1/agent-sessions/open'],
     ['POST', '/api/v1/agent-sessions/close'],
     ['POST', '/api/v1/agent-sessions/heartbeat'],
+    ['POST', '/api/v1/agent-sessions/changes'],
     ['GET', '/api/v1/prompts/debrief'],
     ['GET', '/api/v1/scopes'],
     ['GET', '/api/v1/stats'],
@@ -2672,6 +2675,7 @@ describe('GET /api/v1/export (GDPR portability, spec 015)', () => {
         activationEpoch: 1,
         briefingDeliveredAt: null,
         briefedMemories: [{ id: NEW_ID, topic: 'ship v1.4.4', status: 'open' }],
+        watchedMemories: [{ id: NEW_ID, state: 'open' }],
       },
     ],
     userBudgets: [
@@ -3629,6 +3633,32 @@ describe('agent-session lifecycle routes', () => {
       expect(res.status).toBe(400)
       expect(await res.json()).toEqual({ error: 'invalid_input' })
       expect(closeAgentSession).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('POST /api/v1/agent-sessions/changes', () => {
+    const post = (body: unknown) =>
+      call('/api/v1/agent-sessions/changes', { method: 'POST', key: VALID_KEY, body })
+
+    it('returns the changes core took for the natural key', async () => {
+      const taken = {
+        sessionRunId: RUN,
+        tracked: true,
+        changes: [{ memoryId: NEW_ID, topic: 'ship 5a', kind: 'resolved', successor: null }],
+        remaining: 0,
+      }
+      takeAgentSessionChanges.mockResolvedValue(taken)
+      const res = await post(KEY)
+      expect(res.status).toBe(200)
+      expect(await res.json()).toEqual(taken)
+      expect(takeAgentSessionChanges).toHaveBeenCalledWith(TENANT, KEY)
+    })
+
+    it('400s an unknown key and 404s an unknown session', async () => {
+      expect((await post({ ...KEY, since: 'x' })).status).toBe(400)
+      expect(takeAgentSessionChanges).not.toHaveBeenCalled()
+      takeAgentSessionChanges.mockRejectedValue(new AgentSessionNotFoundError(KEY))
+      expect((await post(KEY)).status).toBe(404)
     })
   })
 

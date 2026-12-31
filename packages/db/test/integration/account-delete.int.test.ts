@@ -68,8 +68,9 @@ async function seedFactProposal(userId: string, memoryId: string, value: string)
 async function seedAgentSession(userId: string, sessionId: string, topic: string): Promise<void> {
   await ownerPool.query(
     `INSERT INTO agent_sessions
-       (user_id, agent, session_id, source, project, scope, selector, briefed_memories)
-     VALUES ($1, 'codex', $2, 'startup', '3ngram', 'work', '{"kind":"all"}'::jsonb, $3::jsonb)`,
+       (user_id, agent, session_id, source, project, scope, selector, briefed_memories, watched_memories)
+     VALUES ($1, 'codex', $2, 'startup', '3ngram', 'work', '{"kind":"all"}'::jsonb, $3::jsonb,
+             jsonb_build_array(jsonb_build_object('id', gen_random_uuid(), 'state', 'open')))`,
     [userId, sessionId, JSON.stringify([{ id: crypto.randomUUID(), topic, status: 'open' }])],
   )
 }
@@ -236,7 +237,7 @@ describe('eraseAccountData — PII erasure (runtime role, real RLS + grants)', (
     expect(proposal.rows[0].value).toBe(ERASED_PII)
     expect(proposal.rows[0].rationale).toBeNull()
     const session = await ownerPool.query(
-      `SELECT project, scope, selector, briefed_memories
+      `SELECT project, scope, selector, briefed_memories, watched_memories
        FROM agent_sessions WHERE user_id = $1 AND session_id = 'sess-a'`,
       [userA],
     )
@@ -244,6 +245,7 @@ describe('eraseAccountData — PII erasure (runtime role, real RLS + grants)', (
     expect(session.rows[0].scope).toBeNull()
     expect(session.rows[0].selector).toEqual({ kind: 'all' })
     expect(session.rows[0].briefed_memories).toEqual([])
+    expect(session.rows[0].watched_memories).toBeNull()
 
     // EPOCH FENCE (issue #185): every row of the account is bumped by this same
     // UPDATE, open or closed — this is the closer's fence against sending

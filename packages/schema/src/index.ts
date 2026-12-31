@@ -20,10 +20,15 @@ export type {
   SessionEvent,
   SessionEventsQueryInput,
   SessionEventsResponse,
+  SessionMemoryChange,
+  SessionMemoryChangeKind,
   SessionProvenancePayload,
+  WatchedMemory,
 } from './agent-sessions.js'
 export {
   agentNameSchema,
+  agentSessionChangesBodySchema,
+  agentSessionChangesResponseSchema,
   agentSessionCloseBodySchema,
   agentSessionCloseResponseSchema,
   agentSessionHeartbeatBodySchema,
@@ -43,13 +48,17 @@ export {
   MAX_SESSION_EVENT_IDS,
   MAX_SESSION_EVENTS_LIMIT,
   MAX_SESSION_EXCERPT_LENGTH,
+  MAX_SESSION_MEMORY_CHANGES,
   MAX_SESSION_SWEEP_BATCH,
   SESSION_LEASE_MS,
   SESSION_SWEEP_GRACE_MS,
   sessionEventSchema,
   sessionEventsQuerySchema,
   sessionEventsResponseSchema,
+  sessionMemoryChangeKindSchema,
+  sessionMemoryChangeSchema,
   sessionProvenancePayloadSchema,
+  watchedMemorySchema,
 } from './agent-sessions.js'
 export type {
   ApiKeyId,

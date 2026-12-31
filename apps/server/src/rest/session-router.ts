@@ -24,8 +24,10 @@ import {
   heartbeatAgentSession,
   openAgentSession,
   renderDebriefPrompt,
+  takeAgentSessionChanges,
 } from '@3ngram/core'
 import {
+  agentSessionChangesBodySchema,
   agentSessionCloseBodySchema,
   agentSessionHeartbeatBodySchema,
   agentSessionOpenBodySchema,
@@ -99,6 +101,21 @@ export function sessionRouter(options: SessionRouterOptions): Router {
         lastSeenAt: beat.row.lastSeenAt.toISOString(),
         resurrected: beat.resurrected,
       })
+    })
+  })
+
+  // POST /api/v1/agent-sessions/changes — what happened to the memories this
+  // session was shown (issue #773). A POST because it advances the watermark:
+  // each change is delivered at most once. It returns topics, so it asserts read
+  // access as well as write.
+  router.post('/api/v1/agent-sessions/changes', (req, res) => {
+    void guard('agent-sessions.changes', res, async () => {
+      const input = agentSessionChangesBodySchema.parse(req.body)
+      if (options.access) {
+        await options.access.assertRead(tenant(req))
+        await options.access.assertWrite(tenant(req))
+      }
+      res.status(200).json(await takeAgentSessionChanges(tenant(req), input))
     })
   })
 

@@ -287,7 +287,9 @@ export {
   heartbeatAgentSession,
   type OpenSessionResult,
   openAgentSession,
+  type SessionChangesResult,
   type SessionClockOptions,
+  takeAgentSessionChanges,
 } from './session/index.js'
 // --- tenant settings: judgment opt-in (issue #225) ---
 export {

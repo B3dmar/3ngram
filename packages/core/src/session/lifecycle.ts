@@ -24,6 +24,8 @@ import {
   openSession as openSessionDb,
   readAgentSession as readAgentSessionDb,
   readAgentSessionRun as readAgentSessionRunDb,
+  type SessionChangesResult,
+  takeSessionChanges as takeSessionChangesDb,
   UnknownSessionRunError,
   withTenant,
 } from '@3ngram/db'
@@ -31,6 +33,7 @@ import {
   type AgentSessionHeartbeatInput,
   type AgentSessionNaturalKey,
   type AgentSessionOpenBodyInput,
+  agentSessionChangesBodySchema,
   agentSessionCloseBodySchema,
   agentSessionHeartbeatBodySchema,
   agentSessionNaturalKeySchema,
@@ -43,6 +46,7 @@ export type {
   CloseSessionResult,
   HeartbeatSessionResult,
   OpenSessionResult,
+  SessionChangesResult,
 } from '@3ngram/db'
 // AccountDeletedError rides along: `openSession` refuses an erased account
 // rather than writing a session row after erasure (packages/db/account-delete.ts
@@ -119,6 +123,20 @@ export async function heartbeatAgentSession(
   const parsed = agentSessionHeartbeatBodySchema.parse(input)
   const now = clock(options)
   return withTenant(userId, (tx) => heartbeatSessionDb(tx, userId, parsed, now))
+}
+
+/**
+ * What happened to the memories this session was shown, since it was last told
+ * (issue #773). A write: taking a change marks it
+ * delivered, so each is returned at most once. It leaves the lease and the
+ * epoch alone.
+ */
+export async function takeAgentSessionChanges(
+  userId: string,
+  input: AgentSessionNaturalKey,
+): Promise<SessionChangesResult> {
+  const parsed = agentSessionChangesBodySchema.parse(input)
+  return withTenant(userId, (tx) => takeSessionChangesDb(tx, userId, parsed))
 }
 
 /**

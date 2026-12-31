@@ -83,6 +83,19 @@ export const MAX_SESSION_EVENT_IDS = 500
 /** Surviving briefing rows stamped after local truncate. */
 export const MAX_BRIEFED_MEMORIES = 100
 
+/**
+ * One memory a session was shown, with the state last delivered to it (issue
+ * #773). `state` is a commitment's status, or `active` / `archived` for any
+ * other memory. Ids and state words only: never a topic.
+ */
+export const watchedMemorySchema = z
+  .object({ id: z.uuid(), state: z.string().trim().min(1).max(64) })
+  .strict()
+export type WatchedMemory = z.infer<typeof watchedMemorySchema>
+
+/** Changes one read delivers; the rest stay undelivered for the next read. */
+export const MAX_SESSION_MEMORY_CHANGES = 10
+
 export const agentSessionRowSchema = z
   .object({
     id: z.uuid(),
@@ -155,6 +168,11 @@ export const agentSessionOpenBodySchema = z
     scope: scopeSchema.optional(),
     selector: briefingSelectorV2Schema.default({ kind: 'all' }),
     briefedMemories: z.array(briefedMemorySchema).max(MAX_BRIEFED_MEMORIES).optional(),
+    /**
+     * Decisions, blockers and commitments the agent was shown, for the later
+     * changes read. Omitted by hooks that predate it: that row is not tracked.
+     */
+    watchedMemories: z.array(watchedMemorySchema).max(MAX_BRIEFED_MEMORIES).optional(),
   })
   .strict()
 /** The PARSED open input: `selector` is present, the default already applied. */
@@ -193,6 +211,50 @@ export const agentSessionOpenResponseSchema = z
   })
   .strict()
 export type AgentSessionOpenResponse = z.infer<typeof agentSessionOpenResponseSchema>
+
+/** `POST /api/v1/agent-sessions/changes` — natural key only. */
+export const agentSessionChangesBodySchema = agentSessionNaturalKeySchema
+
+/**
+ * What happened to a memory the session was shown. `reopened` is a settled or
+ * archived memory that is live again.
+ */
+export const sessionMemoryChangeKindSchema = z.enum([
+  'superseded',
+  'archived',
+  'resolved',
+  'expired',
+  'reopened',
+])
+export type SessionMemoryChangeKind = z.infer<typeof sessionMemoryChangeKindSchema>
+
+export const sessionMemoryChangeSchema = z
+  .object({
+    memoryId: z.uuid(),
+    topic: z.string(),
+    kind: sessionMemoryChangeKindSchema,
+    /** The current end of the revision chain; null unless superseded. */
+    successor: z.object({ id: z.uuid(), topic: z.string(), state: z.string() }).strict().nullable(),
+  })
+  .strict()
+export type SessionMemoryChange = z.infer<typeof sessionMemoryChangeSchema>
+
+/**
+ * The changes since the last delivery. Reading ADVANCES the watermark, so a
+ * change is returned at most once. `tracked: false` means the row holds no
+ * watermark (an older hook, or no briefing was delivered): the caller cannot
+ * conclude that nothing changed.
+ */
+export const agentSessionChangesResponseSchema = z
+  .object({
+    sessionRunId: sessionRunIdSchema,
+    tracked: z.boolean(),
+    changes: z.array(sessionMemoryChangeSchema).max(MAX_SESSION_MEMORY_CHANGES),
+    /** Changes held back by the cap; the next read delivers them. */
+    remaining: z.number().int().nonnegative(),
+  })
+  .strict()
+export type AgentSessionChangesResponse = z.infer<typeof agentSessionChangesResponseSchema>
 
 /** `POST /api/v1/agent-sessions/close` — natural key only, no epoch. */
 export const agentSessionCloseBodySchema = agentSessionNaturalKeySchema

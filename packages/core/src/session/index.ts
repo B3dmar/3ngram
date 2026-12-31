@@ -14,5 +14,7 @@ export {
   heartbeatAgentSession,
   type OpenSessionResult,
   openAgentSession,
+  type SessionChangesResult,
   type SessionClockOptions,
+  takeAgentSessionChanges,
 } from './lifecycle.js'
