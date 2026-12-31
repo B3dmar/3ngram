@@ -137,8 +137,7 @@ interface ConsentTarget {
 type AuthorizeFailure = ClientResolutionFailure | 'unsupported_grant_type' | 'redirect_uri_mismatch'
 
 type ConsentTargetResult =
-  | { ok: true; target: ConsentTarget }
-  | { ok: false; reason: AuthorizeFailure }
+  { ok: true; target: ConsentTarget } | { ok: false; reason: AuthorizeFailure }
 
 /**
  * Resolve client + redirect URI for a validated request, or the reason it could

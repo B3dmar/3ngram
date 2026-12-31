@@ -292,10 +292,7 @@ function fenceJson(json: string): string {
 }
 
 export type ForgettingCriteriaShapeName =
-  | 'single'
-  | 'singleWithNeighbour'
-  | 'blockerWithNeighbour'
-  | 'pair'
+  'single' | 'singleWithNeighbour' | 'blockerWithNeighbour' | 'pair'
 
 export type ForgettingCriteriaShapeOverride = Partial<
   Pick<Extract<DecideQuestion, { type: 'choice' }>, 'instructions' | 'criteria'>

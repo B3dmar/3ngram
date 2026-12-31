@@ -40,14 +40,7 @@ export type FailureKind =
   | 'refused'
 
 export type PanelStatus =
-  | 'idle'
-  | 'loading'
-  | 'checking'
-  | 'refreshing'
-  | 'verifying'
-  | 'ready'
-  | 'stale'
-  | 'error'
+  'idle' | 'loading' | 'checking' | 'refreshing' | 'verifying' | 'ready' | 'stale' | 'error'
 
 export type PanelError = { kind: string; hint?: string; contextUnverified?: boolean }
 

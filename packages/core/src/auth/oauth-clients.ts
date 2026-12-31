@@ -160,9 +160,7 @@ export const oauthClientsStore: OAuthClientsStore = {
  * still answers a uniform invalid_client, so it must never reach a response.
  */
 export type ClientResolutionFailure =
-  | 'not_registered'
-  | `metadata_${ClientMetadataFailure}`
-  | 'metadata_not_materialized'
+  'not_registered' | `metadata_${ClientMetadataFailure}` | 'metadata_not_materialized'
 
 /** Optional seams for {@link resolveOAuthClient}. */
 export interface ResolveOAuthClientOptions {

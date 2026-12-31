@@ -46,11 +46,7 @@ const TOOL_NAMES = new Set(TOOLS.map((tool) => tool.name))
 const PROMPT_NAMES = new Set(PROMPTS.map((prompt) => prompt.name))
 
 type HeaderStatus =
-  | 'missing_method'
-  | 'unknown_method'
-  | 'missing_name'
-  | 'unknown_name'
-  | 'recognized'
+  'missing_method' | 'unknown_method' | 'missing_name' | 'unknown_name' | 'recognized'
 
 export interface McpHeaderObservation {
   method: string

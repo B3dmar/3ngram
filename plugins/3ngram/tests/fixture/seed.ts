@@ -7,14 +7,7 @@
 // project that a report does not expect is on that report's excluded list.
 
 export type MemoryType =
-  | 'decision'
-  | 'commitment'
-  | 'blocker'
-  | 'fact'
-  | 'preference'
-  | 'pattern'
-  | 'note'
-  | 'event'
+  'decision' | 'commitment' | 'blocker' | 'fact' | 'preference' | 'pattern' | 'note' | 'event'
 
 export type CommitmentStatus = 'open' | 'waiting' | 'resolved' | 'expired'
 

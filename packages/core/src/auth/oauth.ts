@@ -97,8 +97,7 @@ export type VerifyFailure = 'invalid_token'
 
 /** A verify outcome: the resolved grant, or a uniform invalid_token failure. */
 export type VerifyResult =
-  | { ok: true; token: VerifiedAccessToken }
-  | { ok: false; reason: VerifyFailure }
+  { ok: true; token: VerifiedAccessToken } | { ok: false; reason: VerifyFailure }
 
 const failure: VerifyResult = { ok: false, reason: 'invalid_token' }
 

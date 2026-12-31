@@ -61,10 +61,7 @@ const DEFAULT_SCOPE = `${MEMORY_READ_SCOPE} ${MEMORY_WRITE_SCOPE}`
 
 /** RFC 6749 error codes the provider can fail with; the route maps to SDK errors. */
 export type OAuthGrantFailure =
-  | 'invalid_grant'
-  | 'invalid_client'
-  | 'invalid_target'
-  | 'invalid_token'
+  'invalid_grant' | 'invalid_client' | 'invalid_target' | 'invalid_token'
 
 /** A typed grant failure — the message is the code, never request material. */
 export class OAuthGrantError extends Error {
