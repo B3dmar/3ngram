@@ -19,6 +19,7 @@
 // own snapshot and could diverge if a concurrent write landed between the two
 // reads. These tests assert the contract: `totalCount` is the full predicate total
 // even when `items` is capped at the limit.
+import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import {
   activeBlockers,
@@ -596,8 +597,19 @@ describe('staleCandidates project-activity order (runtime role)', () => {
     // Quiet too, but written on two later days.
     const quiet = await stale('quiet', 3)
     await write('quiet', 4)
-    for (let i = 0; i < 4; i++) await write('retired', 9)
+    for (const time of ['00:30', '08:00', '16:00', '23:30']) {
+      await seedMemory(userA, 'note', {
+        project: 'retired',
+        recordedAt: `2025-09-01T${time}:00.000Z`,
+      })
+    }
     expect(await ids()).toEqual([quiet, retired])
+    // Days are UTC days, whatever the session's time zone.
+    const shifted = await withTenant(userA, async (tx) => {
+      await tx.execute(sql`SET LOCAL TIME ZONE 'Pacific/Kiritimati'`)
+      return staleCandidates(tx, userA, ALL, CUTOFF, 25, STALE_TYPES)
+    })
+    expect(shifted.items.map((r) => r.id)).toEqual([quiet, retired])
 
     // A second day is activity again.
     await write('retired', 8)

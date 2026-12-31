@@ -37,7 +37,7 @@
 // INDEX USE: the commitment queries lead with (user_id, status, next_surfacing_at)
 // = commitments_surfacing_idx. The stale-candidate query has no covering index
 // for its ordering: it reads the selected memories (candidates, plus one
-// aggregate per project for its latest write) and top-N sorts them — see
+// aggregate per project for its write days) and top-N sorts them — see
 // {@link staleCandidates}. Indexes for it are FUTURE WORK if EXPLAIN shows the
 // scan is hot in production.
 //
@@ -493,7 +493,7 @@ export function staleCandidatePredicate(
  * What ranks a stale candidate's project, per (scope, project). `activeDay` is the
  * second most recent UTC day with a write, null when there is only one: a single
  * day, however many rows it wrote, says nothing about whether work goes on there,
- * so it cannot lift a retired project. `lastWrite` only breaks ties. A write is a
+ * so it never makes a retired project active on that day. `lastWrite` only breaks ties. A write is a
  * memory recorded there: every type, superseded and archived rows included, and
  * never a review. `recorded_at`, not `created_at`, so importing old history does
  * not make a dormant project look active. NULL project is its own group in each
