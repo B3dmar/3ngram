@@ -207,7 +207,7 @@ its row here even when its name and kind are unchanged.
 | `AccountErasureResult` | interface | `e5fc581518f1` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
-| `AgentSessionRecord` | interface | `1994b0eb0a13` |
+| `AgentSessionRecord` | interface | `e340c96a3c42` |
 | `AgentSessionRunRead` | type | `ebaa11c5b3e5` |
 | `AllProposals` | interface | `b7eb6b725249` |
 | `AppliedProposalRow` | interface | `44b800b7fd08` |
@@ -257,7 +257,7 @@ its row here even when its name and kind are unchanged.
 | `EpisodicSupersessionError` | class | `e7ffa0327350` |
 | `EvidenceStageRefusedError` | class | `875b7ef333d1` |
 | `ExportAccountRow` | interface | `371759da5226` |
-| `ExportAgentSessionRow` | interface | `c23997478c6d` |
+| `ExportAgentSessionRow` | interface | `4ee105188390` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
 | `ExportCommitmentRow` | interface | `90ccc8adda81` |
 | `ExportEdgeRow` | interface | `52c103710277` |
@@ -372,6 +372,7 @@ its row here even when its name and kind are unchanged.
 | `ScopedSearchResult` | interface | `a8705a490a63` |
 | `SearchHit` | interface | `a97cb971fec7` |
 | `SearchOptions` | interface | `f71969cc4d77` |
+| `SessionChangesResult` | interface | `3e2c25d932eb` |
 | `SessionClockOptions` | interface | `93ae54bf425c` |
 | `SessionEventRow` | interface | `9f8644041030` |
 | `SessionEventsPage` | interface | `c712271609d4` |
@@ -484,6 +485,7 @@ its row here even when its name and kind are unchanged.
 | `stageEvidenceProposal` | function | `83ef088a46d6` |
 | `surface` | function | `3f6d72f3d59f` |
 | `sweepSessions` | function | `2a9d3ff6860e` |
+| `takeAgentSessionChanges` | function | `1374507a1a0b` |
 | `toWriteScopeSetting` | function | `019554016828` |
 | `transition` | function | `5311082e3cc6` |
 | `verifyPassword` | function | `ff7837e2e5df` |
@@ -627,7 +629,7 @@ its row here even when its name and kind are unchanged.
 | `ActiveMemoryNotFoundError` | class | `6ee34ec19971` |
 | `AgentSessionNotFoundError` | class | `8ea3b43ae438` |
 | `AgentSessionParamsConflictError` | class | `5af2884d892c` |
-| `AgentSessionRecord` | interface | `1994b0eb0a13` |
+| `AgentSessionRecord` | interface | `e340c96a3c42` |
 | `AgentSessionRunRead` | type | `ebaa11c5b3e5` |
 | `ApiKeyMetadata` | interface | `79f070aa6a83` |
 | `AppliedFactProposal` | interface | `9ad3015726f8` |
@@ -683,7 +685,7 @@ its row here even when its name and kind are unchanged.
 | `ExportAccountGrantRow` | interface | `855289337f09` |
 | `ExportAccountLoginRow` | interface | `2aafd6701e32` |
 | `ExportAccountRow` | interface | `371759da5226` |
-| `ExportAgentSessionRow` | interface | `c23997478c6d` |
+| `ExportAgentSessionRow` | interface | `4ee105188390` |
 | `ExportBudgetRow` | interface | `d846eec0bb0b` |
 | `ExportCommitmentRow` | interface | `90ccc8adda81` |
 | `ExportEdgeRow` | interface | `52c103710277` |
@@ -798,6 +800,7 @@ its row here even when its name and kind are unchanged.
 | `SearchAsOf` | interface | `dd0fe1ef2631` |
 | `SearchFilters` | interface | `1dfb52bb8209` |
 | `SearchHit` | interface | `70453d212cd9` |
+| `SessionChangesResult` | interface | `3e2c25d932eb` |
 | `SessionEventRow` | interface | `9f8644041030` |
 | `SessionEventsPage` | interface | `c712271609d4` |
 | `SignupEmailVerificationToken` | interface | `d97e5d87001a` |
@@ -821,7 +824,7 @@ its row here even when its name and kind are unchanged.
 | `accountGrants` | const | `1b481f5eec4e` |
 | `activeBlockers` | function | `ff4df9d1adf9` |
 | `activePreferences` | function | `5ac7c5d85202` |
-| `agentSessions` | const | `54835ede52eb` |
+| `agentSessions` | const | `5e7cd6c37c7c` |
 | `apiKeys` | const | `c5d36321993d` |
 | `appendImportedEvent` | function | `4654962471fe` |
 | `applyFactProposal` | function | `bb1b15f61cc0` |
@@ -1006,6 +1009,7 @@ its row here even when its name and kind are unchanged.
 | `sweepCommitments` | function | `61fdca16f338` |
 | `sweepExpiredLeases` | function | `1afc93d16b1c` |
 | `sweepFloor` | function | `2212e4e03aa8` |
+| `takeSessionChanges` | function | `1dbbf1c66e20` |
 | `touchApiKeyLastUsed` | function | `0f9df1ba3d81` |
 | `transactionTimePredicate` | function | `be7571bf6c1a` |
 | `transitionCommitment` | function | `03bc3bc0ea29` |
@@ -1299,6 +1303,7 @@ its row here even when its name and kind are unchanged.
 | `MAX_SESSION_EVENTS_LIMIT` | const | `83a104e42c17` |
 | `MAX_SESSION_EVENT_IDS` | const | `c08d9546e185` |
 | `MAX_SESSION_EXCERPT_LENGTH` | const | `7bfe77fc6dec` |
+| `MAX_SESSION_MEMORY_CHANGES` | const | `4986aa52dcbb` |
 | `MAX_SESSION_SWEEP_BATCH` | const | `de69585f1dd1` |
 | `MAX_TAGS` | const | `1e28dd3d6556` |
 | `MAX_TAG_LENGTH` | const | `27eb8fddc2d5` |
@@ -1430,6 +1435,8 @@ its row here even when its name and kind are unchanged.
 | `SessionEvent` | type | `a3653cf7de46` |
 | `SessionEventsQueryInput` | type | `74701d783e24` |
 | `SessionEventsResponse` | type | `34a69709f5fc` |
+| `SessionMemoryChange` | type | `5bb92fb46241` |
+| `SessionMemoryChangeKind` | type | `83c4988ebd09` |
 | `SessionProvenancePayload` | type | `9c58c89b1038` |
 | `SessionRunId` | type | `617e063c9e39` |
 | `SetRetrievalDefaultInput` | type | `7bdf14e37d90` |
@@ -1446,6 +1453,7 @@ its row here even when its name and kind are unchanged.
 | `UserProfileAttributes` | type | `0150fe15fb79` |
 | `VerifyEmailInput` | type | `be88b1c71ed6` |
 | `VersionResponse` | type | `e78eb92637a7` |
+| `WatchedMemory` | type | `a9bde68ad761` |
 | `WriteScopeMode` | type | `883b9e5b4a48` |
 | `WriteScopePolicy` | type | `d97d7e22d410` |
 | `WrittenMemoryOutput` | type | `56fbf701722c` |
@@ -1454,12 +1462,14 @@ its row here even when its name and kind are unchanged.
 | `accountIdentitySchema` | const | `180fdd5eecf4` |
 | `actorKindSchema` | const | `768f5910467d` |
 | `agentNameSchema` | const | `1e4eae0c30ad` |
+| `agentSessionChangesBodySchema` | const | `2a1a837eb44d` |
+| `agentSessionChangesResponseSchema` | const | `cfe06a115f16` |
 | `agentSessionCloseBodySchema` | const | `399ac64e367e` |
 | `agentSessionCloseResponseSchema` | const | `1241b9a85651` |
 | `agentSessionHeartbeatBodySchema` | const | `907e165a2728` |
 | `agentSessionHeartbeatResponseSchema` | const | `b57ac58d443e` |
 | `agentSessionNaturalKeySchema` | const | `efdc49fde04d` |
-| `agentSessionOpenBodySchema` | const | `aa40eb93736b` |
+| `agentSessionOpenBodySchema` | const | `f85456149197` |
 | `agentSessionOpenResponseSchema` | const | `84ea2b031ba9` |
 | `agentSessionRowSchema` | const | `3980301b574c` |
 | `agentSessionRunResponseSchema` | const | `0a8e36602db3` |
@@ -1713,6 +1723,8 @@ its row here even when its name and kind are unchanged.
 | `sessionEventSchema` | const | `5c14b7a74e4f` |
 | `sessionEventsQuerySchema` | const | `064d55e63511` |
 | `sessionEventsResponseSchema` | const | `9b9a95ca9f1a` |
+| `sessionMemoryChangeKindSchema` | const | `de4bd85c270f` |
+| `sessionMemoryChangeSchema` | const | `bde8bcdf8bb2` |
 | `sessionProvenancePayloadSchema` | const | `1f6f03db6b5d` |
 | `sessionRunIdSchema` | const | `f3fe775e7cde` |
 | `setRetrievalDefaultInputSchema` | const | `ce278290c79f` |
@@ -1729,6 +1741,7 @@ its row here even when its name and kind are unchanged.
 | `userProfileAttributesSchema` | const | `6d3b282d63ce` |
 | `verifyEmailInputSchema` | const | `1e61e8ac32ad` |
 | `versionResponseSchema` | const | `95603c3e8e8b` |
+| `watchedMemorySchema` | const | `b6cce80ab24b` |
 | `writeScopeModeSchema` | const | `1d6b53ac11eb` |
 | `writeScopePolicySchema` | const | `d61b634fe5a3` |
 | `writeScopePolicyScopeRequirements` | const | `c084219b9c65` |

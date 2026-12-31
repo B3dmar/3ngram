@@ -449,6 +449,13 @@
       "when": 1798311708244,
       "tag": "0063_operator_account_grant",
       "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798709172881,
+      "tag": "0064_session_watched_memories",
+      "breakpoints": true
     }
   ]
 }

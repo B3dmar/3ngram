@@ -7,6 +7,7 @@ import {
   agentSessionSourceSchema,
   type BriefedMemory,
   type BriefingSelectorV2Input,
+  type WatchedMemory,
 } from '@3ngram/schema'
 import { sql } from 'drizzle-orm'
 import {
@@ -44,6 +45,9 @@ export const agentSessions = pgTable(
     activationEpoch: integer('activation_epoch').notNull().default(1),
     briefingDeliveredAt: timestamp('briefing_delivered_at', { withTimezone: true }),
     briefedMemories: jsonb('briefed_memories').notNull().default([]).$type<BriefedMemory[]>(),
+    // Ids and the state last delivered for each, never topics (issue #773).
+    // NULL: not tracked. [] : tracked, nothing shown.
+    watchedMemories: jsonb('watched_memories').$type<WatchedMemory[]>(),
     // DELIBERATELY ABSENT, though the database still has them (issue #728):
     // `last_message_excerpt`, `triage_status`, `triage_attempt_id`,
     // `triage_armed_at`, `triage_attempt_log`, `triage_attempt_count`,

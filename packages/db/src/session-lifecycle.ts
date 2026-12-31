@@ -25,6 +25,7 @@ import type {
   AgentSessionOpenInput,
   BriefedMemory,
   BriefingSelectorV2Input,
+  WatchedMemory,
 } from '@3ngram/schema'
 import { and, eq, isNull, sql } from 'drizzle-orm'
 import { lockSessionAttach, type TenantTx } from './client.js'
@@ -78,6 +79,7 @@ export interface AgentSessionRecord {
   lastSeenAt: Date
   briefingDeliveredAt: Date | null
   briefedMemories: BriefedMemory[]
+  watchedMemories: WatchedMemory[] | null
 }
 
 const RECORD_COLUMNS = {
@@ -94,9 +96,10 @@ const RECORD_COLUMNS = {
   lastSeenAt: agentSessions.lastSeenAt,
   briefingDeliveredAt: agentSessions.briefingDeliveredAt,
   briefedMemories: agentSessions.briefedMemories,
+  watchedMemories: agentSessions.watchedMemories,
 } as const
 
-function naturalKeyPredicate(userId: string, key: AgentSessionNaturalKey) {
+export function naturalKeyPredicate(userId: string, key: AgentSessionNaturalKey) {
   return and(
     eq(agentSessions.userId, userId),
     eq(agentSessions.agent, key.agent),
@@ -110,7 +113,7 @@ function naturalKeyPredicate(userId: string, key: AgentSessionNaturalKey) {
  * row). See session-provenance.ts for why the decision and the write it
  * justifies must observe the same row version.
  */
-async function readByKey(
+export async function readByKey(
   tx: TenantTx,
   userId: string,
   key: AgentSessionNaturalKey,
@@ -207,6 +210,15 @@ function briefingStamp(input: AgentSessionOpenInput, now: Date) {
   return { briefedMemories: input.briefedMemories, briefingDeliveredAt: now }
 }
 
+/**
+ * The watermark the changes read compares against (session-changes.ts). Stamped
+ * with every new briefing, and on a `resume` whose row has none: that hook just
+ * showed a full briefing because there was nothing to compare with.
+ */
+function watchStamp(input: AgentSessionOpenInput) {
+  return input.watchedMemories === undefined ? {} : { watchedMemories: input.watchedMemories }
+}
+
 function toOpenResult(row: AgentSessionRecord, created: boolean, reopened: boolean) {
   return { row, created, reopened }
 }
@@ -250,6 +262,7 @@ async function insertSession(
       openedAt: now,
       lastSeenAt: now,
       ...briefingStamp(input, now),
+      ...watchStamp(input),
     })
     .returning(RECORD_COLUMNS)
     .catch((error: unknown) => {
@@ -322,6 +335,9 @@ export async function openSession(
       // truncated a fresh briefing, so it restamps what survived. A startup onto
       // a still-live row is a duplicate delivery and restamps nothing.
       ...(reopened && input.source === 'startup' ? briefingStamp(input, now) : {}),
+      ...((reopened && input.source === 'startup') || existing.watchedMemories === null
+        ? watchStamp(input)
+        : {}),
     })
     .where(naturalKeyPredicate(userId, input))
     .returning(RECORD_COLUMNS)
