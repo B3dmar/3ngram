@@ -1,0 +1,5 @@
+# SPDX-License-Identifier: Apache-2.0
+#
+# Local build output that worktree clean-up may delete: `go build` in
+# cmd/3ngram-hook recreates it. The file is git-ignored, never committed.
+cmd/3ngram-hook/3ngram-hook regenerable
