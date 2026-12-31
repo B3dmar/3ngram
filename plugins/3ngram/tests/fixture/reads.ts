@@ -124,8 +124,9 @@ function memoryItem(m: Memory): object {
 // the section limit: commitments by due date (nextSurfacingAt, which comes
 // first on the hosted server, is not modelled), overdue by due date, blockers,
 // decisions and preferences newest first, stale candidates by their project's
-// latest write (any memory in `all`, newest first), then least recently written
-// or reaffirmed; ties by id.
+// second most recent UTC day with a write (any memory in `all`; one day alone
+// ranks last), then its latest write, then least recently written or
+// reaffirmed; ties by id.
 function sectionRows(rows: Memory[], all: Memory[], name: Section, now: Date): object[] {
   const open = (m: Memory) => m.commitment?.status === 'open' || m.commitment?.status === 'waiting'
   const due = (m: Memory) => Date.parse(m.commitment?.dueAt ?? '9999-12-31T00:00:00Z')
@@ -134,13 +135,18 @@ function sectionRows(rows: Memory[], all: Memory[], name: Section, now: Date): o
   const newest = (x: Memory, y: Memory) =>
     Date.parse(y.recordedAt) - Date.parse(x.recordedAt) || byId(x, y)
   const group = (m: Memory) => JSON.stringify([m.scope, m.project])
-  const lastWrite = new Map<string, number>()
+  const writes = new Map<string, number[]>()
   for (const m of all) {
-    const at = Math.max(lastWrite.get(group(m)) ?? 0, Date.parse(m.recordedAt))
-    lastWrite.set(group(m), at)
+    writes.set(group(m), [...(writes.get(group(m)) ?? []), Date.parse(m.recordedAt)])
+  }
+  const lastWrite = (m: Memory) => Math.max(0, ...(writes.get(group(m)) ?? []))
+  const activeDay = (m: Memory) => {
+    const days = new Set((writes.get(group(m)) ?? []).map((at) => Math.floor(at / 86_400_000)))
+    return [...days].sort((a, b) => b - a)[1] ?? -1
   }
   const byActivity = (x: Memory, y: Memory) =>
-    (lastWrite.get(group(y)) ?? 0) - (lastWrite.get(group(x)) ?? 0) ||
+    activeDay(y) - activeDay(x) ||
+    lastWrite(y) - lastWrite(x) ||
     group(x).localeCompare(group(y)) ||
     Date.parse(x.reviewedAt) - Date.parse(y.reviewedAt) ||
     byId(x, y)

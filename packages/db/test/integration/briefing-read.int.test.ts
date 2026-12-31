@@ -590,6 +590,28 @@ describe('staleCandidates project-activity order (runtime role)', () => {
     expect(await ids()).toEqual([personal, other, workRow])
   })
 
+  it('does not let one day of writes promote a retired project, however many', async () => {
+    const retired = await stale('retired', 1)
+    await write('retired', 2)
+    // Quiet too, but written on two later days.
+    const quiet = await stale('quiet', 3)
+    await write('quiet', 4)
+    for (let i = 0; i < 4; i++) await write('retired', 9)
+    expect(await ids()).toEqual([quiet, retired])
+
+    // A second day is activity again.
+    await write('retired', 8)
+    expect(await ids()).toEqual([retired, quiet])
+  })
+
+  it('ranks a project written on a single day last', async () => {
+    const twoDays = await stale('two-days', 1)
+    await write('two-days', 2)
+    const oneDay = await stale('one-day', 5)
+
+    expect(await ids()).toEqual([twoDays, oneDay])
+  })
+
   it('is not promoted by old history imported today', async () => {
     const current = await stale('current', 4)
     // Imported now (created_at = now) with its original recorded_at.
