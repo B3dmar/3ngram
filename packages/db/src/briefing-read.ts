@@ -37,7 +37,7 @@
 // INDEX USE: the commitment queries lead with (user_id, status, next_surfacing_at)
 // = commitments_surfacing_idx. The stale-candidate query has no covering index
 // for its ordering: it reads the selected memories (candidates, plus one
-// aggregate per project for its latest write) and top-N sorts them — see
+// aggregate per project for its write days) and top-N sorts them — see
 // {@link staleCandidates}. Indexes for it are FUTURE WORK if EXPLAIN shows the
 // scan is hot in production.
 //
@@ -490,23 +490,40 @@ export function staleCandidatePredicate(
 }
 
 /**
- * The latest write per (scope, project), the rank of a stale candidate's project.
- * A write is a memory recorded there: every type, superseded and archived rows
- * included, and never a review. `recorded_at`, not `created_at`, so importing old
- * history does not make a dormant project look active. NULL project is its own
- * group in each scope. The selector only drops whole groups, so it cannot change
- * a group's value.
+ * What ranks a stale candidate's project, per (scope, project). `activeDay` is the
+ * second most recent UTC day with a write, null when there is only one: a single
+ * day, however many rows it wrote, says nothing about whether work goes on there,
+ * so it never makes a retired project active on that day. `lastWrite` only breaks ties. A write is a
+ * memory recorded there: every type, superseded and archived rows included, and
+ * never a review. `recorded_at`, not `created_at`, so importing old history does
+ * not make a dormant project look active. NULL project is its own group in each
+ * scope. The selector only drops whole groups, so it cannot change a group's value.
+ * Days are grouped first, so only days are sorted, not every memory.
  */
 function projectActivity(tx: TenantTx, userId: string, selector: BriefingSelector) {
-  return tx
+  const day = sql`(${memories.recordedAt} AT TIME ZONE 'UTC')::date`
+  const days = tx
     .select({
       scope: memories.scope,
       project: memories.project,
-      lastWrite: sql<Date>`max(${memories.recordedAt})`.as('last_write'),
+      day: sql<string>`${day}`.as('day'),
+      lastWrite: sql<Date>`max(${memories.recordedAt})`.as('day_last_write'),
     })
     .from(memories)
     .where(and(eq(memories.userId, userId), memoryScopePredicate(selector)))
-    .groupBy(memories.scope, memories.project)
+    .groupBy(memories.scope, memories.project, day)
+    .as('write_days')
+  return tx
+    .select({
+      scope: days.scope,
+      project: days.project,
+      activeDay: sql<string | null>`(array_agg(${days.day} ORDER BY ${days.day} DESC))[2]`.as(
+        'active_day',
+      ),
+      lastWrite: sql<Date>`max(${days.lastWrite})`.as('last_write'),
+    })
+    .from(days)
+    .groupBy(days.scope, days.project)
     .as('project_activity')
 }
 
@@ -514,8 +531,9 @@ function projectActivity(tx: TenantTx, userId: string, selector: BriefingSelecto
  * Stale candidates: LIVE, active memories of an ALLOWLISTED `memoryTypes` type
  * neither touched (updated_at) nor reaffirmed (last_reviewed_at) since
  * `staleBefore`, scope/project-narrowed and BOUNDED by `limit`. Ordered by the
- * project's latest write, newest first ({@link projectActivity}), so dormant
- * projects do not fill the slice; least-fresh first inside a project.
+ * project's second most recent day with a write, newest first
+ * ({@link projectActivity}), so dormant projects do not fill the slice;
+ * least-fresh first inside a project.
  *
  * `staleBefore` is computed by core from the injected `now` minus the stale
  * window, and `memoryTypes` is core's STALE_CANDIDATE_TYPES allowlist (no
@@ -571,6 +589,7 @@ export async function staleCandidates(
     .where(staleCandidatePredicate(userId, selector, staleBefore, memoryTypes))
     // Active project first; scope/project keep tied projects contiguous.
     .orderBy(
+      sql`${activity.activeDay} DESC NULLS LAST`,
       desc(activity.lastWrite),
       asc(memories.scope),
       asc(memories.project),
