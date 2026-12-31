@@ -21,40 +21,43 @@
 # closed, fix, fixes, fixed, resolve, resolves or resolved, any case, an
 # optional colon, spaces or tabs, then #N, OWNER/REPO#N or an issue URL. Each
 # reference needs its own keyword, so "Closes #1, #2" names #1 only, as on
-# GitHub. HTML comments (the PR template's example), fenced code and code
-# spans are dropped first. A reference to another repository is reported on
-# stderr and left alone. The parser leans towards missing a reference: a
-# missed one stays open, as it would without this script, while a wrong one
-# closes an issue nobody meant to close.
+# GitHub. Each body is rendered by GitHub itself (POST /markdown), so comments
+# are gone and every form of code is a <pre> or <code> element, which is
+# dropped. A reference to another repository is reported on stderr and left
+# alone. The parser leans towards missing a reference: a missed one stays open,
+# as it would without this script, while a wrong one closes an issue nobody
+# meant to close.
+#
+#   scripts/promotion-closes.sh --self-test --live   # render the cases again
 #
 # Exit 0: the lines were printed (or appended), possibly none. Exit 2: usage,
 # a failed API call, a PR that is not staging -> main, or (--apply) a body
 # that changed while the script ran.
 set -euo pipefail
 
-# The closing references in one text, as {repo, number} with repo lowercased
-# and null for a bare #N. Shared by the run and the self-test.
+# The closing references in one rendered body (HTML), as {repo, number} with
+# repo lowercased and null for a bare #N. Shared by the run and the self-test.
 read -r -d '' JQ_REFS <<'JQ' || true
-# An unclosed comment or fence runs to the end of the body, as GitHub renders
-# it. Every line indented by four spaces or a tab is dropped, not only real
-# indented code blocks: that also drops indented list text, which only adds
-# misses. A fence ends only at a run at least as long as the one that opened
-# it, so a ```` fence may hold ``` lines. A code span is any run of backticks
-# up to the next run of the same length (``fixes #1`` included). A raw <code>
-# or <pre> tag drops the rest of the body: pairing it with its closing tag
-# made Oniguruma scan to the end from every unclosed tag, which exceeded jq's
-# retry limit on a real body (#434's, which names both tags in code spans) and
-# took 30 s on a 60 KB one. Spans go first, so a tag written in backticks is
-# not one. Each strip leaves a word character, never a space, so it cannot
-# join a keyword to a reference that code separated (fixes `a` #5).
+# The text outside code. GitHub's HTML is well formed and escapes < and > in
+# text and attributes, so splitting on "<" gives one tag and its text a time.
+# Code leaves a word character, so it cannot join a keyword to a reference it
+# separated (fixes `a` #5). So does a link GitHub did not make from an issue
+# reference: "closes [#5](https://example.com)" names no issue. Tags that do
+# not end a line leave nothing, and any other tag leaves a line break.
 def prose:
-  gsub("<!--[\\s\\S]*?-->"; "x") | gsub("<!--[\\s\\S]*$"; "x")
-  | gsub("(?<fence>`{3,}|~{3,})[\\s\\S]*?\\k<fence>"; "x") | gsub("(?:`{3,}|~{3,})[\\s\\S]*$"; "x")
-  | gsub("(?:^|\\n)(?: {4}|\\t)[^\\n]*"; "\n")
-  | gsub("(?<tick>`+)[\\s\\S]*?\\k<tick>"; "x")
-  | gsub("(?i)<(?:code|pre)\\b[\\s\\S]*$"; "x");
+  split("<") as $parts
+  | reduce $parts[1:][] as $part ({depth: 0, out: [$parts[0] // ""]};
+      (($part | capture("^(?<tag>[^>]*)>(?<text>[\\s\\S]*)$")) // error("not well-formed HTML")) as $p
+      | if $p.tag | test("^/?(?:pre|code)(?:\\s|$)")
+        then .depth += (if $p.tag | startswith("/") then -1 else 1 end) | .out += ["x"]
+        elif $p.tag | test("^a\\s") then (if $p.tag | test("class=\"issue-link ") then . else .out += ["x"] end)
+        elif $p.tag | test("^/?(?:a|b|del|em|i|ins|span|strong|sub|sup)(?:\\s|$)") then .
+        else .out += ["\n"] end
+      | if .depth == 0 then .out += [$p.text] else . end)
+  | .out | join("");
+# GitHub shows a link to one comment as "#5 (comment)"; that is not a reference.
 def closing_refs:
-  [ prose | match("(?i)(?:^|[^\\w-])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \\t]+(?:https://github\\.com/(?<url>[\\w.-]+/[\\w.-]+)/issues/|(?<repo>[\\w.-]+/[\\w.-]+)#|#)(?<n>[0-9]+)(?![\\w#/-])"; "g")
+  [ prose | match("(?i)(?:^|[^\\w-])(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?):?[ \\t]+(?:https://github\\.com/(?<url>[\\w.-]+/[\\w.-]+)/issues/|(?<repo>[\\w.-]+/[\\w.-]+)#|#)(?<n>[0-9]+)(?![\\w#/-]| \\(comment\\))"; "g")
     | (.captures | map({key: .name, value: .string}) | from_entries) as $c
     | {repo: (($c.url // $c.repo) | if . == null then null else ascii_downcase end),
        number: ($c.n | tonumber)} ];
@@ -101,48 +104,44 @@ def missing($states; $already):
   | map("Closes #\(.)");
 JQ
 
+# HOST/OWNER/REPO may name another GitHub host; empty means gh's default.
+host=""
+rest() { if [[ -n "$host" ]]; then gh api --hostname "$host" "$@"; else gh api "$@"; fi; }
+
+# GitHub's HTML for the Markdown on stdin, as it reads in repository $1.
+render() {
+  jq -Rs --arg context "$1" '{text: ., mode: "gfm", context: $context}' | rest markdown --input -
+}
+
 self_test() {
-  local fail=0 got want
+  local live=$1 fail=0 got
   check() { # name, got, want
     if [[ "$2" == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: got $2, want $3" >&2; fail=1; fi
   }
-  got=$(jq -cn --arg t 'Closes #427' "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'bare keyword' "$got" '[427]'
-  got=$(jq -cn --arg t 'FIXES: #12 and resolved #13.' "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'case, colon, past tense' "$got" '[12,13]'
-  got=$(jq -cn --arg t 'Closes #1, #2' "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'one keyword per reference' "$got" '[1]'
-  got=$(jq -cn --arg t 'encloses #5, prefix-fixes #6, Closes#7, closes #8a, closes #9/x' "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'word boundaries and spacing' "$got" '[]'
-  got=$(jq -cn --arg t '(closes #10), "fixes #11".' "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'punctuation around the reference' "$got" '[10,11]'
-  got=$(jq -cn --arg t "$(printf '<!-- e.g. Closes #123 -->\n`fix #20`\n```\nCloses #21\n```\n~~~\nfixes #22\n~~~\nFixed\n#23\nCloses #24')" \
-    "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'comments, code and line breaks' "$got" '[24]'
-  got=$(jq -cn --arg t "$(printf 'Closes #30\n\n    Closes #31\n\tfixes #32\nCloses #33\n```\nCloses #34')" \
-    "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'indented code and an unclosed fence' "$got" '[30,33]'
-  got=$(jq -cn --arg t "$(printf 'Closes #40\n<!-- unclosed\nCloses #41')" "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'an unclosed comment' "$got" '[40]'
-  got=$(jq -cn --arg t "$(printf 'Closes #55, ``fixes #50``, ``a `fix #51` b``, <code>closes #52</code> fixes #56, <CODE class=x>fix #53</CODE>\n<pre>\nfixes #54\n</pre>\nCloses #57')" \
-    "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'longer code spans; a raw code tag ends the prose' "$got" '[55]'
-  local mention long
-  mention=$(printf '%.0s`<code>` and `<pre>` elements are code, `<CODE x>` too. ' $(seq 80))
-  got=$(jq -cn --arg t "${mention}Closes #58" "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'tags named in code spans are not tags' "$got" '[58]'
-  long=$(printf '%.0ssee <code> and <pre> here, ' $(seq 2000))
-  got=$(jq -cn --arg t "Closes #59 ${long}Closes #60" "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'a 50 KB body of unclosed tags parses' "$got" '[59]'
-  got=$(jq -cn --arg t 'text <!-- n --> Closes #63, fixes `a` #60, closes`x`#61, <code>x</code>fixes #62' \
-    "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'a strip never joins a keyword to a reference' "$got" '[63]'
-  got=$(jq -cn --arg t "$(printf '````\n```\nCloses #701\n```\n````\n~~~~\n~~~\nfixes #703\n~~~\n~~~~\nCloses #702')" \
-    "$JQ_REFS"' $t | closing_refs | map(.number)')
-  check 'a longer fence holds shorter ones' "$got" '[702]'
-  got=$(jq -cn --arg t 'Resolves B3dmar/3ngram#14, closes https://github.com/b3dmar/3ngram/issues/15, closes B3dmar/3ngram-platform#718, closes #99999999999, closes #0' \
-    "$JQ_REFS $JQ_SPLIT"' $t | closing_refs | split_refs("B3dmar/3ngram")')
-  check 'same repository, others, impossible numbers' "$got" '{"local":[14,15],"foreign":["b3dmar/3ngram-platform#718"],"invalid":["#0","#99999999999"]}'
+  # Each case holds a body, the HTML GitHub returned for it (only the class and
+  # href attributes kept) and the references it closes. --live renders the
+  # bodies again, to see whether GitHub's output still parses the same way.
+  local cases i name html
+  cases=$(cat "$(dirname "${BASH_SOURCE[0]}")/fixtures/promotion-closes.json")
+  for ((i = 0; i < $(jq length <<<"$cases"); i++)); do
+    name=$(jq -r ".[$i].name" <<<"$cases")
+    if [[ $live -eq 1 ]]; then
+      html=$(jq -r ".[$i].body" <<<"$cases" | render B3dmar/3ngram) || { echo "FAIL $name: not rendered" >&2; fail=1; continue; }
+    else
+      html=$(jq -r ".[$i].html" <<<"$cases")
+    fi
+    got=$(jq -Rsc "$JQ_REFS $JQ_SPLIT"' closing_refs | split_refs("B3dmar/3ngram")' <<<"$html") || got=error
+    check "$name" "$got" "$(jq -c ".[$i].want" <<<"$cases")"
+  done
+  local long
+  long=$(printf '%.0s<p>see <code class="notranslate">x</code> and more, </p>' $(seq 2000))
+  got=$(jq -Rsc "$JQ_REFS"' closing_refs | map(.number)' <<<"<p>Closes #59</p>${long}<p>Closes #60</p>")
+  check 'a 100 KB rendered body parses' "$got" '[59,60]'
+  if jq -Rs "$JQ_REFS"' closing_refs' <<<'<p>Closes #1</p><p' >/dev/null 2>&1; then
+    echo "FAIL cut-off HTML must fail the run" >&2; fail=1
+  else
+    echo "ok   cut-off HTML fails the run"
+  fi
   got=$(jq -cn "$JQ_CARRIED"' ["Merge pull request #429 from B3dmar/fix/x", "fix(db): bind user_id", "Merge branch '"'"'main'"'"' into staging", "Merge pull request #433 from B3dmar/docs/y", "Merge pull request #429 from B3dmar/fix/x"] | carried')
   check 'carried PRs from merge headlines' "$got" '[429,433]'
   got=$(jq -cn "$JQ_MISSING"' [3,400,427,428,430] | missing({"3":{"type":"Issue","state":"CLOSED"},"400":{"type":"Issue","state":"OPEN"},"427":{"type":"Issue","state":"OPEN"},"428":{"type":"PullRequest","state":"MERGED"}}; [400])')
@@ -161,11 +160,17 @@ self_test() {
 
 apply=0
 case "${1:-}" in
-  --self-test) self_test; exit 0 ;;
+  --self-test)
+    case "${2:-}" in
+      "") self_test 0 ;;
+      --live) self_test 1 ;;
+      *) echo "usage: $0 --self-test [--live]" >&2; exit 2 ;;
+    esac
+    exit 0 ;;
   --apply) apply=1; shift ;;
 esac
 if [[ $# -ne 1 || ! "$1" =~ ^[0-9]+$ ]]; then
-  echo "usage: $0 [--apply] <promotion-pr> | --self-test" >&2
+  echo "usage: $0 [--apply] <promotion-pr> | --self-test [--live]" >&2
   exit 2
 fi
 promo=$1
@@ -175,14 +180,11 @@ if [[ -z "$repo" ]]; then
   repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner) || { echo "gh repo view failed" >&2; exit 2; }
 fi
 # GH_REPO may carry a leading host (HOST/OWNER/REPO); keep it for gh api.
-host=""
 [[ "$repo" == */*/* ]] && { host=${repo%%/*}; repo=${repo#*/}; }
 owner=${repo%/*}
 name=${repo#*/}
 
-graphql() {
-  if [[ -n "$host" ]]; then gh api --hostname "$host" graphql "$@"; else gh api graphql "$@"; fi
-}
+graphql() { rest graphql "$@"; }
 
 meta=$(graphql -F n="$promo" -f owner="$owner" -f name="$name" -f query='
   query($owner: String!, $name: String!, $n: Int!) {
@@ -216,8 +218,18 @@ for pr in $carried; do fields+=" p$pr: pullRequest(number: $pr) { body }"; done
 bodies=$(graphql -f owner="$owner" -f name="$name" -f query="
   query(\$owner: String!, \$name: String!) { repository(owner: \$owner, name: \$name) { $fields } }") ||
   { echo "could not read the carried PRs' bodies" >&2; exit 2; }
-refs=$(jq -c --arg repo "$owner/$name" "$JQ_REFS $JQ_SPLIT"'
-  [.data.repository[] | .body // "" | closing_refs[]] | split_refs($repo)' <<<"$bodies") ||
+# One render call per body that holds a keyword at all, kept as JSON strings.
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+errfile=$tmp/err
+for pr in $(jq -r '.data.repository | to_entries[]
+    | select(.value.body // "" | test("clos|fix|resolv"; "i")) | .key' <<<"$bodies"); do
+  jq -j --arg pr "$pr" '.data.repository[$pr].body' <<<"$bodies" | render "$owner/$name" | jq -Rs . >>"$tmp/html" ||
+    { echo "could not render the body of #${pr#p}" >&2; exit 2; }
+done
+touch "$tmp/html"
+refs=$(jq -sc --arg repo "$owner/$name" "$JQ_REFS $JQ_SPLIT"'
+  [.[] | closing_refs[]] | split_refs($repo)' "$tmp/html") ||
   { echo "could not parse the carried PRs' bodies" >&2; exit 2; }
 jq -r '(.foreign[] | "skipped, another repository: \(.)"), (.invalid[] | "skipped, not an issue number: \(.)")' <<<"$refs" >&2
 candidates=$(jq -r '.local[]' <<<"$refs")
@@ -233,8 +245,6 @@ done
 # gh exits 1 when any alias is NOT_FOUND (a typo in an old body) but still
 # prints the response; the states filter decides whether it is usable. An
 # empty response (network, auth) yields no states and fails the same way.
-errfile=$(mktemp)
-trap 'rm -f "$errfile"' EXIT
 response=$(graphql -f owner="$owner" -f name="$name" -f query="
   query(\$owner: String!, \$name: String!) { repository(owner: \$owner, name: \$name) { $fields } }" 2>"$errfile") || true
 states=$(jq -c "$JQ_STATES"' states' <<<"$response" 2>/dev/null) || states=""
@@ -247,7 +257,8 @@ jq -r "$JQ_STATES"' not_found[] | "skipped, no such issue or PR: \(.)"' <<<"$res
 jq -r --argjson states "$states" '"named by carried PRs: " + ([.local[] | tostring as $n
   | "#\($n) (\(($states[$n].type // "missing") | ascii_downcase) \(($states[$n].state // "") | ascii_downcase))"] | join(" "))' \
   <<<"$refs" >&2
-already=$(jq -cn --arg t "$promo_body" --arg repo "$owner/$name" "$JQ_REFS $JQ_SPLIT"' $t | closing_refs | split_refs($repo) | .local') ||
+already=$(printf '%s' "$promo_body" | render "$owner/$name" |
+  jq -Rsc --arg repo "$owner/$name" "$JQ_REFS $JQ_SPLIT"' closing_refs | split_refs($repo) | .local') ||
   { echo "could not parse the body of #$promo" >&2; exit 2; }
 lines=$(jq -r --argjson states "$states" --argjson already "$already" "$JQ_MISSING"'
   .local | missing($states; $already)[]' <<<"$refs")

@@ -1,0 +1,227 @@
+[
+  {
+    "name": "bare keyword",
+    "body": "Closes #427",
+    "html": "<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/issues/427\">#427</a></p>",
+    "want": {
+      "local": [
+        427
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "case, colon, past tense",
+    "body": "FIXES: #12 and resolved #13.",
+    "html": "<p>FIXES: <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/12\">#12</a> and resolved <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/13\">#13</a>.</p>",
+    "want": {
+      "local": [
+        12,
+        13
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "one keyword per reference",
+    "body": "Closes #1, #2",
+    "html": "<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/1\">#1</a>, <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/2\">#2</a></p>",
+    "want": {
+      "local": [
+        1
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "word boundaries and spacing",
+    "body": "encloses #5, prefix-fixes #6, Closes#7, closes #8a, closes #9/x",
+    "html": "<p>encloses <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/5\">#5</a>, prefix-fixes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/6\">#6</a>, Closes#7, closes #8a, closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/9\">#9</a>/x</p>",
+    "want": {
+      "local": [],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "punctuation around the reference",
+    "body": "(closes #10), \"fixes #11\".",
+    "html": "<p>(closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/10\">#10</a>), \"fixes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/11\">#11</a>\".</p>",
+    "want": {
+      "local": [
+        10,
+        11
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "comments, code and line breaks",
+    "body": "<!-- e.g. Closes #123 -->\n`fix #20`\n```\nCloses #21\n```\n~~~\nfixes #22\n~~~\nFixed\n#23\nCloses #24",
+    "html": "\n<p><code class=\"notranslate\">fix #20</code></p>\n<pre class=\"notranslate\"><code class=\"notranslate\">Closes #21\n</code></pre>\n<pre class=\"notranslate\"><code class=\"notranslate\">fixes #22\n</code></pre>\n<p>Fixed<br>\n<a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/23\">#23</a><br>\nCloses <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/24\">#24</a></p>",
+    "want": {
+      "local": [
+        24
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "indented code and an unclosed fence",
+    "body": "Closes #30\n\n    Closes #31\n\nCloses #33\n```\nCloses #34",
+    "html": "<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/30\">#30</a></p>\n<pre class=\"notranslate\"><code class=\"notranslate\">Closes #31\n</code></pre>\n<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/33\">#33</a></p>\n<pre class=\"notranslate\"><code class=\"notranslate\">Closes #34\n</code></pre>",
+    "want": {
+      "local": [
+        30,
+        33
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "indented list text is prose",
+    "body": "- item\n\n    Closes #35",
+    "html": "<ul>\n<li>\n<p>item</p>\n<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/35\">#35</a></p>\n</li>\n</ul>",
+    "want": {
+      "local": [
+        35
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "an unclosed comment",
+    "body": "Closes #40\n\n<!-- unclosed\nCloses #41",
+    "html": "<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/40\">#40</a></p>\n",
+    "want": {
+      "local": [
+        40
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "code spans of any length and raw code",
+    "body": "Closes #55, ``fixes #50``, ``a `fix #51` b``, <code>closes <code>a</code> #52</code> fixes #56\n\n<pre>\nfixes #54\n</pre>\n\nCloses #57",
+    "html": "<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/55\">#55</a>, <code class=\"notranslate\">fixes #50</code>, <code class=\"notranslate\">a `fix #51` b</code>, <code class=\"notranslate\">closes <code class=\"notranslate\">a</code> #52</code> fixes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/56\">#56</a></p>\n<pre class=\"notranslate\">fixes #54\n</pre>\n<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/57\">#57</a></p>",
+    "want": {
+      "local": [
+        55,
+        56,
+        57
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "code never joins a keyword to a reference",
+    "body": "text <!-- n --> Closes #63, fixes `a` #60, closes`x`#61, <code>x</code>fixes #62",
+    "html": "<p>text  Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/63\">#63</a>, fixes <code class=\"notranslate\">a</code> <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/60\">#60</a>, closes<code class=\"notranslate\">x</code><a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/61\">#61</a>, <code class=\"notranslate\">x</code>fixes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/62\">#62</a></p>",
+    "want": {
+      "local": [
+        63
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "a longer fence holds shorter ones",
+    "body": "````\n```\nCloses #701\n```\n````\n~~~~\n~~~\nfixes #703\n~~~\n~~~~\nCloses #702",
+    "html": "<pre class=\"notranslate\"><code class=\"notranslate\">```\nCloses #701\n```\n</code></pre>\n<pre class=\"notranslate\"><code class=\"notranslate\">~~~\nfixes #703\n~~~\n</code></pre>\n<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/702\">#702</a></p>",
+    "want": {
+      "local": [
+        702
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "a tilde fence with tildes in its info string",
+    "body": "~~~ ~~~\nCloses #777\n~~~\nCloses #435",
+    "html": "<pre class=\"notranslate\"><code class=\"notranslate\">Closes #777\n</code></pre>\n<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/issues/435\">#435</a></p>",
+    "want": {
+      "local": [
+        435
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "an unclosed raw <pre>",
+    "body": "Closes #435\n\n<pre>\nCloses #778",
+    "html": "<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/issues/435\">#435</a></p>\n<pre class=\"notranslate\">Closes #778</pre>",
+    "want": {
+      "local": [
+        435
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "a fence token inside a fenced line",
+    "body": "```js\nconst f = \"```\"\nCloses #516\n```\n\nCloses #435",
+    "html": "<div class=\"highlight highlight-source-js\"><pre class=\"notranslate\"><span class=\"pl-k\">const</span> <span class=\"pl-s1\">f</span> <span class=\"pl-c1\">=</span> <span class=\"pl-s\">\"```\"</span>\n<span class=\"pl-v\">Closes</span> #<span class=\"pl-c1\">516</span></pre></div>\n<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/issues/435\">#435</a></p>",
+    "want": {
+      "local": [
+        435
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "links GitHub did not make, and links to a comment",
+    "body": "closes [#5](https://example.com), closes https://github.com/B3dmar/3ngram/issues/435#issuecomment-1, **fixes** #449",
+    "html": "<p>closes <a href=\"https://example.com\">#5</a>, closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/issues/435#issuecomment-1\">#435 (comment)</a>, <strong>fixes</strong> <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/issues/449\">#449</a></p>",
+    "want": {
+      "local": [
+        449
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "table cells do not join",
+    "body": "| a | b |\n|---|---|\n| fixes | #516 |\n\nCloses #435",
+    "html": "<markdown-accessiblity-table><table>\n<thead>\n<tr>\n<th>a</th>\n<th>b</th>\n</tr>\n</thead>\n<tbody>\n<tr>\n<td>fixes</td>\n<td><a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/issues/516\">#516</a></td>\n</tr>\n</tbody>\n</table></markdown-accessiblity-table>\n<p>Closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/issues/435\">#435</a></p>",
+    "want": {
+      "local": [
+        435
+      ],
+      "foreign": [],
+      "invalid": []
+    }
+  },
+  {
+    "name": "same repository, others, impossible numbers",
+    "body": "Resolves B3dmar/3ngram#14, closes https://github.com/b3dmar/3ngram/issues/15, closes cli/cli#718, closes #99999999999, closes #0",
+    "html": "<p>Resolves <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/14\">#14</a>, closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/B3dmar/3ngram/pull/15\">#15</a>, closes <a class=\"issue-link js-issue-link\" href=\"https://github.com/cli/cli/issues/718\">cli/cli#718</a>, closes #99999999999, closes #0</p>",
+    "want": {
+      "local": [
+        14,
+        15
+      ],
+      "foreign": [
+        "cli/cli#718"
+      ],
+      "invalid": [
+        "#0",
+        "#99999999999"
+      ]
+    }
+  }
+]
