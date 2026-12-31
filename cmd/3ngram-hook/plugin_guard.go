@@ -52,7 +52,8 @@ type hookTarget struct {
 var guardedSubcommands = map[string]hookTarget{
 	// The 5 s briefing read, then up to 5 s to probe and open the session
 	// (after /clear with no row: a 2 s probe, then a 3 s open). 10 s is that
-	// worst case exactly, and what the documented registration gives.
+	// worst case exactly (a changes read on resume or compact comes out of the
+	// briefing's 5 s), and what the documented registration gives.
 	"briefing": {event: "SessionStart", matcherField: "source", need: 10},
 	// The 2 s heartbeat.
 	"stop":      {event: "Stop", need: 3},

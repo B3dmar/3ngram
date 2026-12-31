@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"time"
 )
 
 // The read-only client behind `3ngram-hook commitments`. It is deliberately a
@@ -69,6 +70,9 @@ const (
 type readConfig struct {
 	base string
 	key  string
+	// started is when SessionStart began, for the one optional retry that must
+	// not outlive the hook's timeout. Zero elsewhere.
+	started time.Time
 }
 
 func resolveReadConfig() readConfig {

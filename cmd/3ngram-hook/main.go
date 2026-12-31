@@ -16,7 +16,7 @@ var version = "dev"
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "usage: 3ngram-hook <briefing|stop|close|precheck|commitments|capabilities|sync|verify|version> [--agent <name>]")
+		fmt.Fprintln(os.Stderr, "usage: 3ngram-hook <briefing|changes|stop|close|precheck|commitments|capabilities|sync|verify|version> [--agent <name>]")
 		os.Exit(1)
 	}
 
@@ -41,6 +41,9 @@ func main() {
 	switch os.Args[1] {
 	case "briefing":
 		os.Exit(runBriefing(args))
+	// Opt-in UserPromptSubmit hook: what changed since the briefing (#773).
+	case "changes":
+		os.Exit(runChanges(args))
 	// `heartbeat` is a COMPATIBILITY ALIAS for `stop`, not a second behavior.
 	// Every shipped registration names it, and one Stop subcommand that
 	// refreshes the lease is all either name does (see runStop), so an operator

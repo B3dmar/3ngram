@@ -120,12 +120,16 @@ func runBriefing(args []string) int {
 		return 0
 	}
 
+	cfg.started = time.Now()
 	// Read identity alongside the briefing, under the same credential. Await it
 	// before returning; a failed read must never leave an unbound run id behind.
 	account := make(chan string, 1)
 	go func() { account <- sessionAccountID(cfg, input.SessionID) }()
 	requested := deriveBriefingSelector(project)
-	rendered := cfg.fetchBriefing(project, requested, envInt("BRIEFING_MAX_TOKENS", 2000)*4)
+	rendered, delta := cfg.deltaOnly(input, args, requested)
+	if !delta {
+		rendered = cfg.fetchBriefing(project, requested, envInt("BRIEFING_MAX_TOKENS", 2000)*4)
+	}
 
 	// A FAILED briefing does not skip the lifecycle. The session still needs its
 	// row, its lease and a sessionRunId — the Stop heartbeat deliberately never
@@ -153,22 +157,59 @@ func runBriefing(args []string) int {
 type briefingRender struct {
 	text     string
 	briefed  []briefedMemory
+	watched  []watchedMemory
 	selector briefingSelector
 	// delivered is false when no briefing reached the agent at all (the GET
 	// failed, or its body did not parse).
 	delivered bool
 }
 
-// stamp returns the `briefedMemories` value for the open body: the survivors
-// when a briefing was delivered — an EMPTY array included, because a briefing
-// that surfaced nothing is still a delivery — and nil when none was, so the key
-// is omitted and the server does not stamp `briefing_delivered_at` for a
-// delivery that never happened.
-func (r briefingRender) stamp() *[]briefedMemory {
+// stamp returns what the open body records: the survivors when a briefing was
+// delivered — EMPTY arrays included, because a briefing that surfaced nothing is
+// still a delivery — and nil when none was, so the keys are omitted and the
+// server does not stamp `briefing_delivered_at` for a delivery that never
+// happened.
+func (r briefingRender) stamp() sessionStamp {
 	if !r.delivered {
-		return nil
+		return sessionStamp{}
 	}
-	return &r.briefed
+	return sessionStamp{briefed: &r.briefed, watched: &r.watched}
+}
+
+// deltaOnly answers a `resume` or `compact` with what changed since the session
+// was briefed. ok is false when a full briefing is needed instead: any other
+// source, an unknown session, or one the server holds no watermark for.
+//
+// A FAILED read does not fall back to the briefing. The session still holds the
+// one it started with, and a slow server would only make the hook time out. It
+// says that it could not check, so silence always means "nothing changed".
+func (cfg readConfig) deltaOnly(input sessionStartInput, args []string, selector briefingSelector) (render briefingRender, ok bool) {
+	sessionID := strings.TrimSpace(input.SessionID)
+	source := strings.TrimSpace(input.Source)
+	if sessionID == "" || (source != "resume" && source != "compact") {
+		return render, false
+	}
+	resp, outcome := cfg.sessionChanges(agentSessionKey{Agent: deriveAgent(args), SessionID: sessionID})
+	render.selector = selector
+	switch outcome {
+	case changesTracked:
+		render.text = renderChanges(resp)
+	case changesFailed:
+		render.text = "3ngram: could not check whether the memories in your briefing changed. Run `briefing` before relying on them.\n"
+	default:
+		return render, false
+	}
+	return render, true
+}
+
+// briefingTimeout is 5 s less what an earlier changes read used, so a slow
+// fallback on `resume` still leaves the open its 3 s inside the hook timeout.
+func (cfg readConfig) briefingTimeout() time.Duration {
+	const full = 5 * time.Second
+	if cfg.started.IsZero() {
+		return full
+	}
+	return full - min(time.Since(cfg.started), changesTimeout)
 }
 
 // fetchBriefing reads, renders and locally truncates the briefing. Every
@@ -178,10 +219,11 @@ func (cfg readConfig) fetchBriefing(project string, requested briefingSelector, 
 	out := briefingRender{
 		text:     fmt.Sprintf("3ngram: Run /briefing for %s context (recent decisions, blockers, commitments)", project),
 		briefed:  []briefedMemory{},
+		watched:  []watchedMemory{},
 		selector: requested,
 	}
 
-	body, status, err := cfg.request("GET", "/api/v1/briefing"+buildBriefingQuery(requested), nil, 5*time.Second)
+	body, status, err := cfg.request("GET", "/api/v1/briefing"+buildBriefingQuery(requested), nil, cfg.briefingTimeout())
 	if err != nil || status >= 400 {
 		logSessionFailure("briefing", status, err)
 		return out
@@ -206,7 +248,7 @@ func (cfg readConfig) fetchBriefing(project string, requested briefingSelector, 
 		return out
 	}
 
-	text, rows := renderBriefing(&resp, project)
+	text, rows, watched := renderBriefing(&resp, project)
 	// THE STAMP IS WHAT SURVIVED THE CUT, not what the GET returned — otherwise
 	// briefed_memories records commitments the agent never read.
 	cut := len(text)
@@ -216,6 +258,7 @@ func (cfg readConfig) fetchBriefing(project string, requested briefingSelector, 
 	}
 	out.text = text
 	out.briefed = survivingBriefed(rows, cut)
+	out.watched = survivingWatched(watched, cut)
 	return out
 }
 
@@ -231,7 +274,9 @@ const sessionProbeTimeout = 2 * time.Second
 // | source  | call                                                              |
 // |---------|-------------------------------------------------------------------|
 // | startup | POST /open source=startup, carrying the surviving briefed rows    |
-// | resume  | POST /open source=resume — epoch + 1, reopen, NEVER restamp       |
+// | resume  | POST /open source=resume — epoch + 1, reopen. Carries rows only   |
+// |         | after a fallback briefing; the server ignores them on a known row |
+// |         | except to fill a missing watermark                                |
 // | compact | POST /heartbeat — NOT an open, NOT a restamp (see below)          |
 // | clear   | POST /heartbeat, then 404 -> open source=startup; 200 -> done     |
 //
@@ -259,7 +304,7 @@ const sessionProbeTimeout = 2 * time.Second
 // answer. It degrades exactly like a failed open: deliver the briefing, skip the
 // lifecycle, log one line. Guessing `startup` there would 409 against a live row
 // whose stored params differ and cost the session its reinjection outright.
-func (cfg readConfig) runSessionStart(input sessionStartInput, args []string, project string, selector briefingSelector, briefed *[]briefedMemory) string {
+func (cfg readConfig) runSessionStart(input sessionStartInput, args []string, project string, selector briefingSelector, stamp sessionStamp) string {
 	sessionID := strings.TrimSpace(input.SessionID)
 	if sessionID == "" {
 		return ""
@@ -270,18 +315,18 @@ func (cfg readConfig) runSessionStart(input sessionStartInput, args []string, pr
 	case "compact":
 		return cfg.sessionHeartbeat(key, sessionProbeTimeout).sessionRunID
 	case "resume":
-		return cfg.sessionOpen(key, "resume", project, selector, nil)
+		return cfg.sessionOpen(key, "resume", project, selector, stamp)
 	case "clear":
 		switch probe := cfg.sessionHeartbeat(key, sessionProbeTimeout); probe.outcome {
 		case heartbeatOK:
 			return probe.sessionRunID
 		case heartbeatNoRow:
-			return cfg.sessionOpen(key, "startup", project, selector, briefed)
+			return cfg.sessionOpen(key, "startup", project, selector, stamp)
 		default:
 			return ""
 		}
 	default:
-		return cfg.sessionOpen(key, "startup", project, selector, briefed)
+		return cfg.sessionOpen(key, "startup", project, selector, stamp)
 	}
 }
 
@@ -346,143 +391,6 @@ func encodeSelector(values url.Values, s briefingSelector) {
 		values.Set("project", s.Project)
 		values.Set("includeUnscoped", strconv.FormatBool(s.IncludeUnscoped != nil && *s.IncludeUnscoped))
 	}
-}
-
-// briefedRow pairs one briefed commitment with the byte offset just past the
-// line that rendered it. That offset is the whole point: local truncation
-// happens on the RENDERED string, so "which rows did the agent actually see" is
-// answerable only by replaying the cut against per-row offsets.
-type briefedRow struct {
-	memory    briefedMemory
-	endOffset int
-}
-
-// survivingBriefed returns the rows whose rendered line ended at or before the
-// truncation point — the exact set the open POST is allowed to stamp.
-func survivingBriefed(rows []briefedRow, cut int) []briefedMemory {
-	survivors := make([]briefedMemory, 0, len(rows))
-	for _, row := range rows {
-		if row.endOffset <= cut {
-			survivors = append(survivors, row.memory)
-		}
-	}
-	return survivors
-}
-
-// briefedCollector accumulates the stampable commitment rows in render order.
-//
-// It enforces exactly TWO things, and deliberately no more: the list cap
-// (generated from MAX_BRIEFED_MEMORIES — past it the whole open 400s), and
-// set semantics. It does NOT re-check the id's uuid form or the field lengths:
-// those rows come from this server's own typed briefing output, `resolve` and
-// `briefedMemorySchema` are the validators, and a Go copy of those constraints
-// is the second boundary AGENTS.md hard rule 2 forbids. A row that really is
-// malformed 400s the open with a stderr line, which is the honest outcome.
-type briefedCollector struct {
-	rows []briefedRow
-	seen map[string]struct{}
-}
-
-// add records one commitment. Only COMMITMENTS are stampable: they are the only
-// briefing rows carrying `{id, topic, status}`, and `resolve` takes a memory
-// id. The stamp is inlined by `GET /api/v1/prompts/debrief` as the id list the
-// model resolves against, and returned by `GET /api/v1/agent-sessions/{sessionRunId}` so a recall
-// reader can compare it with what the run's events resolved.
-func (c *briefedCollector) add(item briefingCommitment, endOffset int) {
-	if len(c.rows) >= maxBriefedMemories {
-		return
-	}
-	if c.seen == nil {
-		c.seen = map[string]struct{}{}
-	}
-	// The overdue split re-lists commitments, so the same memory can render
-	// twice; the stamp is a set.
-	if _, dup := c.seen[item.MemoryID]; dup {
-		return
-	}
-	c.seen[item.MemoryID] = struct{}{}
-	c.rows = append(c.rows, briefedRow{
-		memory: briefedMemory{
-			ID:     item.MemoryID,
-			Topic:  item.Topic,
-			Status: item.Status,
-		},
-		endOffset: endOffset,
-	})
-}
-
-// renderBriefing returns the markdown briefing AND the per-commitment offsets
-// the truncation replay needs.
-func renderBriefing(resp *briefingResponse, project string) (string, []briefedRow) {
-	var out strings.Builder
-	var collector briefedCollector
-
-	fmt.Fprintf(&out, "## 3ngram Session Briefing: %s\n\n", project)
-
-	out.WriteString("**Overdue**:\n")
-	writeCommitments(&out, resp.Overdue, &collector)
-	out.WriteString("\n")
-	fmt.Fprintf(&out, "**Blockers**:\n%s\n", formatMemories(resp.Blockers))
-	out.WriteString("**Commitments**:\n")
-	writeCommitments(&out, resp.Commitments, &collector)
-	out.WriteString("\n")
-	fmt.Fprintf(&out, "**Stale**:\n%s\n", formatMemories(resp.StaleCandidates))
-	fmt.Fprintf(&out, "**Recent decisions**:\n%s\n", formatMemories(resp.RecentDecisions))
-	fmt.Fprintf(&out, "**Preferences**:\n%s", formatMemories(resp.Preferences))
-
-	return out.String(), collector.rows
-}
-
-// writeCommitments renders one commitment section INTO the shared builder, so
-// the offset it hands the collector is absolute in the final briefing. A nil
-// collector renders the same bytes and records nothing.
-func writeCommitments(out *strings.Builder, section commitmentSection, collector *briefedCollector) {
-	if section.Count == 0 || len(section.Items) == 0 {
-		out.WriteString("None")
-		return
-	}
-	for _, item := range section.Items {
-		line := fmt.Sprintf("- **%s** (%s)", item.Topic, item.Status)
-		if item.DueAt != "" {
-			line += fmt.Sprintf(" due %s", item.DueAt)
-		}
-		if item.Overdue {
-			line += " [overdue]"
-		}
-		out.WriteString(line)
-		out.WriteString("\n")
-		if collector != nil {
-			collector.add(item, out.Len())
-		}
-	}
-	if section.Count > len(section.Items) {
-		fmt.Fprintf(out, "...and %d more\n", section.Count-len(section.Items))
-	}
-}
-
-func formatCommitments(section commitmentSection) string {
-	var out strings.Builder
-	writeCommitments(&out, section, nil)
-	return out.String()
-}
-
-func formatMemories(section memorySection) string {
-	if section.Count == 0 || len(section.Items) == 0 {
-		return "None"
-	}
-	var out strings.Builder
-	for _, item := range section.Items {
-		line := fmt.Sprintf("- **%s**", item.Topic)
-		if item.MemoryType != "" {
-			line += fmt.Sprintf(" (%s)", item.MemoryType)
-		}
-		out.WriteString(line)
-		out.WriteString("\n")
-	}
-	if section.Count > len(section.Items) {
-		fmt.Fprintf(&out, "...and %d more\n", section.Count-len(section.Items))
-	}
-	return out.String()
 }
 
 func envInt(key string, defaultVal int) int {
