@@ -120,12 +120,16 @@ func runBriefing(args []string) int {
 		return 0
 	}
 
+	cfg.started = time.Now()
 	// Read identity alongside the briefing, under the same credential. Await it
 	// before returning; a failed read must never leave an unbound run id behind.
 	account := make(chan string, 1)
 	go func() { account <- sessionAccountID(cfg, input.SessionID) }()
 	requested := deriveBriefingSelector(project)
-	rendered := cfg.fetchBriefing(project, requested, envInt("BRIEFING_MAX_TOKENS", 2000)*4)
+	rendered, delta := cfg.deltaOnly(input, args, requested)
+	if !delta {
+		rendered = cfg.fetchBriefing(project, requested, envInt("BRIEFING_MAX_TOKENS", 2000)*4)
+	}
 
 	// A FAILED briefing does not skip the lifecycle. The session still needs its
 	// row, its lease and a sessionRunId — the Stop heartbeat deliberately never
@@ -153,22 +157,49 @@ func runBriefing(args []string) int {
 type briefingRender struct {
 	text     string
 	briefed  []briefedMemory
+	watched  []watchedMemory
 	selector briefingSelector
 	// delivered is false when no briefing reached the agent at all (the GET
 	// failed, or its body did not parse).
 	delivered bool
 }
 
-// stamp returns the `briefedMemories` value for the open body: the survivors
-// when a briefing was delivered — an EMPTY array included, because a briefing
-// that surfaced nothing is still a delivery — and nil when none was, so the key
-// is omitted and the server does not stamp `briefing_delivered_at` for a
-// delivery that never happened.
-func (r briefingRender) stamp() *[]briefedMemory {
+// stamp returns what the open body records: the survivors when a briefing was
+// delivered — EMPTY arrays included, because a briefing that surfaced nothing is
+// still a delivery — and nil when none was, so the keys are omitted and the
+// server does not stamp `briefing_delivered_at` for a delivery that never
+// happened.
+func (r briefingRender) stamp() sessionStamp {
 	if !r.delivered {
-		return nil
+		return sessionStamp{}
 	}
-	return &r.briefed
+	return sessionStamp{briefed: &r.briefed, watched: &r.watched}
+}
+
+// deltaOnly answers a `resume` or `compact` with what changed since the session
+// was briefed. ok is false when a full briefing is needed instead: any other
+// source, an unknown session, or one the server holds no watermark for.
+//
+// A FAILED read does not fall back to the briefing. The session still holds the
+// one it started with, and a slow server would only make the hook time out. It
+// says that it could not check, so silence always means "nothing changed".
+func (cfg readConfig) deltaOnly(input sessionStartInput, args []string, selector briefingSelector) (render briefingRender, ok bool) {
+	sessionID := strings.TrimSpace(input.SessionID)
+	source := strings.TrimSpace(input.Source)
+	if sessionID == "" || (source != "resume" && source != "compact") {
+		return render, false
+	}
+	resp, outcome := cfg.sessionChanges(agentSessionKey{Agent: deriveAgent(args), SessionID: sessionID})
+	render.selector = selector
+	switch outcome {
+	case changesTracked:
+		render.text = renderChanges(resp)
+	case changesFailed:
+		render.text = "3ngram: could not check whether the memories in your briefing changed. Run `briefing` before relying on them.\n"
+	default:
+		return render, false
+	}
+	return render, true
 }
 
 // fetchBriefing reads, renders and locally truncates the briefing. Every
@@ -178,6 +209,7 @@ func (cfg readConfig) fetchBriefing(project string, requested briefingSelector, 
 	out := briefingRender{
 		text:     fmt.Sprintf("3ngram: Run /briefing for %s context (recent decisions, blockers, commitments)", project),
 		briefed:  []briefedMemory{},
+		watched:  []watchedMemory{},
 		selector: requested,
 	}
 
@@ -206,7 +238,7 @@ func (cfg readConfig) fetchBriefing(project string, requested briefingSelector, 
 		return out
 	}
 
-	text, rows := renderBriefing(&resp, project)
+	text, rows, watched := renderBriefing(&resp, project)
 	// THE STAMP IS WHAT SURVIVED THE CUT, not what the GET returned — otherwise
 	// briefed_memories records commitments the agent never read.
 	cut := len(text)
@@ -216,6 +248,7 @@ func (cfg readConfig) fetchBriefing(project string, requested briefingSelector, 
 	}
 	out.text = text
 	out.briefed = survivingBriefed(rows, cut)
+	out.watched = survivingWatched(watched, cut)
 	return out
 }
 
@@ -231,7 +264,9 @@ const sessionProbeTimeout = 2 * time.Second
 // | source  | call                                                              |
 // |---------|-------------------------------------------------------------------|
 // | startup | POST /open source=startup, carrying the surviving briefed rows    |
-// | resume  | POST /open source=resume — epoch + 1, reopen, NEVER restamp       |
+// | resume  | POST /open source=resume — epoch + 1, reopen. Carries rows only   |
+// |         | after a fallback briefing; the server ignores them on a known row |
+// |         | except to fill a missing watermark                                |
 // | compact | POST /heartbeat — NOT an open, NOT a restamp (see below)          |
 // | clear   | POST /heartbeat, then 404 -> open source=startup; 200 -> done     |
 //
@@ -259,7 +294,7 @@ const sessionProbeTimeout = 2 * time.Second
 // answer. It degrades exactly like a failed open: deliver the briefing, skip the
 // lifecycle, log one line. Guessing `startup` there would 409 against a live row
 // whose stored params differ and cost the session its reinjection outright.
-func (cfg readConfig) runSessionStart(input sessionStartInput, args []string, project string, selector briefingSelector, briefed *[]briefedMemory) string {
+func (cfg readConfig) runSessionStart(input sessionStartInput, args []string, project string, selector briefingSelector, stamp sessionStamp) string {
 	sessionID := strings.TrimSpace(input.SessionID)
 	if sessionID == "" {
 		return ""
@@ -270,18 +305,18 @@ func (cfg readConfig) runSessionStart(input sessionStartInput, args []string, pr
 	case "compact":
 		return cfg.sessionHeartbeat(key, sessionProbeTimeout).sessionRunID
 	case "resume":
-		return cfg.sessionOpen(key, "resume", project, selector, nil)
+		return cfg.sessionOpen(key, "resume", project, selector, stamp)
 	case "clear":
 		switch probe := cfg.sessionHeartbeat(key, sessionProbeTimeout); probe.outcome {
 		case heartbeatOK:
 			return probe.sessionRunID
 		case heartbeatNoRow:
-			return cfg.sessionOpen(key, "startup", project, selector, briefed)
+			return cfg.sessionOpen(key, "startup", project, selector, stamp)
 		default:
 			return ""
 		}
 	default:
-		return cfg.sessionOpen(key, "startup", project, selector, briefed)
+		return cfg.sessionOpen(key, "startup", project, selector, stamp)
 	}
 }
 
@@ -369,6 +404,40 @@ func survivingBriefed(rows []briefedRow, cut int) []briefedMemory {
 	return survivors
 }
 
+// watchedRow is briefedRow's twin for the changes watermark.
+type watchedRow struct {
+	memory    watchedMemory
+	endOffset int
+}
+
+func survivingWatched(rows []watchedRow, cut int) []watchedMemory {
+	survivors := make([]watchedMemory, 0, len(rows))
+	for _, row := range rows {
+		if row.endOffset <= cut {
+			survivors = append(survivors, row.memory)
+		}
+	}
+	return survivors
+}
+
+// watchedCollector gathers the commitments, blockers and decisions in render
+// order, as a set and under the same generated cap as the briefed rows.
+type watchedCollector struct {
+	rows []watchedRow
+	seen map[string]struct{}
+}
+
+func (c *watchedCollector) add(id, state string, endOffset int) {
+	if _, dup := c.seen[id]; dup || id == "" || len(c.rows) >= maxBriefedMemories {
+		return
+	}
+	if c.seen == nil {
+		c.seen = map[string]struct{}{}
+	}
+	c.seen[id] = struct{}{}
+	c.rows = append(c.rows, watchedRow{watchedMemory{ID: id, State: state}, endOffset})
+}
+
 // briefedCollector accumulates the stampable commitment rows in render order.
 //
 // It enforces exactly TWO things, and deliberately no more: the list cap
@@ -411,32 +480,37 @@ func (c *briefedCollector) add(item briefingCommitment, endOffset int) {
 	})
 }
 
-// renderBriefing returns the markdown briefing AND the per-commitment offsets
-// the truncation replay needs.
-func renderBriefing(resp *briefingResponse, project string) (string, []briefedRow) {
+// renderBriefing returns the markdown briefing AND the per-row offsets the
+// truncation replay needs, for the briefed and the watched rows.
+func renderBriefing(resp *briefingResponse, project string) (string, []briefedRow, []watchedRow) {
 	var out strings.Builder
 	var collector briefedCollector
+	var watched watchedCollector
 
 	fmt.Fprintf(&out, "## 3ngram Session Briefing: %s\n\n", project)
 
 	out.WriteString("**Overdue**:\n")
-	writeCommitments(&out, resp.Overdue, &collector)
+	writeCommitments(&out, resp.Overdue, &collector, &watched)
 	out.WriteString("\n")
-	fmt.Fprintf(&out, "**Blockers**:\n%s\n", formatMemories(resp.Blockers))
+	out.WriteString("**Blockers**:\n")
+	writeMemories(&out, resp.Blockers, &watched)
+	out.WriteString("\n")
 	out.WriteString("**Commitments**:\n")
-	writeCommitments(&out, resp.Commitments, &collector)
+	writeCommitments(&out, resp.Commitments, &collector, &watched)
 	out.WriteString("\n")
 	fmt.Fprintf(&out, "**Stale**:\n%s\n", formatMemories(resp.StaleCandidates))
-	fmt.Fprintf(&out, "**Recent decisions**:\n%s\n", formatMemories(resp.RecentDecisions))
+	out.WriteString("**Recent decisions**:\n")
+	writeMemories(&out, resp.RecentDecisions, &watched)
+	out.WriteString("\n")
 	fmt.Fprintf(&out, "**Preferences**:\n%s", formatMemories(resp.Preferences))
 
-	return out.String(), collector.rows
+	return out.String(), collector.rows, watched.rows
 }
 
 // writeCommitments renders one commitment section INTO the shared builder, so
 // the offset it hands the collector is absolute in the final briefing. A nil
 // collector renders the same bytes and records nothing.
-func writeCommitments(out *strings.Builder, section commitmentSection, collector *briefedCollector) {
+func writeCommitments(out *strings.Builder, section commitmentSection, collector *briefedCollector, watched *watchedCollector) {
 	if section.Count == 0 || len(section.Items) == 0 {
 		out.WriteString("None")
 		return
@@ -454,6 +528,9 @@ func writeCommitments(out *strings.Builder, section commitmentSection, collector
 		if collector != nil {
 			collector.add(item, out.Len())
 		}
+		if watched != nil {
+			watched.add(item.MemoryID, item.Status, out.Len())
+		}
 	}
 	if section.Count > len(section.Items) {
 		fmt.Fprintf(out, "...and %d more\n", section.Count-len(section.Items))
@@ -462,15 +539,23 @@ func writeCommitments(out *strings.Builder, section commitmentSection, collector
 
 func formatCommitments(section commitmentSection) string {
 	var out strings.Builder
-	writeCommitments(&out, section, nil)
+	writeCommitments(&out, section, nil, nil)
 	return out.String()
 }
 
 func formatMemories(section memorySection) string {
-	if section.Count == 0 || len(section.Items) == 0 {
-		return "None"
-	}
 	var out strings.Builder
+	writeMemories(&out, section, nil)
+	return out.String()
+}
+
+// writeMemories renders one memory section into the shared builder, for the
+// same reason writeCommitments does. A nil collector records nothing.
+func writeMemories(out *strings.Builder, section memorySection, watched *watchedCollector) {
+	if section.Count == 0 || len(section.Items) == 0 {
+		out.WriteString("None")
+		return
+	}
 	for _, item := range section.Items {
 		line := fmt.Sprintf("- **%s**", item.Topic)
 		if item.MemoryType != "" {
@@ -478,11 +563,14 @@ func formatMemories(section memorySection) string {
 		}
 		out.WriteString(line)
 		out.WriteString("\n")
+		if watched != nil {
+			// The briefing lists only live memories in these sections.
+			watched.add(item.ID, "active", out.Len())
+		}
 	}
 	if section.Count > len(section.Items) {
-		fmt.Fprintf(&out, "...and %d more\n", section.Count-len(section.Items))
+		fmt.Fprintf(out, "...and %d more\n", section.Count-len(section.Items))
 	}
-	return out.String()
 }
 
 func envInt(key string, defaultVal int) int {

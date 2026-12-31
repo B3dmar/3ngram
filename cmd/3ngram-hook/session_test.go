@@ -81,6 +81,13 @@ type lifecycleServer struct {
 	accountBody   string
 	// heartbeatResurrected is echoed back on the heartbeat response.
 	heartbeatResurrected bool
+	// changesCode / changesBody answer the memory-changes read; the default is
+	// a tracked session with nothing to report.
+	changesCode int
+	changesBody string
+	// refuseWatched stands in for a server older than the watermark: its strict
+	// body rejects the unknown key.
+	refuseWatched bool
 }
 
 // isolateCwd moves the test into a directory that is NOT a linked git worktree,
@@ -101,6 +108,8 @@ func newLifecycleServer(t *testing.T, briefingBody string) *lifecycleServer {
 		heartbeatCode: http.StatusOK,
 		accountCode:   http.StatusOK,
 		accountBody:   fmt.Sprintf(`{"id":%q}`, testAccountID),
+		changesCode:   http.StatusOK,
+		changesBody:   `{"sessionRunId":"` + testRunID + `","tracked":true,"changes":[],"remaining":0}`,
 	}
 	ls.Server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
@@ -121,7 +130,14 @@ func newLifecycleServer(t *testing.T, briefingBody string) *lifecycleServer {
 			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(ls.briefingBody))
+		case "/api/v1/agent-sessions/changes":
+			w.WriteHeader(ls.changesCode)
+			_, _ = w.Write([]byte(ls.changesBody))
 		case "/api/v1/agent-sessions/open":
+			if ls.refuseWatched && strings.Contains(string(body), "watchedMemories") {
+				http.Error(w, `{"error":"invalid_input"}`, http.StatusBadRequest)
+				return
+			}
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"sessionRunId":"` + testRunID + `","activationEpoch":1,"created":true,"reopened":false}`))
 		case "/api/v1/agent-sessions/heartbeat":
@@ -262,7 +278,7 @@ func TestRenderBriefingCollectsCommitmentOffsets(t *testing.T) {
 			Items: []briefingMemoryItem{{ID: "0197f5b2-1c9a-7b3d-8f21-4a6c9e2d5d01", Topic: "CI flake", MemoryType: "blocker"}},
 		},
 	}
-	rendered, rows := renderBriefing(&resp, "3ngram")
+	rendered, rows, _ := renderBriefing(&resp, "3ngram")
 	if len(rows) != 2 {
 		t.Fatalf("collected %d rows, want the 2 commitments only", len(rows))
 	}
@@ -650,7 +666,7 @@ func runSessionStartForTest(sessionID, source, project string) int {
 		nil,
 		project,
 		briefingSelector{Kind: "all"},
-		&[]briefedMemory{},
+		sessionStamp{briefed: &[]briefedMemory{}},
 	)
 	return 0
 }

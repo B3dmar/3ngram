@@ -82,6 +82,15 @@ type sessionOpenRequest struct {
 	// stamps briefing_delivered_at on PRESENCE of the key, and an empty briefing
 	// is still a delivery. A plain slice with omitempty would drop it.
 	BriefedMemories *[]briefedMemory `json:"briefedMemories,omitempty"`
+	// POINTER for the same reason: `[]` is tracked with nothing shown.
+	WatchedMemories *[]watchedMemory `json:"watchedMemories,omitempty"`
+}
+
+// sessionStamp is what a delivered briefing leaves on the row. Both nil when
+// nothing was delivered.
+type sessionStamp struct {
+	briefed *[]briefedMemory
+	watched *[]watchedMemory
 }
 
 type sessionOpenResponse struct {
@@ -196,15 +205,22 @@ func normalizeAgent(raw string) string {
 	return strings.ToLower(strings.TrimSpace(raw))
 }
 
+const (
+	// sessionStartBudget is the 10 s hook timeout less a margin to print in.
+	sessionStartBudget = 9500 * time.Millisecond
+	olderServerRetry   = 2 * time.Second
+)
+
 // sessionOpen posts SessionStart and returns the sessionRunId the model is told
 // to pass on writes. Returns "" on every failure path.
-func (cfg readConfig) sessionOpen(key agentSessionKey, source, project string, selector briefingSelector, briefed *[]briefedMemory) string {
+func (cfg readConfig) sessionOpen(key agentSessionKey, source, project string, selector briefingSelector, stamp sessionStamp) string {
 	req := sessionOpenRequest{
 		Agent:           key.Agent,
 		SessionID:       key.SessionID,
 		Source:          source,
 		Selector:        selector,
-		BriefedMemories: briefed,
+		BriefedMemories: stamp.briefed,
+		WatchedMemories: stamp.watched,
 	}
 	// Never the literal "unknown" deriveProject returns for an empty cwd: a fake
 	// facet on the row is indistinguishable from a real one.
@@ -223,6 +239,16 @@ func (cfg readConfig) sessionOpen(key agentSessionKey, source, project string, s
 		return ""
 	}
 	respBody, status, err := cfg.request("POST", "/api/v1/agent-sessions/open", body, 3*time.Second)
+	// A server older than this hook refuses the unknown key, and the session
+	// would lose its run id over it. Ask once more without it, if time allows.
+	if err == nil && status == http.StatusBadRequest && req.WatchedMemories != nil &&
+		time.Since(cfg.started) < sessionStartBudget-olderServerRetry {
+		req.WatchedMemories = nil
+		if body, err = json.Marshal(req); err != nil {
+			return ""
+		}
+		respBody, status, err = cfg.request("POST", "/api/v1/agent-sessions/open", body, olderServerRetry)
+	}
 	if err != nil || status >= 400 {
 		logSessionFailure("agent-sessions/open", status, err)
 		return ""
