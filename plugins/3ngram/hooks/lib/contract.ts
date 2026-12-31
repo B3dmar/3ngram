@@ -164,8 +164,7 @@ export type Envelope = {
 }
 
 export type ParseResult =
-  | { ok: true; envelope: Envelope }
-  | { ok: false; reason: 'unparseable' | 'contract' }
+  { ok: true; envelope: Envelope } | { ok: false; reason: 'unparseable' | 'contract' }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)

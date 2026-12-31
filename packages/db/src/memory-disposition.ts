@@ -90,8 +90,7 @@ interface ArchiveState {
   project: string | null
 }
 type Verdict =
-  | { outcome: 'already_archived' }
-  | { outcome: 'rejected'; reason: ReviseDispositionRejection }
+  { outcome: 'already_archived' } | { outcome: 'rejected'; reason: ReviseDispositionRejection }
 
 /**
  * Decide one row; undefined means "archive it". The commitment read takes a

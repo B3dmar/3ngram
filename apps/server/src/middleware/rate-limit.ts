@@ -42,9 +42,7 @@ import {
 
 /** The limiter backing store, resolved once at boot by resolveRateLimitStore. */
 export type RateLimitStore =
-  | { kind: 'memory' }
-  | { kind: 'redis'; client: Redis }
-  | { kind: 'postgres' }
+  { kind: 'memory' } | { kind: 'redis'; client: Redis } | { kind: 'postgres' }
 
 /** Resolve the bucket key for a request, or undefined to SKIP limiting it. */
 export type KeyResolver = (req: Request) => string | undefined
