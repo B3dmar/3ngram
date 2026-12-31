@@ -347,7 +347,8 @@ sending the briefing again ([issue #773](https://github.com/B3dmar/3ngram/issues
 The hook calls it on `resume` and `compact`, and prints nothing but the `sessionRunId`
 instruction when nothing changed. When the read fails it says so, rather than let silence
 pass for "nothing changed", and it does not fetch the briefing: the session still has the
-one it started with. `3ngram-hook changes` does the same on `UserPromptSubmit`; no shipped
+one it started with. `3ngram-hook changes` prints the same changes on `UserPromptSubmit`, and
+nothing when the read fails; no shipped
 registration includes it ([hook README](https://github.com/B3dmar/3ngram/blob/main/cmd/3ngram-hook/README.md)).
 
 This keeps the prompt cache: a hook block is appended to the conversation, so earlier turns

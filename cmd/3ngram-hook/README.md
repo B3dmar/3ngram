@@ -75,7 +75,8 @@ Nothing here writes a memory.
 
 - **SessionStart** (`briefing`) resolves the hook's `source`: `startup` opens the
   row and stamps the `{id, topic, status}` commitments that survived the local
-  `BRIEFING_MAX_TOKENS` truncation; `resume` reuses the row and never restamps;
+  `BRIEFING_MAX_TOKENS` truncation; `resume` reuses the row and never restamps, except to fill a
+  missing watch list after a fallback briefing;
   `compact` is neither an open nor a restamp — it heartbeats the row to recover
   the `sessionRunId` that compaction discarded with the context; `clear` asks the
   server which of the two it is — a `404` means the harness minted a new
@@ -150,7 +151,8 @@ not sent again. To turn it on, add this next to the other hooks (for Codex, appe
 ```
 
 Startup stamps what the agent saw as `watchedMemories`. A server older than that
-key refuses it, so the hook opens the session once more without it.
+key refuses it, so the hook opens the session once more without it. A `/clear`
+that keeps its session id prints a new briefing but keeps the old watch list.
 
 Sub-agents (`THREENGRAM_HOOK_ROLE=subagent`) and secondary git worktrees skip
 the briefing auto-pull and every session-lifecycle or network call (`briefing`

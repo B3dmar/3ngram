@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 	"unicode/utf8"
 )
 
@@ -16,6 +17,7 @@ const (
 	openPath    = "/api/v1/agent-sessions/open"
 	oldID       = "0197f5b2-1c9a-7b3d-8f21-4a6c9e2d5e01"
 	newID       = "0197f5b2-1c9a-7b3d-8f21-4a6c9e2d5e02"
+	staleID     = "0197f5b2-1c9a-7b3d-8f21-4a6c9e2d5e04"
 	doneID      = "0197f5b2-1c9a-7b3d-8f21-4a6c9e2d5e03"
 )
 
@@ -120,7 +122,7 @@ func TestStartupWatchesWhatSurvivedTheCut(t *testing.T) {
 	commitment := commitmentFixtures(1, 4)[0]
 	body, err := json.Marshal(map[string]any{
 		"selector": map[string]any{"kind": "all"}, "overdue": section(commitment), "commitments": section(commitment),
-		"blockers": section(item(oldID, "blocked", "blocker")), "staleCandidates": section(item("stale", "s", "note")),
+		"blockers": section(item(oldID, "blocked", "blocker")), "staleCandidates": section(item("stale", "s", "note"), item(staleID, "old", "decision")),
 		"recentDecisions": section(item(newID, "decided", "decision"), item(doneID, strings.Repeat("x", 900), "decision")),
 		"preferences":     section(item("pref", "p", "preference")),
 	})
@@ -132,8 +134,8 @@ func TestStartupWatchesWhatSurvivedTheCut(t *testing.T) {
 	captureHook(t, sessionEvent("startup"), briefingHook)
 
 	got, _ := json.Marshal(ls.bodyFor(t, openPath)["watchedMemories"])
-	want := fmt.Sprintf(`[{"id":%q,"state":"open"},{"id":%q,"state":"active"},{"id":%q,"state":"active"}]`,
-		commitment.MemoryID, oldID, newID)
+	want := fmt.Sprintf(`[{"id":%q,"state":"open"},{"id":%q,"state":"active"},{"id":%q,"state":"active"},{"id":%q,"state":"active"}]`,
+		commitment.MemoryID, oldID, staleID, newID)
 	if string(got) != want {
 		t.Fatalf("watched = %s\nwant      %s", got, want)
 	}
@@ -155,6 +157,18 @@ func TestOlderServerStillOpensTheSession(t *testing.T) {
 	}
 	if opens != 2 {
 		t.Fatalf("%d opens, want the refused one and one retry", opens)
+	}
+}
+
+// TestBriefingGivesUpWhatTheChangesReadSpent keeps the slowest fallback inside
+// the 10 s hook timeout.
+func TestBriefingGivesUpWhatTheChangesReadSpent(t *testing.T) {
+	if got := (readConfig{}).briefingTimeout(); got != 5*time.Second {
+		t.Fatalf("no start time: %v", got)
+	}
+	late := readConfig{started: time.Now().Add(-3 * time.Second)}
+	if got := late.briefingTimeout(); got != 3*time.Second {
+		t.Fatalf("after a slow read: %v, want 3s", got)
 	}
 }
 
@@ -190,18 +204,20 @@ func TestChangesSubcommand(t *testing.T) {
 // TestChangesBlockStaysUnderTheHarnessLimit: past 10,000 characters a harness
 // shows a preview instead of the text (#763).
 func TestChangesBlockStaysUnderTheHarnessLimit(t *testing.T) {
-	var resp sessionChangesResponse
-	long := strings.Repeat("é", 256)
-	for range 10 {
-		var change memoryChange
-		raw := fmt.Sprintf(`{"memoryId":%q,"topic":%q,"kind":"superseded","successor":{"id":%q,"topic":%q,"state":"waiting"}}`, oldID, long, newID, long)
-		if err := json.Unmarshal([]byte(raw), &change); err != nil {
-			t.Fatal(err)
+	for _, char := range []string{"é", `"`, "\u200b", "\U0001F600"} {
+		var resp sessionChangesResponse
+		long := strings.Repeat(char, 256)
+		for range 10 {
+			var change memoryChange
+			raw := fmt.Sprintf(`{"memoryId":%q,"topic":%q,"kind":"superseded","successor":{"id":%q,"topic":%q,"state":"waiting"}}`, oldID, long, newID, long)
+			if err := json.Unmarshal([]byte(raw), &change); err != nil {
+				t.Fatal(err)
+			}
+			resp.Changes = append(resp.Changes, change)
 		}
-		resp.Changes = append(resp.Changes, change)
-	}
-	out := renderChanges(resp)
-	if len(out) > 8000 || !utf8.ValidString(out) {
-		t.Fatalf("block is %d bytes, valid UTF-8: %t", len(out), utf8.ValidString(out))
+		out := renderChanges(resp)
+		if n := utf8.RuneCountInString(out); n > 8000 || !utf8.ValidString(out) {
+			t.Fatalf("%q: block is %d characters, valid UTF-8: %t", char, n, utf8.ValidString(out))
+		}
 	}
 }

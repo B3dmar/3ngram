@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"time"
+	"unicode"
 )
 
 // Memory changes (issue #773, docs/concepts/session-continuity.mdx "Memory
@@ -106,7 +107,14 @@ func renderChanges(resp sessionChangesResponse) string {
 	return out.String()
 }
 
+// oneLine also drops what %q would escape, so a short topic cannot print long.
 func oneLine(text string) string {
+	text = strings.Map(func(r rune) rune {
+		if unicode.IsPrint(r) || unicode.IsSpace(r) {
+			return r
+		}
+		return -1
+	}, text)
 	runes := []rune(strings.Join(strings.Fields(text), " "))
 	if len(runes) > maxChangeTopic {
 		return string(runes[:maxChangeTopic]) + "..."
