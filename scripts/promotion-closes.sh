@@ -42,18 +42,20 @@ read -r -d '' JQ_REFS <<'JQ' || true
 # text and attributes, so splitting on "<" gives one tag and its text a time.
 # Code leaves a word character, so it cannot join a keyword to a reference it
 # separated (fixes `a` #5). So does a link GitHub did not make from an issue
-# reference: "closes [#5](https://example.com)" names no issue. Tags that do
-# not end a line leave nothing, and any other tag leaves a line break.
+# reference, with all its text: neither "closes [#5](https://example.com)" nor
+# "[closes #5](https://example.com)" names an issue. Tags that do not end a
+# line leave nothing, and any other tag leaves a line break.
 def prose:
   split("<") as $parts
-  | reduce $parts[1:][] as $part ({depth: 0, out: [$parts[0] // ""]};
+  | reduce $parts[1:][] as $part ({depth: 0, link: false, out: [$parts[0] // ""]};
       (($part | capture("^(?<tag>[^>]*)>(?<text>[\\s\\S]*)$")) // error("not well-formed HTML")) as $p
       | if $p.tag | test("^/?(?:pre|code)(?:\\s|$)")
         then .depth += (if $p.tag | startswith("/") then -1 else 1 end) | .out += ["x"]
-        elif $p.tag | test("^a\\s") then (if $p.tag | test("class=\"issue-link ") then . else .out += ["x"] end)
-        elif $p.tag | test("^/?(?:a|b|del|em|i|ins|span|strong|sub|sup)(?:\\s|$)") then .
+        elif $p.tag | test("^a\\s") then (if $p.tag | test("class=\"issue-link ") then . else .link = true | .out += ["x"] end)
+        elif $p.tag | test("^/a(?:\\s|$)") then .link = false
+        elif $p.tag | test("^/?(?:b|del|em|i|ins|span|strong|sub|sup)(?:\\s|$)") then .
         else .out += ["\n"] end
-      | if .depth == 0 then .out += [$p.text] else . end)
+      | if .depth == 0 and (.link | not) then .out += [$p.text] else . end)
   | .out | join("");
 # GitHub shows a link to one comment as "#5 (comment)"; that is not a reference.
 def closing_refs:
